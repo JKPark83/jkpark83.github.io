@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 520" font-family="'Noto Sans KR','Apple SD Gothic Neo',sans-serif">
+  <rect width="800" height="520" fill="#fcfcfb"/>
+  <text x="400" y="34" text-anchor="middle" font-size="19" font-weight="700" fill="#0b0b0b">RLVB — "아직 모르면 더 보라"를 보상으로</text>
+  <text x="400" y="56" text-anchor="middle" font-size="12.5" fill="#52514e">시뮬레이터가 매 스텝 정답의 사후확률을 계산 → 증거 충분 여부로 계속/확정을 채점</text>
+
+  <rect x="30" y="85" width="150" height="62" rx="10" fill="#eef4fc" stroke="#2a78d6"/>
+  <text x="105" y="111" text-anchor="middle" font-size="13" font-weight="700" fill="#0b0b0b">에이전트 턴</text>
+  <text x="105" y="130" text-anchor="middle" font-size="11.5" fill="#3a3936">belief 한 줄 + 행동</text>
+
+  <rect x="230" y="85" width="190" height="62" rx="10" fill="#f6f1fd" stroke="#7a4fd0"/>
+  <text x="325" y="111" text-anchor="middle" font-size="13" font-weight="700" fill="#0b0b0b">정확한 사후확률</text>
+  <text x="325" y="130" text-anchor="middle" font-size="11.5" fill="#3a3936">시뮬레이터가 계산 (판정 LLM 없음)</text>
+
+  <rect x="470" y="70" width="300" height="40" rx="8" fill="#e9f6f0" stroke="#1d9a6c"/>
+  <text x="620" y="95" text-anchor="middle" font-size="12" fill="#0b0b0b">후보 여러 개 → <tspan font-weight="700">더 탐색</tspan>하면 보상</text>
+  <rect x="470" y="122" width="300" height="40" rx="8" fill="#e9f6f0" stroke="#1d9a6c"/>
+  <text x="620" y="147" text-anchor="middle" font-size="12" fill="#0b0b0b">증거 충분 → <tspan font-weight="700">확정</tspan>하면 보상</text>
+
+  <g stroke="#52514e" stroke-width="1.5" fill="none">
+    <line x1="180" y1="116" x2="226" y2="116"/><polyline points="220,111 226,116 220,121"/>
+    <line x1="420" y1="110" x2="466" y2="92"/><line x1="420" y1="122" x2="466" y2="140"/>
+  </g>
+  <text x="400" y="190" text-anchor="middle" font-size="11.5" fill="#6f6d68">보상은 에이전트가 쓴 belief 줄을 읽지 않는다 — 그래도 학습 후 에이전트는 자기 belief대로 행동</text>
+
+  <text x="400" y="232" text-anchor="middle" font-size="14.5" font-weight="700" fill="#0b0b0b">"증거가 충분한 상태에서 답한" 에피소드 비율</text>
+  <rect x="200" y="246" width="12" height="12" rx="2" fill="#9a9893"/><text x="217" y="256.5" font-size="12" fill="#3a3936">Base 모델</text>
+  <rect x="320" y="246" width="12" height="12" rx="2" fill="#1d9a6c"/><text x="337" y="256.5" font-size="12" fill="#3a3936">RLVB 학습 후</text>
+
+  <g font-size="12.5">
+    <text x="150" y="300" text-anchor="end" font-weight="700" fill="#0b0b0b">벤치 1</text>
+    <rect x="165" y="284" width="44" height="16" rx="3" fill="#9a9893"/><text x="215" y="296.5" fill="#0b0b0b">8%</text>
+    <rect x="165" y="304" width="281" height="16" rx="3" fill="#1d9a6c"/><text x="452" y="316.5" font-weight="700" fill="#0b0b0b">51%</text>
+
+    <text x="150" y="360" text-anchor="end" font-weight="700" fill="#0b0b0b">벤치 2</text>
+    <rect x="165" y="344" width="3" height="16" rx="1" fill="#9a9893"/><text x="174" y="356.5" fill="#0b0b0b">0.4%</text>
+    <rect x="165" y="364" width="66" height="16" rx="3" fill="#1d9a6c"/><text x="237" y="376.5" font-weight="700" fill="#0b0b0b">12%</text>
+
+    <text x="150" y="420" text-anchor="end" font-weight="700" fill="#0b0b0b">벤치 3</text>
+    <rect x="165" y="404" width="198" height="16" rx="3" fill="#9a9893"/><text x="369" y="416.5" fill="#0b0b0b">36%</text>
+    <rect x="165" y="424" width="407" height="16" rx="3" fill="#1d9a6c"/><text x="578" y="436.5" font-weight="700" fill="#0b0b0b">74%</text>
+  </g>
+  <line x1="165" y1="278" x2="165" y2="446" stroke="#c9c7c2"/>
+  <text x="400" y="478" text-anchor="middle" font-size="11.5" fill="#3a3936">증거 충분 상태의 답은 방법과 무관하게 66~92%가 정답 → 정확도 향상은 "언제 답하느냐"에서 나온다</text>
+  <text x="400" y="502" text-anchor="middle" font-size="11" fill="#6f6d68">출처: arXiv 2611.32884 초록. 벤치 1~3은 논문 기재 순서(셋 중 둘은 학습에 쓰지 않은 벤치)</text>
+</svg>

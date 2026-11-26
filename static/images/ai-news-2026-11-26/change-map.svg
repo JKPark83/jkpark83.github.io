@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 570" font-family="'Noto Sans KR','Apple SD Gothic Neo',sans-serif">
+  <rect width="800" height="570" fill="#fcfcfb"/>
+  <text x="400" y="36" text-anchor="middle" font-size="20" font-weight="700" fill="#0b0b0b">오늘의 AI 변화 지도 — 2026-11-26</text>
+  <text x="400" y="58" text-anchor="middle" font-size="12.5" fill="#52514e">노트북에 올라가는 에이전트 모델 + "언제 멈출지"를 아는 에이전트</text>
+
+  <rect x="255" y="272" width="290" height="44" rx="22" fill="#0b0b0b"/>
+  <text x="400" y="299" text-anchor="middle" font-size="13.5" font-weight="700" fill="#fcfcfb">작은 모델, 촘촘한 게이트</text>
+
+  <rect x="24" y="80" width="364" height="178" rx="10" fill="none" stroke="#2a78d6" stroke-width="1.5"/>
+  <rect x="24" y="80" width="364" height="30" rx="10" fill="#2a78d6"/>
+  <text x="40" y="100" font-size="13.5" font-weight="700" fill="#fcfcfb">🤖 모델 &amp; 릴리즈</text>
+  <text x="40" y="132" font-size="13" font-weight="700" fill="#0b0b0b">Inkling 2 Mini (11/20) · Apache-2.0</text>
+  <text x="40" y="150" font-size="12" fill="#3a3936">26.4B·3.4B 활성 · 1M 컨텍스트 · 32GB Mac 구동</text>
+  <text x="40" y="177" font-size="13" font-weight="700" fill="#0b0b0b">KRAFTON Raon-1 mini (11/24)</text>
+  <text x="40" y="195" font-size="12" fill="#3a3936">28.8B·4.3B 활성 · 한국어·에이전트 특화 · 256K</text>
+  <text x="40" y="222" font-size="13" font-weight="700" fill="#0b0b0b">ERNIE 5.5 Flash Preview (11/23)</text>
+  <text x="40" y="240" font-size="12" fill="#3a3936">280B·14B 활성 · 1M · Apache-2.0 가중치</text>
+
+  <rect x="412" y="80" width="364" height="178" rx="10" fill="none" stroke="#1d9a6c" stroke-width="1.5"/>
+  <rect x="412" y="80" width="364" height="30" rx="10" fill="#1d9a6c"/>
+  <text x="428" y="100" font-size="13.5" font-weight="700" fill="#fcfcfb">📚 논문</text>
+  <text x="428" y="132" font-size="13" font-weight="700" fill="#0b0b0b">RLVB (2611.32884) · NTU</text>
+  <text x="428" y="150" font-size="12" fill="#3a3936">"게으른 에이전트" — 증거 부족한데 답을 확정</text>
+  <text x="428" y="167" font-size="12" fill="#3a3936">사후확률 기반 보상으로 9개 설정 평균 +17.1%</text>
+  <text x="428" y="196" font-size="13" font-weight="700" fill="#0b0b0b">NightWatch (2611.28947)</text>
+  <text x="428" y="214" font-size="12" fill="#3a3936">0.8B 감시 모델이 CUA의 "낡은 스크린샷" 문제 해결</text>
+  <text x="428" y="231" font-size="12" fill="#3a3936">OSWorld 낭비 시간 −53%, 성공률 유지</text>
+
+  <rect x="24" y="332" width="364" height="178" rx="10" fill="none" stroke="#d6762a" stroke-width="1.5"/>
+  <rect x="24" y="332" width="364" height="30" rx="10" fill="#d6762a"/>
+  <text x="40" y="352" font-size="13.5" font-weight="700" fill="#fcfcfb">🛠 오픈소스</text>
+  <text x="40" y="384" font-size="13" font-weight="700" fill="#0b0b0b">skill-distill · ~0.8k★</text>
+  <text x="40" y="402" font-size="12" fill="#3a3936">Claude Code/Codex 성공 세션 → 오픈 모델용 스킬로</text>
+  <text x="40" y="419" font-size="12" fill="#3a3936">교사-학생 루프, 버전당 3회 시행</text>
+  <text x="40" y="448" font-size="13" font-weight="700" fill="#0b0b0b">agent-sim · ~0.6k★</text>
+  <text x="40" y="466" font-size="12" fill="#3a3936">Linux VM의 iOS 시뮬레이터를 에이전트에게</text>
+  <text x="40" y="483" font-size="12" fill="#3a3936">CLI + MCP 서버 · snapshot/tap/type</text>
+
+  <rect x="412" y="332" width="364" height="178" rx="10" fill="none" stroke="#7a4fd0" stroke-width="1.5"/>
+  <rect x="412" y="332" width="364" height="30" rx="10" fill="#7a4fd0"/>
+  <text x="428" y="352" font-size="13.5" font-weight="700" fill="#fcfcfb">🧑‍💻 도구 팁</text>
+  <text x="428" y="384" font-size="13" font-weight="700" fill="#0b0b0b">🟦 Claude Code 2.1.332</text>
+  <text x="428" y="402" font-size="12" fill="#3a3936">MCP 서버 스킬(beta) + PreSkillShellCommand 훅</text>
+  <text x="428" y="431" font-size="13" font-weight="700" fill="#0b0b0b">🟩 Codex hooks onFailure</text>
+  <text x="428" y="449" font-size="12" fill="#3a3936">검사 훅이 실패하면 continue 대신 block</text>
+  <text x="428" y="478" font-size="13" font-weight="700" fill="#0b0b0b">🟪 공통: 커밋 게이트</text>
+  <text x="428" y="496" font-size="12" fill="#3a3936">후보가 2개 이상이면 최종 답 거부</text>
+
+  <g stroke="#9a9893" stroke-width="1.2" stroke-dasharray="4 4" fill="none">
+    <line x1="300" y1="258" x2="330" y2="272"/><line x1="500" y1="258" x2="470" y2="272"/>
+    <line x1="300" y1="332" x2="330" y2="316"/><line x1="500" y1="332" x2="470" y2="316"/>
+  </g>
+  <text x="400" y="548" text-anchor="middle" font-size="11" fill="#6f6d68">수치는 각 모델 카드·논문 초록·GitHub Search API(11/26) 기준</text>
+</svg>

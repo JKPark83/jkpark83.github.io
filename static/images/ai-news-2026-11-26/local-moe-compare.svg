@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 520" font-family="'Noto Sans KR','Apple SD Gothic Neo',sans-serif">
+<rect width="800" height="520" fill="#fcfcfb"/>
+<text x="400" y="34" text-anchor="middle" font-size="19" font-weight="700" fill="#0b0b0b">로컬급 MoE 3종, 에이전트 벤치 비교</text>
+<text x="400" y="56" text-anchor="middle" font-size="12.5" fill="#52514e">KRAFTON Raon-1 mini 모델 카드의 동일 비교표 기준 (벤더 자체 측정)</text>
+<rect x="60" y="70" width="12" height="12" rx="2" fill="#d6762a"/><text x="77" y="80.5" font-size="12" fill="#3a3936">Raon-1 mini (28.8B·A4.3B)</text>
+<rect x="295" y="70" width="12" height="12" rx="2" fill="#2a78d6"/><text x="312" y="80.5" font-size="12" fill="#3a3936">Inkling 2 Mini (26.4B·A5.4B)</text>
+<rect x="530" y="70" width="12" height="12" rx="2" fill="#9a9893"/><text x="547" y="80.5" font-size="12" fill="#3a3936">Qwen3.6 35B-A3B</text>
+<text x="158" y="141" text-anchor="end" font-size="13" font-weight="700" fill="#0b0b0b">SWE-Verified</text>
+<rect x="170" y="113" width="418.9" height="16" rx="3" fill="#d6762a"/>
+<text x="594.9" y="125.5" font-size="12" font-weight="400" fill="#0b0b0b">71.0</text>
+<rect x="170" y="133" width="437.8" height="16" rx="3" fill="#2a78d6"/>
+<text x="613.8" y="145.5" font-size="12" font-weight="700" fill="#0b0b0b">74.2</text>
+<rect x="170" y="153" width="372.9" height="16" rx="3" fill="#9a9893"/>
+<text x="548.9" y="165.5" font-size="12" font-weight="400" fill="#0b0b0b">63.2</text>
+<text x="158" y="219" text-anchor="end" font-size="13" font-weight="700" fill="#0b0b0b">Terminal-Bench Lite</text>
+<rect x="170" y="191" width="306.8" height="16" rx="3" fill="#d6762a"/>
+<text x="482.8" y="203.5" font-size="12" font-weight="400" fill="#0b0b0b">52.0</text>
+<rect x="170" y="211" width="454.3" height="16" rx="3" fill="#2a78d6"/>
+<text x="630.3" y="223.5" font-size="12" font-weight="700" fill="#0b0b0b">77.0</text>
+<rect x="170" y="231" width="373.5" height="16" rx="3" fill="#9a9893"/>
+<text x="549.5" y="243.5" font-size="12" font-weight="400" fill="#0b0b0b">63.3</text>
+<text x="158" y="297" text-anchor="end" font-size="13" font-weight="700" fill="#0b0b0b">BFCL v4</text>
+<rect x="170" y="269" width="363.4" height="16" rx="3" fill="#d6762a"/>
+<text x="539.4" y="281.5" font-size="12" font-weight="400" fill="#0b0b0b">61.6</text>
+<rect x="170" y="289" width="346.3" height="16" rx="3" fill="#2a78d6"/>
+<text x="522.3" y="301.5" font-size="12" font-weight="400" fill="#0b0b0b">58.7</text>
+<rect x="170" y="309" width="381.7" height="16" rx="3" fill="#9a9893"/>
+<text x="557.7" y="321.5" font-size="12" font-weight="700" fill="#0b0b0b">64.7</text>
+<text x="158" y="375" text-anchor="end" font-size="13" font-weight="700" fill="#0b0b0b">BrowseComp Plus</text>
+<rect x="170" y="347" width="329.8" height="16" rx="3" fill="#d6762a"/>
+<text x="505.8" y="359.5" font-size="12" font-weight="700" fill="#0b0b0b">55.9</text>
+<rect x="170" y="367" width="285.0" height="16" rx="3" fill="#2a78d6"/>
+<text x="461.0" y="379.5" font-size="12" font-weight="400" fill="#0b0b0b">48.3</text>
+<rect x="170" y="387" width="205.3" height="16" rx="3" fill="#9a9893"/>
+<text x="381.3" y="399.5" font-size="12" font-weight="400" fill="#0b0b0b">34.8</text>
+<text x="158" y="453" text-anchor="end" font-size="13" font-weight="700" fill="#0b0b0b">Chatbot Korean*</text>
+<rect x="170" y="425" width="546.9" height="16" rx="3" fill="#d6762a"/>
+<text x="722.9" y="437.5" font-size="12" font-weight="700" fill="#0b0b0b">92.7</text>
+<rect x="170" y="445" width="483.2" height="16" rx="3" fill="#2a78d6"/>
+<text x="659.2" y="457.5" font-size="12" font-weight="400" fill="#0b0b0b">81.9</text>
+<rect x="170" y="465" width="439.6" height="16" rx="3" fill="#9a9893"/>
+<text x="615.5" y="477.5" font-size="12" font-weight="400" fill="#0b0b0b">74.5</text>
+<line x1="170" y1="105" x2="170" y2="487" stroke="#c9c7c2"/>
+<text x="400" y="502" text-anchor="middle" font-size="11" fill="#6f6d68">* Chatbot Korean은 KRAFTON 내부 벤치(비공개). SWE-Verified는 mini-SWE-agent 하네스. 굵은 숫자 = 행별 최고</text>
+</svg>

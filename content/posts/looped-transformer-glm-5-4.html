@@ -1,0 +1,417 @@
+---
+title: "같은 층을 두 번 돌리면 모델이 더 똑똑해질까 — GLM-5.4로 다시 보는 루프 트랜스포머, 그리고 서빙 비용의 진실"
+date: 2026-11-27T07:30:00+09:00
+draft: false
+tags: ["AI", "LLM", "루프 트랜스포머", "looped transformer", "recurrent depth", "test-time compute", "KV cache", "추론 최적화", "GLM-5.4", "Z.ai", "AI 엔지니어링"]
+categories: ["AI 엔지니어링"]
+summary: "11월 23일 무렵 Z.ai가 GLM-5.4를 내놓으며 '첫 루프 트랜스포머'라고 소개했고, Hacker News에서 1,170점이 넘는 토론이 벌어졌습니다. 28개 층을 두 번 돌려 750B 모델로 2T~3T급 지능을 내겠다는 주장입니다. 루프 트랜스포머가 무엇인지, chain-of-thought와는 무엇이 다른지, Universal Transformer부터 Huginn·Ouro까지 어떤 계보를 거쳤는지 정리하고, 엔지니어 입장에서 가장 중요한 질문 — '파라미터가 같으면 비용도 같은가?' — 을 토큰당 연산과 KV cache 관점에서 해부합니다. PyTorch 장난감 모델과 비용 계산기도 함께 만들어 봅니다."
+ShowToc: false
+cover:
+  image: "looped-transformer-glm-5-4-cover.svg"
+  alt: "커버 그림. 왼쪽은 층 여섯 개를 쌓은 일반 트랜스포머, 오른쪽은 가운데 두 층을 두 번 반복해 같은 깊이를 내는 루프 트랜스포머다"
+  caption: "루프 트랜스포머 — 파라미터는 그대로 두고 연산 깊이만 늘리는 설계"
+  relative: false
+---
+
+<style>
+/* ── looped transformer 포스트 전용 스타일 (lt- 접두사) ── */
+.lt-fig{
+  --lt-teal:#0d9488; --lt-rose:#e11d48; --lt-amber:#d97706; --lt-sky:#0284c7;
+  --lt-violet:#7c3aed; --lt-slate:#64748b;
+  margin:2rem 0;
+}
+html[data-theme="dark"] .lt-fig{
+  --lt-teal:#2dd4bf; --lt-rose:#fb7185; --lt-amber:#fbbf24; --lt-sky:#38bdf8;
+  --lt-violet:#a78bfa; --lt-slate:#94a3b8;
+}
+@media (prefers-color-scheme:dark){
+  html:not([data-theme]) .lt-fig{
+    --lt-teal:#2dd4bf; --lt-rose:#fb7185; --lt-amber:#fbbf24; --lt-sky:#38bdf8;
+    --lt-violet:#a78bfa; --lt-slate:#94a3b8;
+  }
+}
+.lt-fig svg{width:100%;height:auto;display:block;margin:0 auto}
+.lt-fig text{font-family:inherit}
+.lt-fig figcaption{text-align:center;font-size:.86rem;opacity:.62;margin-top:.7rem;line-height:1.5}
+.lt-toc{border:1px solid var(--border);border-radius:12px;padding:1rem 1.4rem;margin:1.6rem 0 2.2rem;background:var(--entry)}
+.lt-toc-title{font-weight:700;font-size:.95rem;margin-bottom:.55rem;opacity:.92}
+.lt-toc ol{margin:0;padding-left:1.25rem}
+.lt-toc li{margin:.22rem 0;font-size:.95rem}
+.lt-toc a{text-decoration:none}
+.lt-table-wrap{overflow-x:auto;margin:1.4rem 0}
+.lt-table{width:100%;border-collapse:collapse;font-size:.92rem}
+.lt-table th,.lt-table td{border:1px solid var(--border);padding:.55rem .7rem;text-align:left;vertical-align:top}
+.lt-table th{background:var(--entry);font-weight:700}
+.lt-note{border-left:4px solid var(--primary);background:var(--entry);border-radius:0 10px 10px 0;padding:.9rem 1.2rem;margin:1.4rem 0;font-size:.95rem;line-height:1.7}
+.lt-warn{border-left:4px solid #d97706;background:var(--entry);border-radius:0 10px 10px 0;padding:.9rem 1.2rem;margin:1.4rem 0;font-size:.95rem;line-height:1.7}
+</style>
+
+<div class="lt-toc">
+  <div class="lt-toc-title">목차</div>
+  <ol>
+    <li><a href="#sec-1">도입 — "레이어를 두 번 돌렸습니다"</a></li>
+    <li><a href="#sec-2">배경 — 파라미터, 연산, 메모리는 서로 다른 돈이다</a></li>
+    <li><a href="#sec-3">루프 트랜스포머란 무엇인가 — 그리고 CoT와 무엇이 다른가</a></li>
+    <li><a href="#sec-4">계보 — Universal Transformer에서 Ouro까지</a></li>
+    <li><a href="#sec-5">GLM-5.4가 실제로 한 일 — 그리고 아직 모르는 것</a></li>
+    <li><a href="#sec-6">서빙 관점 — 공짜 루프는 없다</a></li>
+    <li><a href="#sec-7">실전 — 장난감 루프 모델과 비용 계산기</a></li>
+    <li><a href="#sec-8">흔한 실수 · 팁</a></li>
+    <li><a href="#sec-9">마무리 (TL;DR)</a></li>
+    <li><a href="#sec-10">참고 자료</a></li>
+  </ol>
+</div>
+
+<h2 id="sec-1">1. 도입 — "레이어를 두 번 돌렸습니다"</h2>
+
+<p>이번 주 AI 엔지니어링 커뮤니티에서 가장 뜨거웠던 글은 새 에이전트 프레임워크가 아니라 모델 아키텍처 이야기였습니다. 11월 23일 무렵(보도에 따라 22일) Z.ai가 <a href="https://www.datacamp.com/blog/glm-5-4" target="_blank" rel="noopener">GLM-5.4</a>를 공개하면서 제목에 "our first loop transformer"라는 표현을 넣었고, <a href="https://news.ycombinator.com/item?id=50609685" target="_blank" rel="noopener">Hacker News 스레드</a>는 1,170점·380개 댓글을 넘기며 그 주 AI 글 가운데 가장 큰 토론이 됐습니다.</p>
+
+<p>주장의 핵심은 한 문장입니다. <strong>GLM-5 베이스 모델의 28개 층을 두 번 반복해 실행한다.</strong> 파라미터는 750B 규모 그대로인데, Z.ai는 2T~3T 파라미터 모델에 견줄 지능을 낸다고 말합니다. 그런데 정작 플래그십 벤치마크 점수는 발표에 없었습니다. 댓글 창은 "벤치맥싱(benchmaxxing)보다 낫다"는 칭찬과 "점수를 숨기는 건 약하다는 뜻"이라는 의심으로 갈렸습니다.</p>
+
+<p>이 글은 GLM-5.4 리뷰가 아닙니다. 이번 발표가 다시 무대 위로 끌어올린 <strong>루프 트랜스포머(looped transformer)</strong>라는 아이디어를 주니어 개발자 눈높이에서 뜯어 보는 글입니다. 무엇을 반복하는지, 왜 그게 효과가 있다고 믿는지, 그리고 모델을 API로 쓰거나 직접 서빙하는 엔지니어가 반드시 알아야 할 질문 — <em>"파라미터가 같으면 비용도 같은가?"</em> — 에 답해 보겠습니다. 스포일러를 하자면, 답은 "아니요"입니다.</p>
+
+<h2 id="sec-2">2. 배경 — 파라미터, 연산, 메모리는 서로 다른 돈이다</h2>
+
+<p>루프 트랜스포머를 이해하려면 LLM 비용을 세 가지 축으로 나눠 보는 습관이 필요합니다. 셋은 자주 한데 뭉뚱그려 "모델 크기"라고 불리지만, 실제로는 서로 다른 청구서입니다.</p>
+
+<ul>
+  <li><strong>파라미터(parameters)</strong> — 모델이 학습으로 얻은 가중치의 개수입니다. GPU 메모리에 올려 둬야 하므로 주로 <em>메모리</em> 비용으로 나타나고, 모델이 저장할 수 있는 지식의 양과도 관련이 있습니다.</li>
+  <li><strong>토큰당 연산(FLOPs per token)</strong> — 토큰 하나를 만들 때 실제로 수행하는 곱셈·덧셈의 양입니다. 층을 몇 번 통과하는지에 비례하며, <em>시간</em>과 <em>전기료</em>로 나타납니다.</li>
+  <li><strong>KV cache</strong> — 어텐션이 이전 토큰을 다시 계산하지 않도록 층마다 저장해 두는 key/value 값입니다. 컨텍스트가 길수록, 층이 많을수록 커지며, 한 GPU에 동시에 태울 수 있는 요청 수(배치 크기)를 결정합니다.</li>
+</ul>
+
+<p>일반 트랜스포머에서는 이 셋이 거의 함께 움직입니다. 층을 더 쌓으면 파라미터도, 연산도, KV cache도 같이 늘어납니다. 루프 트랜스포머는 이 고리를 끊으려는 시도입니다. <strong>파라미터는 그대로 두고 연산 깊이만 늘리자</strong>는 것이죠.</p>
+
+<p>요즘 말하는 <strong>test-time compute</strong>(추론 시점에 연산을 더 써서 답의 질을 높이는 것)의 관점에서 보면, 연산을 더 쓰는 방법은 크게 두 가지입니다. 하나는 토큰을 더 많이 생성하는 것 — 즉 chain-of-thought(CoT)처럼 생각을 글로 길게 쓰는 방법입니다. 다른 하나는 토큰 하나를 만들 때 네트워크를 더 깊게 통과시키는 방법입니다. 루프 트랜스포머는 후자입니다.</p>
+
+<figure class="lt-fig" role="img" aria-label="test-time compute를 늘리는 두 축. 가로축은 생성 토큰 수를 늘리는 chain-of-thought, 세로축은 토큰당 깊이를 늘리는 루프. 두 방향은 서로 배타적이지 않고 함께 쓸 수 있다">
+<svg viewBox="0 0 760 360" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <marker id="lt-a1" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--lt-slate)"/></marker>
+  </defs>
+  <line x1="90" y1="300" x2="700" y2="300" stroke="var(--lt-slate)" stroke-width="2" marker-end="url(#lt-a1)"/>
+  <line x1="90" y1="300" x2="90" y2="40" stroke="var(--lt-slate)" stroke-width="2" marker-end="url(#lt-a1)"/>
+  <text x="700" y="330" text-anchor="end" font-size="15" fill="currentColor">생성 토큰 수 ↑ (CoT · 생각을 글로 쓰기)</text>
+  <text x="104" y="40" font-size="15" fill="currentColor">토큰당 깊이 ↑ (루프 · 머릿속으로 한 번 더)</text>
+  <!-- base -->
+  <circle cx="140" cy="260" r="10" fill="var(--lt-slate)"/>
+  <text x="158" y="265" font-size="14" fill="currentColor">기본 모델 · 즉답</text>
+  <!-- CoT -->
+  <circle cx="560" cy="260" r="10" fill="var(--lt-sky)"/>
+  <text x="560" y="240" text-anchor="middle" font-size="14" fill="var(--lt-sky)" font-weight="700">추론 모델 (긴 CoT)</text>
+  <text x="560" y="285" text-anchor="middle" font-size="12" fill="currentColor" opacity=".75">사람이 읽을 수 있는 흔적 · 토큰 비용</text>
+  <!-- loop -->
+  <circle cx="140" cy="100" r="10" fill="var(--lt-amber)"/>
+  <text x="158" y="95" font-size="14" fill="var(--lt-amber)" font-weight="700">루프 모델</text>
+  <text x="158" y="116" font-size="12" fill="currentColor" opacity=".75">잠재 공간(latent)에서 생각 · 흔적이 안 남음</text>
+  <!-- both -->
+  <circle cx="560" cy="100" r="12" fill="var(--lt-teal)"/>
+  <text x="560" y="78" text-anchor="middle" font-size="14" fill="var(--lt-teal)" font-weight="700">둘 다 (GLM-5.4 + thinking 모드)</text>
+  <path d="M152,255 L545,105" stroke="var(--lt-teal)" stroke-width="1.5" stroke-dasharray="5 5" fill="none"/>
+</svg>
+<figcaption>그림 1. test-time compute를 늘리는 두 축. 루프는 CoT를 대체한다기보다 '토큰당 깊이'라는 다른 축을 추가합니다.</figcaption>
+</figure>
+
+<p>비유를 들어 보겠습니다. CoT는 수학 문제를 풀 때 <em>연습장에 풀이를 적는 것</em>입니다. 루프는 같은 문제를 <em>머릿속으로 한 번 더 곱씹은 다음</em> 다음 글자를 쓰는 것에 가깝습니다. 연습장은 남이 읽을 수 있지만 종이와 시간이 들고, 머릿속 생각은 흔적이 남지 않는 대신 쓰는 글자 하나하나가 느려집니다.</p>
+
+<h2 id="sec-3">3. 루프 트랜스포머란 무엇인가 — 그리고 CoT와 무엇이 다른가</h2>
+
+<p>일반 트랜스포머는 서로 다른 가중치를 가진 층을 1층부터 N층까지 한 번씩 통과합니다. 루프 트랜스포머는 그중 일부 층 묶음의 가중치를 <strong>공유(weight tying)</strong>해서, 같은 묶음을 여러 번 통과시킵니다. 코드로 쓰면 차이는 <code>for</code> 문 하나입니다.</p>
+
+{{< highlight python >}}
+# 일반 트랜스포머: 층마다 다른 가중치, 한 번씩
+for layer in layers:          # 층 1 … 층 N
+    h = layer(h)
+
+# 루프 트랜스포머: 같은 층 묶음을 loops번 반복
+for _ in range(loops):        # 예: loops = 2
+    for layer in shared_block:
+        h = layer(h)          # 같은 가중치를 다시 사용
+{{< /highlight >}}
+
+<p>실제 모델은 대개 이 구조를 세 부분으로 나눕니다. Huginn 논문의 용어를 빌리면 입력을 잠재 공간으로 옮기는 <strong>prelude</strong>(시작 층), 반복되는 <strong>recurrent block</strong>(공유 층), 잠재 상태를 다시 토큰 확률로 바꾸는 <strong>coda</strong>(마무리 층)입니다. 반복은 가운데에서만 일어납니다.</p>
+
+<figure class="lt-fig" role="img" aria-label="일반 트랜스포머와 루프 트랜스포머의 구조 비교. 일반 모델은 층 1부터 6까지 서로 다른 가중치를 한 번씩 통과한다. 루프 모델은 시작 층, 공유 층 묶음을 두 번, 마무리 층 순서로 통과해 같은 깊이를 더 적은 파라미터로 낸다">
+<svg viewBox="0 0 760 420" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <marker id="lt-a2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--lt-amber)"/></marker>
+    <marker id="lt-a3" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--lt-slate)"/></marker>
+  </defs>
+  <text x="190" y="30" text-anchor="middle" font-size="16" font-weight="700" fill="currentColor">일반 트랜스포머</text>
+  <text x="570" y="30" text-anchor="middle" font-size="16" font-weight="700" fill="currentColor">루프 트랜스포머</text>
+  <!-- left stack -->
+  <g font-size="14" text-anchor="middle" fill="currentColor">
+    <rect x="110" y="50"  width="160" height="40" rx="7" fill="var(--lt-sky)" fill-opacity=".14" stroke="var(--lt-sky)" stroke-width="2"/><text x="190" y="75">층 6 (가중치 W6)</text>
+    <rect x="110" y="100" width="160" height="40" rx="7" fill="var(--lt-sky)" fill-opacity=".14" stroke="var(--lt-sky)" stroke-width="2"/><text x="190" y="125">층 5 (W5)</text>
+    <rect x="110" y="150" width="160" height="40" rx="7" fill="var(--lt-sky)" fill-opacity=".14" stroke="var(--lt-sky)" stroke-width="2"/><text x="190" y="175">층 4 (W4)</text>
+    <rect x="110" y="200" width="160" height="40" rx="7" fill="var(--lt-sky)" fill-opacity=".14" stroke="var(--lt-sky)" stroke-width="2"/><text x="190" y="225">층 3 (W3)</text>
+    <rect x="110" y="250" width="160" height="40" rx="7" fill="var(--lt-sky)" fill-opacity=".14" stroke="var(--lt-sky)" stroke-width="2"/><text x="190" y="275">층 2 (W2)</text>
+    <rect x="110" y="300" width="160" height="40" rx="7" fill="var(--lt-sky)" fill-opacity=".14" stroke="var(--lt-sky)" stroke-width="2"/><text x="190" y="325">층 1 (W1)</text>
+  </g>
+  <text x="190" y="372" text-anchor="middle" font-size="13" fill="currentColor">파라미터 6층분 · 깊이 6</text>
+  <text x="190" y="392" text-anchor="middle" font-size="13" fill="currentColor" opacity=".7">KV cache 6층분</text>
+  <!-- right -->
+  <g font-size="14" text-anchor="middle" fill="currentColor">
+    <rect x="490" y="70"  width="160" height="40" rx="7" fill="var(--lt-teal)" fill-opacity=".14" stroke="var(--lt-teal)" stroke-width="2"/><text x="570" y="95">마무리 층 (coda)</text>
+    <rect x="490" y="150" width="160" height="40" rx="7" fill="var(--lt-amber)" fill-opacity=".16" stroke="var(--lt-amber)" stroke-width="2"/><text x="570" y="175">공유 층 B (Wb)</text>
+    <rect x="490" y="200" width="160" height="40" rx="7" fill="var(--lt-amber)" fill-opacity=".16" stroke="var(--lt-amber)" stroke-width="2"/><text x="570" y="225">공유 층 A (Wa)</text>
+    <rect x="490" y="280" width="160" height="40" rx="7" fill="var(--lt-teal)" fill-opacity=".14" stroke="var(--lt-teal)" stroke-width="2"/><text x="570" y="305">시작 층 (prelude)</text>
+  </g>
+  <line x1="570" y1="280" x2="570" y2="246" stroke="var(--lt-slate)" stroke-width="2" marker-end="url(#lt-a3)"/>
+  <line x1="570" y1="150" x2="570" y2="116" stroke="var(--lt-slate)" stroke-width="2" marker-end="url(#lt-a3)"/>
+  <path d="M655,165 C720,165 720,225 660,225" fill="none" stroke="var(--lt-amber)" stroke-width="3" marker-end="url(#lt-a2)"/>
+  <text x="700" y="200" font-size="15" font-weight="700" fill="var(--lt-amber)">×2</text>
+  <text x="570" y="352" text-anchor="middle" font-size="13" fill="currentColor">파라미터 4층분 · 깊이 6</text>
+  <text x="570" y="372" text-anchor="middle" font-size="13" fill="currentColor" opacity=".7">순진하게 구현하면 KV cache는 6층분</text>
+  <text x="570" y="392" text-anchor="middle" font-size="13" fill="var(--lt-rose)">연산은 여전히 6층분 ← 여기가 함정</text>
+</svg>
+<figcaption>그림 2. 루프는 '깊이'를 파라미터 없이 얻는 방법입니다. 그러나 토큰당 연산은 줄지 않습니다. 실제로 통과하는 층 수는 그대로이기 때문입니다.</figcaption>
+</figure>
+
+<p>그렇다면 같은 가중치를 두 번 통과하는 게 왜 의미가 있을까요? 직관은 이렇습니다. 트랜스포머의 각 층은 잔차 스트림(residual stream, 층 사이를 흐르는 은닉 상태)을 조금씩 고쳐 쓰는 "편집자"입니다. 같은 편집자에게 원고를 두 번 맡기면, 첫 번째 패스에서 고친 결과를 보고 두 번째 패스에서 더 고칠 수 있습니다. 여러 단계를 차례로 밟아야 하는 추론 — 다단계 산수, 그래프 탐색, 멀티홉 질의 — 에서 이 "한 번 더"가 특히 도움이 된다는 것이 지금까지 연구의 대체적인 결론입니다.</p>
+
+<p>CoT와의 차이도 여기서 분명해집니다.</p>
+
+<div class="lt-table-wrap">
+<table class="lt-table">
+  <thead><tr><th></th><th>Chain-of-thought</th><th>루프 트랜스포머</th></tr></thead>
+  <tbody>
+    <tr><td>어디서 생각하나</td><td>출력 토큰(텍스트)</td><td>잠재 공간(은닉 상태)</td></tr>
+    <tr><td>비용이 늘어나는 곳</td><td>생성 토큰 수 × 토큰당 연산</td><td>토큰당 연산(모든 토큰에 적용)</td></tr>
+    <tr><td>사람이 검사할 수 있나</td><td>예 (흔적이 남음)</td><td>아니요 (흔적이 없음)</td></tr>
+    <tr><td>조절 방식</td><td>프롬프트·추론 예산으로 런타임 조절</td><td>대개 아키텍처에 고정 (일부 연구는 적응형)</td></tr>
+    <tr><td>파라미터 증가</td><td>없음</td><td>없음</td></tr>
+  </tbody>
+</table>
+</div>
+
+<p>표에서 가장 중요한 줄은 "비용이 늘어나는 곳"입니다. CoT는 어려운 질문에서만 길어질 수 있지만, 고정된 루프는 <strong>"안녕하세요"를 출력할 때도 똑같이 두 번 돕니다.</strong> 이 점은 6장에서 다시 다룹니다.</p>
+
+<h2 id="sec-4">4. 계보 — Universal Transformer에서 Ouro까지</h2>
+
+<p>"층을 반복한다"는 아이디어는 새롭지 않습니다. GLM-5.4가 의미 있는 이유는 아이디어의 참신함이 아니라 <strong>규모</strong>입니다. 지금까지 공개된 연구는 대부분 수십억 파라미터 이하에서 이뤄졌습니다.</p>
+
+<div class="lt-table-wrap">
+<table class="lt-table">
+  <thead><tr><th>연도</th><th>작업</th><th>핵심 기여</th></tr></thead>
+  <tbody>
+    <tr><td>2018</td><td><a href="https://arxiv.org/abs/1807.03819" target="_blank" rel="noopener">Universal Transformers</a> (Dehghani 외)</td><td>층 하나를 깊이 방향으로 반복 적용하는 구조를 제안. 위치별로 반복 횟수를 정하는 적응형 정지(ACT)도 결합</td></tr>
+    <tr><td>2025.02</td><td><a href="https://arxiv.org/abs/2502.17416" target="_blank" rel="noopener">Reasoning with Latent Thoughts</a> (Saunshi 외, Google, ICLR 2025)</td><td>합성 추론 과제에서 <em>k층을 L번 반복한 모델</em>이 <em>kL층 일반 모델</em>에 근접함을 보임. perplexity가 더 나빠도 추론 벤치마크에서는 따라잡거나 앞설 수 있다고 보고. CoT를 "루프마다 생각 토큰 하나를 추가하는 과정"으로 해석</td></tr>
+    <tr><td>2025.02</td><td><a href="https://arxiv.org/abs/2502.05171" target="_blank" rel="noopener">Huginn — recurrent depth</a> (Geiping 외)</td><td>prelude–recurrent block–coda 구조의 3.5B 모델을 800B 토큰으로 학습. 추론 시 반복 횟수를 늘리면 최대 50B 파라미터에 해당하는 연산량까지 확장된다고 보고. 가중치는 <a href="https://huggingface.co/tomg-group-umd/huginn-0125" target="_blank" rel="noopener">Apache-2.0으로 공개</a></td></tr>
+    <tr><td>2025.10</td><td><a href="https://arxiv.org/abs/2510.25741" target="_blank" rel="noopener">Ouro — Looped Language Models</a> (Zhu 외)</td><td>7.7T 토큰으로 사전학습한 루프 모델. 엔트로피 정규화 목적함수로 토큰마다 깊이를 학습해서 배분. 1.4B·2.6B 모델이 4B~8B 일반 모델과 맞먹는다고 보고. 루프가 지식 저장량은 늘리지 않지만 지식 조작·멀티홉에는 도움이 된다는 분석</td></tr>
+    <tr><td>2026.11</td><td>GLM-5.4 (Z.ai)</td><td>사전학습된 750B 규모 GLM-5 베이스를 continued training으로 루프 구조로 변환. 28개 층 × 2회. 상용 플래그십 규모 첫 사례</td></tr>
+  </tbody>
+</table>
+</div>
+
+<p>Ouro의 분석은 엔지니어에게 특히 쓸모 있는 직관을 줍니다. <strong>루프는 "더 많이 아는" 모델이 아니라 "아는 것을 더 잘 굴리는" 모델을 만듭니다.</strong> 지식은 파라미터에 저장되고, 파라미터는 늘지 않았으니까요. 그래서 GLM-5.4 발표도 수학·과학 추론·롱컨텍스트에서 이득이 컸다고 말합니다. 사실 질의응답 같은 순수 암기 과제에서 큰 향상을 기대하면 안 된다는 뜻이기도 합니다.</p>
+
+<h2 id="sec-5">5. GLM-5.4가 실제로 한 일 — 그리고 아직 모르는 것</h2>
+
+<p>여러 보도(<a href="https://www.datacamp.com/blog/glm-5-4" target="_blank" rel="noopener">DataCamp</a>, <a href="https://www.testingcatalog.com/z-ai-launches-glm-5-4-its-first-loop-transformer-model/" target="_blank" rel="noopener">TestingCatalog</a>, <a href="https://thenextweb.com/news/zai-glm-5-4-loop-transformer-coding-model" target="_blank" rel="noopener">The Next Web</a>, <a href="https://traictory.com/news/2026-11-24-glm-5-4-loop-transformer" target="_blank" rel="noopener">Traictory</a>)와 Z.ai 개발자 문서 내용을 교차 확인한 사실만 정리하면 다음과 같습니다.</p>
+
+<ul>
+  <li><strong>구조</strong> — GLM-5 베이스의 28개 층을 2회 반복합니다. 반복 횟수는 고정입니다. HN에서 "수렴할 때까지(fixed point) 돈다"는 댓글이 있었지만 정정됐습니다.</li>
+  <li><strong>처음부터 학습하지 않았다</strong> — 이미 사전학습된 GLM-5 베이스를 continued training으로 루프 구조에 적응시켰습니다. Z.ai는 그 이유로 "처음부터 학습한 루프 모델은 같은 연산 예산에서 아직 가중치를 공유하지 않는 모델에 뒤진다"는 점을 들었습니다.</li>
+  <li><strong>근거 실험은 30B</strong> — 750B 베이스와 같은 구조의 30B 모델로 같은 파라미터 수에서 루프 유무를 비교했습니다. 루프 버전은 학습 연산을 약 10% 더 썼고, 결과는 200K 롱컨텍스트 SFT 후 thinking 모드에서 측정했습니다. 1B·4B·750B에서도 검증했다고 하지만 공개된 비교표는 30B 하나입니다.</li>
+  <li><strong>플래그십 점수 없음</strong> — 750B 모델의 벤치마크 점수는 발표되지 않았습니다. "2T~3T급"은 현재로서는 Z.ai의 주장입니다.</li>
+  <li><strong>제공 형태</strong> — GLM Coding Plan(Lite·Pro·Max·Team), ZCode, Z.ai Chat으로 먼저 풀렸고, API와 오픈 가중치는 안전성 평가 뒤로 미뤄졌습니다. 비전 입력과 1M 토큰 컨텍스트를 지원합니다.</li>
+</ul>
+
+<div class="lt-warn">
+<strong>주의 — 이건 "새 모델"이라기보다 "새 레시피"입니다.</strong> 공개된 정량 근거가 30B 실험 하나뿐이라는 점, 독립 벤치마크가 아직 없다는 점, Z.ai 스스로 모델이 지나치게 긴 "마라톤 사고(marathon thinking)"에 빠지는 경향을 인정했다는 점을 함께 기억하세요. 루프 2회와 thinking 모드의 긴 CoT가 겹치면, 토큰당 비용과 토큰 수가 동시에 늘 수 있습니다.
+</div>
+
+<h2 id="sec-6">6. 서빙 관점 — 공짜 루프는 없다</h2>
+
+<p>이제 엔지니어에게 가장 중요한 이야기입니다. "파라미터를 늘리지 않고 깊이를 얻었다"는 말은 <em>메모리 청구서</em>에 대한 이야기입니다. <em>연산 청구서</em>는 다릅니다.</p>
+
+<h3>토큰당 연산: (N + m) / N</h3>
+
+<p>10월 30일 공개된 논문 <a href="https://arxiv.org/abs/2610.42030" target="_blank" rel="noopener">"There Is No Free Loop"</a>(Sukthanker·Cameron)는 이 문제를 정면으로 다룹니다. N개 층 가운데 m개를 한 번 더 적용하면, 서빙되는 <strong>모든 토큰</strong>의 연산이 대략 <code>(N + m) / N</code>배가 됩니다. 저자들은 루프가 "쓸모 있다"고 말하려면 두 가지 시험을 모두 통과해야 한다고 주장합니다.</p>
+
+<ol>
+  <li><strong>같은 파라미터 시험</strong> — 루프 없이 같은 파라미터로 학습한 모델보다 나은가?</li>
+  <li><strong>같은 추론 연산 시험</strong> — 루프에 쓴 추론 FLOPs를 다른 방식(예: 더 큰 모델, 더 긴 CoT)에 썼을 때보다 나은가?</li>
+</ol>
+
+<p>113M 모델을 FineWeb-Edu 1.5B 토큰으로 처음부터 학습한 통제 실험에서, 루프는 첫 번째 시험(학습 연산 대비)은 거의 통과했지만 두 번째 시험(추론 연산 대비)에서는 미치지 못했다고 보고합니다. 작은 규모의 실험이라 GLM-5.4에 그대로 적용할 수는 없지만, 질문 자체는 정확합니다. GLM-5.4의 30B 실험은 첫 번째 시험에 대한 답이고, 두 번째 시험에 대한 답은 아직 공개되지 않았습니다.</p>
+
+<h3>KV cache: 루프마다 따로 저장하면 커진다</h3>
+
+<p>더 까다로운 쪽은 메모리입니다. 루프의 두 번째 패스도 어텐션을 계산하므로, 순진하게 구현하면 루프마다 별도의 KV cache가 생깁니다. 28개 층을 두 번 돌리면 그 28개 층의 KV cache도 두 벌이 됩니다. 1M 토큰 컨텍스트에서는 이 차이가 곧 동시 처리량 차이로 이어집니다.</p>
+
+<p>보도에 따르면 GLM-5.4는 이 문제를 이렇게 풉니다. 두 번째 패스는 첫 번째 패스가 고른 <strong>sparse KV와 어텐션 인덱스를 재사용</strong>하고(indexer를 다시 돌리지 않음), 자기만의 새 KV는 <strong>128토큰짜리 로컬 sliding window</strong>에만 보관합니다. 그래서 루프를 한 번 더 도는 비용이 "전체 컨텍스트 KV 한 벌"이 아니라 "창 하나 분량"으로 줄어든다는 설명입니다.</p>
+
+<figure class="lt-fig" role="img" aria-label="루프의 두 번째 패스에서 KV cache를 다루는 두 방식. 순진한 방식은 두 번째 패스가 전체 컨텍스트 길이만큼 새 KV를 저장해 메모리가 두 배가 된다. GLM-5.4 방식은 두 번째 패스가 첫 번째 패스의 sparse KV와 인덱스를 재사용하고 최근 128토큰 창에 대해서만 새 KV를 저장한다">
+<svg viewBox="0 0 760 330" xmlns="http://www.w3.org/2000/svg">
+  <text x="20" y="34" font-size="16" font-weight="700" fill="currentColor">A. 순진한 구현 — 루프마다 KV 한 벌</text>
+  <text x="20" y="70" font-size="13" fill="currentColor">패스 1</text>
+  <rect x="90" y="54" width="620" height="26" rx="5" fill="var(--lt-sky)" fill-opacity=".35" stroke="var(--lt-sky)"/>
+  <text x="400" y="72" text-anchor="middle" font-size="13" fill="currentColor">전체 컨텍스트 KV (토큰 1 … T)</text>
+  <text x="20" y="108" font-size="13" fill="currentColor">패스 2</text>
+  <rect x="90" y="92" width="620" height="26" rx="5" fill="var(--lt-rose)" fill-opacity=".30" stroke="var(--lt-rose)"/>
+  <text x="400" y="110" text-anchor="middle" font-size="13" fill="currentColor">또 하나의 전체 컨텍스트 KV → 루프 층 메모리 2배</text>
+
+  <text x="20" y="170" font-size="16" font-weight="700" fill="currentColor">B. GLM-5.4 방식(보도 기준) — 재사용 + 작은 창</text>
+  <text x="20" y="206" font-size="13" fill="currentColor">패스 1</text>
+  <rect x="90" y="190" width="620" height="26" rx="5" fill="var(--lt-sky)" fill-opacity=".35" stroke="var(--lt-sky)"/>
+  <text x="400" y="208" text-anchor="middle" font-size="13" fill="currentColor">sparse KV + 어텐션 인덱스</text>
+  <text x="20" y="246" font-size="13" fill="currentColor">패스 2</text>
+  <rect x="90" y="230" width="560" height="26" rx="5" fill="none" stroke="var(--lt-sky)" stroke-dasharray="6 4"/>
+  <text x="370" y="248" text-anchor="middle" font-size="13" fill="currentColor" opacity=".8">패스 1의 KV·인덱스를 참조 (새로 저장 안 함)</text>
+  <rect x="652" y="230" width="58" height="26" rx="5" fill="var(--lt-amber)" fill-opacity=".45" stroke="var(--lt-amber)"/>
+  <text x="681" y="278" text-anchor="middle" font-size="12" fill="var(--lt-amber)" font-weight="700">128토큰 창만 새 KV</text>
+  <text x="400" y="312" text-anchor="middle" font-size="13" fill="currentColor">추가 메모리 ≈ 창 하나 분량 · 대신 토큰당 연산은 여전히 늘어남</text>
+</svg>
+<figcaption>그림 3. 루프 모델 서빙의 핵심 엔지니어링은 KV cache 공유입니다. 메모리 증가는 막을 수 있어도 연산 증가는 막을 수 없습니다.</figcaption>
+</figure>
+
+<p>연구 쪽에서도 같은 방향의 해법이 쌓이고 있습니다. 루프 사이에 KV cache를 공유하면 메모리를 단일 루프 수준으로 유지하는 대신 정확도를 조금 내준다는 <a href="https://arxiv.org/abs/2610.12582" target="_blank" rel="noopener">Elastic Latent Recurrence</a> 연구, 루프 반복을 병렬로 실행해 지연 시간을 기본 모델 가까이 붙잡으려는 <a href="https://arxiv.org/abs/2510.24824" target="_blank" rel="noopener">Parallel Loop Transformer</a> 같은 시도가 대표적입니다. 반대로 "There Is No Free Loop"의 서빙 측정에서는 배치 크기 1에서 토큰당 디코딩 지연이 약 1.2~1.3배 늘었다고 보고합니다.</p>
+
+<div class="lt-note">
+<strong>정리하면</strong> — 루프 모델의 비용 구조는 "메모리는 작은 모델, 연산은 큰 모델"입니다. GPU 메모리가 병목인 환경(엣지, 온디바이스, 1M 컨텍스트 서빙)에는 매력적이고, 연산이 병목인 환경(대량 배치 처리, 지연 시간 민감 서비스)에는 덜 매력적입니다. API 사용자라면 "파라미터가 같으니 가격도 같겠지"라고 가정하지 말고, 실제 토큰당 가격과 지연을 측정하세요.
+</div>
+
+<h2 id="sec-7">7. 실전 — 장난감 루프 모델과 비용 계산기</h2>
+
+<h3>7-1. PyTorch로 만드는 prelude–loop–coda 모델</h3>
+
+<p>개념을 손으로 확인하는 가장 빠른 방법은 작은 모델을 직접 만들어 보는 것입니다. 아래 코드는 학습용 스케치입니다. 핵심은 <code>loops</code> 값을 바꿔도 <strong>파라미터 수는 그대로</strong>이고 <strong>실행 시간만 늘어난다</strong>는 점을 눈으로 보는 것입니다.</p>
+
+{{< highlight python >}}
+import time
+import torch
+import torch.nn as nn
+
+def make_layer(d):
+    # pre-norm 디코더 블록 하나 (causal mask는 forward에서 넘김)
+    return nn.TransformerEncoderLayer(d, nhead=8, dim_feedforward=4 * d,
+                                      batch_first=True, norm_first=True)
+
+class LoopedLM(nn.Module):
+    def __init__(self, vocab=32000, d=512, n_prelude=2, n_core=4, n_coda=2):
+        super().__init__()
+        self.embed = nn.Embedding(vocab, d)
+        self.prelude = nn.ModuleList(make_layer(d) for _ in range(n_prelude))
+        self.core = nn.ModuleList(make_layer(d) for _ in range(n_core))   # 이 묶음만 반복
+        self.coda = nn.ModuleList(make_layer(d) for _ in range(n_coda))
+        self.head = nn.Linear(d, vocab, bias=False)
+
+    def forward(self, ids, loops=1):
+        T = ids.size(1)
+        mask = nn.Transformer.generate_square_subsequent_mask(T, device=ids.device)
+        run = lambda blk, h: blk(h, src_mask=mask, is_causal=True)
+
+        h = self.embed(ids)
+        for blk in self.prelude:
+            h = run(blk, h)
+        for _ in range(loops):            # 같은 가중치로 loops번
+            for blk in self.core:
+                h = run(blk, h)
+        for blk in self.coda:
+            h = run(blk, h)
+        return self.head(h)
+
+model = LoopedLM().eval()
+n_params = sum(p.numel() for p in model.parameters())
+ids = torch.randint(0, 32000, (1, 512))
+
+for loops in (1, 2, 3):
+    with torch.no_grad():
+        t0 = time.perf_counter()
+        model(ids, loops=loops)
+        dt = time.perf_counter() - t0
+    depth = 2 + 4 * loops + 2             # 실제로 통과하는 층 수
+    print(f"loops={loops}  params={n_params/1e6:.1f}M  유효 깊이={depth}층  {dt*1000:.0f} ms")
+{{< /highlight >}}
+
+<p>출력의 <code>params</code>는 세 줄 모두 같고, <code>유효 깊이</code>와 시간만 늘어납니다. 이 모델은 학습하지 않았으니 출력 품질은 의미가 없습니다. 실제 루프 모델은 반복을 전제로 학습해야 합니다. 일반 모델의 층을 그냥 두 번 돌리면 대개 결과가 망가지는데, GLM-5.4가 continued training을 거친 이유가 바로 이것입니다.</p>
+
+<h3>7-2. 서빙 비용 어림 계산기</h3>
+
+<p>두 번째 도구는 의존성 없는 계산기입니다. 모델 규모는 <strong>가상의 숫자</strong>입니다(60층 중 20층을 2회 반복, 128K 컨텍스트, 층·토큰당 KV 4KB). 자기 상황에 맞게 숫자를 바꿔 가며 "루프가 어디에 청구서를 보내는지"를 감으로 익혀 보세요.</p>
+
+{{< highlight python >}}
+# 루프 모델의 토큰당 연산·KV cache 비용을 어림해 보는 계산기 (가상의 숫자)
+def loop_cost(n_layers, n_looped, loops, ctx, kv_per_layer_token_kb, window=None):
+    extra = n_looped * (loops - 1)                    # 추가로 실행되는 층 수
+    compute_ratio = (n_layers + extra) / n_layers     # 토큰당 연산 배수 = (N+m)/N
+    base_kv = n_layers * ctx * kv_per_layer_token_kb
+    naive_kv = (n_layers + extra) * ctx * kv_per_layer_token_kb           # 루프마다 KV 따로
+    shared_kv = base_kv + extra * (window or 0) * kv_per_layer_token_kb   # 1차 KV 재사용 + 창만
+    gb = lambda kb: kb / 1024 / 1024
+    return compute_ratio, gb(base_kv), gb(naive_kv), gb(shared_kv)
+
+r, base, naive, shared = loop_cost(n_layers=60, n_looped=20, loops=2,
+                                   ctx=128_000, kv_per_layer_token_kb=4, window=128)
+print(f"토큰당 연산: {r:.2f}배")
+print(f"KV cache  기본 {base:.1f} GB | 루프별 저장 {naive:.1f} GB | 공유+창 {shared:.2f} GB")
+{{< /highlight >}}
+
+{{< highlight text >}}
+토큰당 연산: 1.33배
+KV cache  기본 29.3 GB | 루프별 저장 39.1 GB | 공유+창 29.31 GB
+{{< /highlight >}}
+
+<p>이 가상 예시에서 KV 공유는 메모리 증가(+9.8GB)를 거의 0으로 없애지만, 토큰당 연산 1.33배는 그대로 남습니다. 그림 3이 말한 내용을 숫자로 확인한 셈입니다. 실제 모델은 어텐션 방식(GQA, MLA, sparse attention 등)에 따라 KV 크기가 크게 달라지므로, 정확한 값은 모델 설정 파일로 직접 계산해야 합니다.</p>
+
+<h3>7-3. API 사용자가 할 수 있는 실험</h3>
+
+<p>가중치가 없어도 할 수 있는 일은 있습니다. 루프 모델을 도입할지 판단할 때는 다음 세 가지를 <em>자기 작업</em>으로 측정하세요.</p>
+
+<ol>
+  <li><strong>과제 유형별 승률</strong> — 다단계 추론(버그 원인 추적, 수식 유도)과 단순 조회(API 이름 찾기, 문서 요약)를 나눠서 비교합니다. 루프의 이득은 앞쪽에 몰려 있을 가능성이 큽니다.</li>
+  <li><strong>출력 토큰 수</strong> — 보도에 따르면 30B 실험에서 GPQA-Diamond·MMLU-Pro 등의 평균 출력 길이가 10~14% 줄었다고 합니다. 반면 실사용 후기는 "마라톤 사고"를 지적합니다. 내 작업에서 어느 쪽인지 직접 세어 보세요.</li>
+  <li><strong>과제당 총비용과 지연</strong> — 토큰당 가격이 아니라 <code>과제 성공당 비용</code>을 봅니다. 토큰당 연산이 늘어도 시행착오가 줄면 이득일 수 있습니다.</li>
+</ol>
+
+<p>참고로 Z.ai Coding Plan 문서는 1M을 지원하더라도 코딩 작업에서는 클라이언트 컨텍스트 창을 512K로 설정하길 권장한다고 합니다. 루프 모델이든 아니든 "지원하는 최대 컨텍스트 = 권장 컨텍스트"가 아니라는 점은 기억해 둘 만합니다.</p>
+
+<h2 id="sec-8">8. 흔한 실수 · 팁</h2>
+
+<ul>
+  <li><strong>"파라미터 750B니까 750B 모델 비용"</strong> — 메모리는 맞지만 연산은 아닙니다. 루프 층만큼 토큰당 연산이 늘어납니다. 가격표와 지연 시간을 따로 확인하세요.</li>
+  <li><strong>루프를 CoT의 대체재로 생각하기</strong> — 둘은 다른 축입니다. GLM-5.4도 thinking 모드와 함께 쓰입니다. 루프가 있다고 CoT 예산을 줄여도 된다는 보장은 없습니다.</li>
+  <li><strong>잠재 추론은 감사(audit)할 수 없다는 점 잊기</strong> — 루프 안에서 일어난 "생각"은 로그에 남지 않습니다. 에이전트의 판단 근거를 추적해야 하는 시스템이라면, 여전히 텍스트 흔적(CoT, 도구 호출 로그)에 의존해야 합니다.</li>
+  <li><strong>기존 모델 층을 그냥 두 번 돌려 보기</strong> — 학습 없이 층을 반복하면 대부분 성능이 무너집니다. 루프는 학습 레시피이지 추론 시점의 트릭이 아닙니다.</li>
+  <li><strong>"루프 = 수렴할 때까지 반복"이라는 오해</strong> — GLM-5.4는 2회 고정입니다. 토큰마다 깊이를 바꾸는 적응형 루프(Universal Transformer의 ACT, Ouro의 학습된 깊이 배분)는 별도 연구 주제입니다.</li>
+  <li><strong>벤치마크 없는 주장을 그대로 인용하기</strong> — "2T~3T급"은 현재 벤더 주장입니다. 독립 평가가 나올 때까지는 내 eval로 판단하세요. 자체 eval 설계는 <a href="/posts/safety-evals-measurement-science/">이전 글</a>의 측정 원칙이 그대로 적용됩니다.</li>
+  <li><strong>팁: 메모리가 병목인 곳부터 검토하기</strong> — 온디바이스·엣지처럼 가중치를 올릴 메모리가 부족한 환경이 루프 구조의 가장 자연스러운 착륙 지점입니다. Ouro처럼 작은 루프 모델이 큰 일반 모델과 맞먹는다면, 같은 메모리에 더 강한 모델을 올릴 수 있습니다.</li>
+</ul>
+
+<h2 id="sec-9">9. 마무리 (TL;DR)</h2>
+
+<ul>
+  <li>11월 23일 무렵 Z.ai가 GLM-5.4를 "첫 루프 트랜스포머"로 공개했고, HN에서 1,170점·380댓글의 큰 토론이 벌어졌습니다. GLM-5 베이스의 <strong>28개 층을 2회 반복</strong>해, 750B 규모로 2T~3T급 지능을 낸다는 주장입니다.</li>
+  <li>루프 트랜스포머는 <strong>층 묶음의 가중치를 공유해 여러 번 통과</strong>시키는 구조입니다. 파라미터 없이 깊이를 얻고, 생각은 텍스트가 아니라 잠재 공간에서 일어납니다. CoT와는 다른 test-time compute 축입니다.</li>
+  <li>계보: Universal Transformer(2018) → Saunshi 외(k층×L회 ≈ kL층) → Huginn(3.5B, 800B 토큰) → Ouro(7.7T 토큰, 1.4B·2.6B가 4~8B급) → GLM-5.4(상용 플래그십 규모 첫 사례). 루프는 지식량보다 <strong>지식 조작·다단계 추론</strong>을 돕습니다.</li>
+  <li>근거는 아직 얇습니다. 공개된 비교는 <strong>30B iso-parameter 실험 하나</strong>, 플래그십 점수와 API·오픈 가중치는 미공개입니다.</li>
+  <li>엔지니어 관점의 핵심: <strong>공짜 루프는 없습니다.</strong> 토큰당 연산은 약 <code>(N+m)/N</code>배로 늘고, KV cache는 순진하게 구현하면 루프만큼 커집니다. GLM-5.4는 1차 패스의 sparse KV·인덱스를 재사용하고 128토큰 창에만 새 KV를 둬 메모리 증가를 억제한다고 합니다.</li>
+  <li>판단 기준: "메모리는 작은 모델, 연산은 큰 모델". 도입 여부는 가격표가 아니라 <strong>내 작업의 과제 성공당 비용</strong>으로 결정하세요.</li>
+</ul>
+
+<h2 id="sec-10">10. 참고 자료</h2>
+
+<ul>
+  <li><a href="https://news.ycombinator.com/item?id=50609685" target="_blank" rel="noopener">GLM-5.4: Toward generalized coding with our first loop transformer — Hacker News 토론</a></li>
+  <li><a href="https://docs.z.ai/guides/llm/glm-5.4" target="_blank" rel="noopener">GLM-5.4 Overview — Z.ai Developer Document</a></li>
+  <li><a href="https://www.datacamp.com/blog/glm-5-4" target="_blank" rel="noopener">GLM-5.4: Z.ai's First Loop Transformer and the Push Toward Generalized Coding — DataCamp</a></li>
+  <li><a href="https://www.datacamp.com/blog/glm-5-4-vs-claude-opus-5-5" target="_blank" rel="noopener">GLM-5.4 vs Claude Opus 5.5 — DataCamp (sliding window·컨텍스트 설정)</a></li>
+  <li><a href="https://www.testingcatalog.com/z-ai-launches-glm-5-4-its-first-loop-transformer-model/" target="_blank" rel="noopener">Z.ai launches GLM-5.4, its first Loop Transformer model — TestingCatalog</a></li>
+  <li><a href="https://thenextweb.com/news/zai-glm-5-4-loop-transformer-coding-model" target="_blank" rel="noopener">Z.ai's GLM-5.4 runs its layers twice to rival 2T-parameter models — The Next Web</a></li>
+  <li><a href="https://traictory.com/news/2026-11-24-glm-5-4-loop-transformer" target="_blank" rel="noopener">Z.ai's GLM-5.4 loops 28 layers twice and ships the flagship without a scorecard — Traictory (2026-11-24)</a></li>
+  <li><a href="https://dev.to/jamilxt/glm-54-explained-how-zai-turned-a-750b-model-into-a-loop-transformer-53dl" target="_blank" rel="noopener">GLM-5.4 Explained: How Z.ai Turned a 750B Model Into a Loop Transformer — DEV Community</a></li>
+  <li><a href="https://www.eesel.ai/blog/glm-5-4-review" target="_blank" rel="noopener">GLM-5.4 review: strong claims, no API price yet — eesel.ai</a></li>
+  <li><a href="https://arxiv.org/abs/2610.42030" target="_blank" rel="noopener">There Is No Free Loop: When Does Looping a Trained Model Pay for Its Inference Compute? — arXiv:2610.42030</a></li>
+  <li><a href="https://arxiv.org/abs/2610.12582" target="_blank" rel="noopener">One Model to Loop Them All: Elastic Latent Recurrence for Language Models — arXiv:2610.12582</a></li>
+  <li><a href="https://arxiv.org/abs/2510.24824" target="_blank" rel="noopener">Parallel Loop Transformer for Efficient Test-Time Computation Scaling — arXiv:2510.24824</a></li>
+  <li><a href="https://arxiv.org/abs/2510.25741" target="_blank" rel="noopener">Scaling Latent Reasoning via Looped Language Models (Ouro) — arXiv:2510.25741</a></li>
+  <li><a href="https://arxiv.org/abs/2502.05171" target="_blank" rel="noopener">Scaling up Test-Time Compute with Latent Reasoning: A Recurrent Depth Approach (Huginn) — arXiv:2502.05171</a></li>
+  <li><a href="https://huggingface.co/tomg-group-umd/huginn-0125" target="_blank" rel="noopener">huginn-0125 모델 카드 — Hugging Face</a></li>
+  <li><a href="https://arxiv.org/abs/2502.17416" target="_blank" rel="noopener">Reasoning with Latent Thoughts: On the Power of Looped Transformers — arXiv:2502.17416 (ICLR 2025)</a></li>
+  <li><a href="https://arxiv.org/abs/1807.03819" target="_blank" rel="noopener">Universal Transformers — arXiv:1807.03819</a></li>
+  <li>🇰🇷 <a href="/posts/hybrid-reasoning-agents-latent/">하이브리드 추론과 잠재 추론 — 이 블로그의 이전 글</a></li>
+  <li>🇰🇷 <a href="/posts/safety-evals-measurement-science/">eval은 측정인가 바이브 체크인가 — 이 블로그의 이전 글 (자체 eval 설계)</a></li>
+  <li>🇰🇷 <a href="/posts/kv-cache-isolation-multitenant-serving/">KV cache 격리와 멀티테넌트 서빙 — 이 블로그의 이전 글</a></li>
+</ul>

@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" role="img" aria-label="커버 그림. 왼쪽에는 층을 위로 길게 쌓은 일반 트랜스포머가, 오른쪽에는 가운데 층 묶음을 화살표로 한 번 더 돌리는 루프 트랜스포머가 그려져 있다. 파라미터는 같고 연산 깊이만 늘어난다는 문구가 붙어 있다">
+  <defs>
+    <linearGradient id="ltbg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0f172a"/>
+      <stop offset="1" stop-color="#1e293b"/>
+    </linearGradient>
+    <marker id="ltarr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#fbbf24"/>
+    </marker>
+  </defs>
+  <rect width="1200" height="630" fill="url(#ltbg)"/>
+  <text x="600" y="74" text-anchor="middle" fill="#f1f5f9" font-family="sans-serif" font-size="40" font-weight="800">같은 층을 두 번 돌리면 무엇이 달라질까</text>
+  <text x="600" y="116" text-anchor="middle" fill="#94a3b8" font-family="sans-serif" font-size="22">루프 트랜스포머(looped transformer) 해부 — GLM-5.4가 다시 꺼낸 '깊이 재사용'</text>
+
+  <!-- 왼쪽: 일반 스택 -->
+  <text x="300" y="170" text-anchor="middle" fill="#cbd5e1" font-family="sans-serif" font-size="20" font-weight="700">일반 트랜스포머</text>
+  <g font-family="sans-serif" font-size="16" fill="#e2e8f0" text-anchor="middle">
+    <rect x="210" y="190" width="180" height="36" rx="7" fill="#38bdf8" fill-opacity="0.16" stroke="#38bdf8" stroke-width="2"/><text x="300" y="214">층 6</text>
+    <rect x="210" y="234" width="180" height="36" rx="7" fill="#38bdf8" fill-opacity="0.16" stroke="#38bdf8" stroke-width="2"/><text x="300" y="258">층 5</text>
+    <rect x="210" y="278" width="180" height="36" rx="7" fill="#38bdf8" fill-opacity="0.16" stroke="#38bdf8" stroke-width="2"/><text x="300" y="302">층 4</text>
+    <rect x="210" y="322" width="180" height="36" rx="7" fill="#38bdf8" fill-opacity="0.16" stroke="#38bdf8" stroke-width="2"/><text x="300" y="346">층 3</text>
+    <rect x="210" y="366" width="180" height="36" rx="7" fill="#38bdf8" fill-opacity="0.16" stroke="#38bdf8" stroke-width="2"/><text x="300" y="390">층 2</text>
+    <rect x="210" y="410" width="180" height="36" rx="7" fill="#38bdf8" fill-opacity="0.16" stroke="#38bdf8" stroke-width="2"/><text x="300" y="434">층 1</text>
+  </g>
+  <text x="300" y="490" text-anchor="middle" fill="#94a3b8" font-family="sans-serif" font-size="18">깊이 6 = 파라미터 6층분</text>
+
+  <!-- 오른쪽: 루프 -->
+  <text x="860" y="170" text-anchor="middle" fill="#cbd5e1" font-family="sans-serif" font-size="20" font-weight="700">루프 트랜스포머</text>
+  <g font-family="sans-serif" font-size="16" fill="#e2e8f0" text-anchor="middle">
+    <rect x="770" y="234" width="180" height="36" rx="7" fill="#2dd4bf" fill-opacity="0.16" stroke="#2dd4bf" stroke-width="2"/><text x="860" y="258">마무리 층</text>
+    <rect x="770" y="290" width="180" height="36" rx="7" fill="#fbbf24" fill-opacity="0.18" stroke="#fbbf24" stroke-width="2"/><text x="860" y="314">공유 층 B</text>
+    <rect x="770" y="334" width="180" height="36" rx="7" fill="#fbbf24" fill-opacity="0.18" stroke="#fbbf24" stroke-width="2"/><text x="860" y="358">공유 층 A</text>
+    <rect x="770" y="390" width="180" height="36" rx="7" fill="#2dd4bf" fill-opacity="0.16" stroke="#2dd4bf" stroke-width="2"/><text x="860" y="414">시작 층</text>
+  </g>
+  <path d="M955,308 C1030,308 1030,352 955,352" fill="none" stroke="#fbbf24" stroke-width="3" marker-end="url(#ltarr)"/>
+  <path d="M765,352 C690,352 690,308 765,308" fill="none" stroke="#fbbf24" stroke-width="3" stroke-dasharray="6 5"/>
+  <text x="1050" y="336" fill="#fbbf24" font-family="sans-serif" font-size="18" font-weight="700">× 2회</text>
+  <text x="860" y="490" text-anchor="middle" fill="#94a3b8" font-family="sans-serif" font-size="18">깊이 6 = 파라미터 4층분</text>
+
+  <text x="580" y="330" text-anchor="middle" fill="#64748b" font-family="sans-serif" font-size="44" font-weight="800">→</text>
+  <text x="600" y="570" text-anchor="middle" fill="#e2e8f0" font-family="sans-serif" font-size="22" font-weight="700">파라미터(메모리)는 그대로, 토큰당 연산은 늘어난다 — 공짜 점심은 아니다</text>
+</svg>

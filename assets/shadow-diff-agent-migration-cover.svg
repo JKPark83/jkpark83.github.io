@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" role="img" aria-label="커버 그림. 가운데 모델이 한 번만 호출되고, 그 출력이 왼쪽 Python 구현과 오른쪽 Rust 구현에 똑같이 재생된다. 아래의 비교기가 두 결과를 단계별로 대조해 지문을 만든다">
+  <defs>
+    <linearGradient id="sdbg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0f172a"/>
+      <stop offset="1" stop-color="#1e293b"/>
+    </linearGradient>
+    <marker id="sdarr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#fbbf24"/>
+    </marker>
+  </defs>
+  <rect width="1200" height="630" fill="url(#sdbg)"/>
+  <text x="600" y="78" text-anchor="middle" fill="#f1f5f9" font-family="sans-serif" font-size="40" font-weight="800">테스트 98% 통과, 실트래픽 일치 24%</text>
+  <text x="600" y="120" text-anchor="middle" fill="#94a3b8" font-family="sans-serif" font-size="22">기존 시스템을 오라클로 — 섀도 디프로 에이전트의 마이그레이션을 검증하기</text>
+
+  <g font-family="sans-serif" text-anchor="middle">
+    <rect x="480" y="170" width="240" height="70" rx="12" fill="#334155" stroke="#fbbf24" stroke-width="2"/>
+    <text x="600" y="203" fill="#fde68a" font-size="22" font-weight="700">모델 호출 1회</text>
+    <text x="600" y="227" fill="#cbd5e1" font-size="15">출력을 기록해 두 쪽에 재생</text>
+
+    <rect x="150" y="310" width="300" height="90" rx="12" fill="#1e3a5f" stroke="#38bdf8" stroke-width="2"/>
+    <text x="300" y="350" fill="#bae6fd" font-size="24" font-weight="700">Python (기존 · 오라클)</text>
+    <text x="300" y="378" fill="#cbd5e1" font-size="15">고객에게 실제로 응답</text>
+
+    <rect x="750" y="310" width="300" height="90" rx="12" fill="#3b1d2a" stroke="#fb7185" stroke-width="2"/>
+    <text x="900" y="350" fill="#fecdd3" font-size="24" font-weight="700">Rust (새 구현 · 섀도)</text>
+    <text x="900" y="378" fill="#cbd5e1" font-size="15">결과는 비교에만 사용</text>
+
+    <path d="M540,240 L330,305" stroke="#fbbf24" stroke-width="3" fill="none" marker-end="url(#sdarr)"/>
+    <path d="M660,240 L870,305" stroke="#fbbf24" stroke-width="3" fill="none" marker-end="url(#sdarr)"/>
+
+    <rect x="400" y="460" width="400" height="100" rx="12" fill="#14332e" stroke="#2dd4bf" stroke-width="2"/>
+    <text x="600" y="498" fill="#99f6e4" font-size="22" font-weight="700">단계별 비교 → 지문(fingerprint)</text>
+    <text x="600" y="528" fill="#cbd5e1" font-size="15">step · piece · 첫 차이 바이트 · 길이</text>
+    <path d="M300,400 L470,455" stroke="#2dd4bf" stroke-width="2.5" fill="none" marker-end="url(#sdarr)"/>
+    <path d="M900,400 L730,455" stroke="#2dd4bf" stroke-width="2.5" fill="none" marker-end="url(#sdarr)"/>
+  </g>
+</svg>

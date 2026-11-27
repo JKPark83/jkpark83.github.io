@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 520" font-family="'Noto Sans KR','Apple SD Gothic Neo',sans-serif">
+<rect width="800" height="520" fill="#fcfcfb"/>
+<text x="24" y="34" font-size="19" font-weight="700" fill="#0b0b0b">Qwen3.8-27B 저비트 빌드: 크기 vs 에이전트 점수</text>
+<text x="24" y="56" font-size="12.5" fill="#52514e">툴 호출 평균(5개 벤치)과 에이전트 코딩 평균(3개 벤치). 값은 PrismML 모델 카드 기재값</text>
+<rect x="250" y="70" width="12" height="12" fill="#2a78d6"/><text x="268" y="81" font-size="12" fill="#3a3936">툴 호출 평균 (τ²·τ³·BFCL v3·v4·AppWorld)</text>
+<rect x="540" y="70" width="12" height="12" fill="#d6762a"/><text x="558" y="81" font-size="12" fill="#3a3936">코딩 평균 (TB2.1·SWE-V·DeepSWE)</text>
+<text x="24" y="117" font-size="13" font-weight="400" fill="#0b0b0b">Qwen3.8 FP16</text>
+<text x="24" y="135" font-size="11.5" fill="#7a7975">53.8 GB</text>
+<rect x="250" y="105" width="357.4" height="16" rx="2" fill="#2a78d6"/><text x="613.4" y="118" font-size="12" fill="#0b0b0b">77.7</text>
+<rect x="250" y="124" width="278.3" height="16" rx="2" fill="#d6762a"/><text x="534.3" y="137" font-size="12" fill="#0b0b0b">60.5</text>
+<text x="24" y="173" font-size="13" font-weight="400" fill="#0b0b0b">GSQ-RCO IQ3_XXS</text>
+<text x="24" y="191" font-size="11.5" fill="#7a7975">10.1 GB</text>
+<rect x="250" y="161" width="346.4" height="16" rx="2" fill="#2a78d6"/><text x="602.4" y="174" font-size="12" fill="#0b0b0b">75.3</text>
+<rect x="250" y="180" width="255.3" height="16" rx="2" fill="#d6762a"/><text x="511.3" y="193" font-size="12" fill="#0b0b0b">55.5</text>
+<text x="24" y="229" font-size="13" font-weight="400" fill="#0b0b0b">GSQ-RCO IQ2_S</text>
+<text x="24" y="247" font-size="11.5" fill="#7a7975">9.3 GB</text>
+<rect x="250" y="217" width="340.9" height="16" rx="2" fill="#2a78d6"/><text x="596.9" y="230" font-size="12" fill="#0b0b0b">74.1</text>
+<rect x="250" y="236" width="241.5" height="16" rx="2" fill="#d6762a"/><text x="497.5" y="249" font-size="12" fill="#0b0b0b">52.5</text>
+<text x="24" y="285" font-size="13" font-weight="400" fill="#0b0b0b">GSQ-RCO IQ2_XS</text>
+<text x="24" y="303" font-size="11.5" fill="#7a7975">8.4 GB</text>
+<rect x="250" y="273" width="301.8" height="16" rx="2" fill="#2a78d6"/><text x="557.8" y="286" font-size="12" fill="#0b0b0b">65.6</text>
+<rect x="250" y="292" width="223.1" height="16" rx="2" fill="#d6762a"/><text x="479.1" y="305" font-size="12" fill="#0b0b0b">48.5</text>
+<text x="24" y="341" font-size="13" font-weight="400" fill="#0b0b0b">Unsloth UD-IQ2_XS</text>
+<text x="24" y="359" font-size="11.5" fill="#7a7975">7.6 GB</text>
+<rect x="250" y="329" width="346.4" height="16" rx="2" fill="#2a78d6"/><text x="602.4" y="342" font-size="12" fill="#0b0b0b">75.3</text>
+<rect x="250" y="348" width="219.9" height="16" rx="2" fill="#d6762a"/><text x="475.9" y="361" font-size="12" fill="#0b0b0b">47.8</text>
+<text x="24" y="397" font-size="13" font-weight="400" fill="#0b0b0b">Bonsai 2 27B</text>
+<text x="24" y="415" font-size="11.5" fill="#7a7975">5.93 GB</text>
+<rect x="250" y="385" width="308.2" height="16" rx="2" fill="#2a78d6"/><text x="564.2" y="398" font-size="12" fill="#0b0b0b">67.0</text>
+<rect x="250" y="404" width="174.3" height="16" rx="2" fill="#d6762a"/><text x="430.3" y="417" font-size="12" fill="#0b0b0b">37.9</text>
+<rect x="12" y="433" width="776" height="52" rx="6" fill="#f1efe8"/>
+<text x="24" y="453" font-size="13" font-weight="700" fill="#0b0b0b">Bonsai 2.5 27B</text>
+<text x="24" y="471" font-size="11.5" fill="#7a7975">5.93 GB</text>
+<rect x="250" y="441" width="355.1" height="16" rx="2" fill="#2a78d6"/><text x="611.1" y="454" font-size="12" fill="#0b0b0b">77.2</text>
+<rect x="250" y="460" width="249.3" height="16" rx="2" fill="#d6762a"/><text x="505.3" y="473" font-size="12" fill="#0b0b0b">54.2</text>
+<text x="24" y="506" font-size="11" fill="#7a7975">벤더 자체 측정. 크기는 GGUF 파일 기준(FP16은 원본). Bonsai 2.5는 1.76 bits/weight.</text></svg>

@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 330" font-family="'Noto Sans KR','Apple SD Gothic Neo',sans-serif">
+<rect width="800" height="330" fill="#fcfcfb"/>
+<text x="24" y="34" font-size="18" font-weight="700" fill="#0b0b0b" text-anchor="start">회귀 평가를 20%로: 무엇을 고르느냐가 목적을 바꾼다</text>
+<text x="24" y="56" font-size="12.5" font-weight="400" fill="#52514e" text-anchor="start">GPT 5.2 Codex · SWE-bench Verified · 500개 중 100개 선택 (arXiv 2611.34617)</text>
+<text x="24" y="92" font-size="13.5" font-weight="700" fill="#2a78d6" text-anchor="start">① 실행 비용 (성공률 추정 목적)</text>
+<text x="24" y="121" font-size="12.5" font-weight="400" fill="#0b0b0b" text-anchor="start">전체 500개</text>
+<rect x="250" y="104" width="440.0" height="24" rx="3" fill="#b8b6b0"/>
+<text x="698.0" y="121" font-size="12.5" font-weight="700" fill="#0b0b0b" text-anchor="start">$225</text>
+<text x="24" y="151" font-size="12.5" font-weight="400" fill="#0b0b0b" text-anchor="start">Category Partition 100개</text>
+<rect x="250" y="134" width="91.9" height="24" rx="3" fill="#2a78d6"/>
+<text x="349.9111111111111" y="151" font-size="12.5" font-weight="700" fill="#0b0b0b" text-anchor="start">$47 · 추정 오차 0.8pp</text>
+<text x="24" y="196" font-size="13.5" font-weight="700" fill="#c2702a" text-anchor="start">② 선택한 과제 중 실패가 드러난 비율 (실패 탐색 목적)</text>
+<text x="24" y="225" font-size="12.5" font-weight="400" fill="#0b0b0b" text-anchor="start">무작위 100개</text>
+<rect x="250" y="208" width="200.9" height="24" rx="3" fill="#b8b6b0"/>
+<text x="458.93333333333334" y="225" font-size="12.5" font-weight="700" fill="#0b0b0b" text-anchor="start">27.4%</text>
+<text x="24" y="255" font-size="12.5" font-weight="400" fill="#0b0b0b" text-anchor="start">LLM-as-judge 난이도 선택</text>
+<rect x="250" y="238" width="388.7" height="24" rx="3" fill="#c2702a"/>
+<text x="646.6666666666667" y="255" font-size="12.5" font-weight="700" fill="#0b0b0b" text-anchor="start">53.0%</text>
+<text x="24" y="290" font-size="12" font-weight="400" fill="#3a3936" text-anchor="start">단, 난이도 기반 선택은 성공률 추정 오차가 크다 (Factor-Based 판정 중앙값 25.8pp vs 무작위 3.3pp).</text>
+<text x="24" y="318" font-size="11" font-weight="400" fill="#52514e" text-anchor="start">수치: 논문 초록·본문 기재값</text>
+</svg>

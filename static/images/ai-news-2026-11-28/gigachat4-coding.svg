@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 470" font-family="'Noto Sans KR','Apple SD Gothic Neo',sans-serif">
+<rect width="800" height="470" fill="#fcfcfb"/>
+<text x="24" y="34" font-size="18" font-weight="700" fill="#0b0b0b" text-anchor="start">GigaChat 4 코딩·에이전트 벤치 — 모델 카드 비교표</text>
+<text x="24" y="56" font-size="12.5" font-weight="400" fill="#52514e" text-anchor="start">점수(%) · 7시간 타임아웃 · 벤더 자체 측정</text>
+<rect x="24" y="70" width="12" height="12" rx="2" fill="#2a78d6"/>
+<text x="41" y="81" font-size="12" font-weight="400" fill="#0b0b0b" text-anchor="start">GigaChat 4</text>
+<rect x="142.0" y="70" width="12" height="12" rx="2" fill="#1f9e74"/>
+<text x="159.0" y="81" font-size="12" font-weight="400" fill="#0b0b0b" text-anchor="start">GLM-5.3</text>
+<rect x="237.8" y="70" width="12" height="12" rx="2" fill="#c2702a"/>
+<text x="254.8" y="81" font-size="12" font-weight="400" fill="#0b0b0b" text-anchor="start">DeepSeek 4.1 1017</text>
+<rect x="407.6" y="70" width="12" height="12" rx="2" fill="#8a4fd1"/>
+<text x="424.6" y="81" font-size="12" font-weight="400" fill="#0b0b0b" text-anchor="start">Mistral 4 Large</text>
+<line x1="60" y1="400.0" x2="780" y2="400.0" stroke="#e4e3df" stroke-width="1"/>
+<text x="52" y="404.0" font-size="11" font-weight="400" fill="#52514e" text-anchor="end">0</text>
+<line x1="60" y1="325.0" x2="780" y2="325.0" stroke="#e4e3df" stroke-width="1"/>
+<text x="52" y="329.0" font-size="11" font-weight="400" fill="#52514e" text-anchor="end">25</text>
+<line x1="60" y1="250.0" x2="780" y2="250.0" stroke="#e4e3df" stroke-width="1"/>
+<text x="52" y="254.0" font-size="11" font-weight="400" fill="#52514e" text-anchor="end">50</text>
+<line x1="60" y1="175.0" x2="780" y2="175.0" stroke="#e4e3df" stroke-width="1"/>
+<text x="52" y="179.0" font-size="11" font-weight="400" fill="#52514e" text-anchor="end">75</text>
+<line x1="60" y1="100.0" x2="780" y2="100.0" stroke="#e4e3df" stroke-width="1"/>
+<text x="52" y="104.0" font-size="11" font-weight="400" fill="#52514e" text-anchor="end">100</text>
+<rect x="84.0" y="157.3" width="30" height="242.7" rx="2" fill="#2a78d6"/>
+<text x="99.0" y="152.33" font-size="10.5" font-weight="700" fill="#0b0b0b" text-anchor="middle">80.9</text>
+<rect x="118.0" y="140.0" width="30" height="260.0" rx="2" fill="#1f9e74"/>
+<text x="133.0" y="134.99" font-size="10.5" font-weight="400" fill="#52514e" text-anchor="middle">86.7</text>
+<rect x="152.0" y="161.8" width="30" height="238.2" rx="2" fill="#c2702a"/>
+<text x="167.0" y="156.8" font-size="10.5" font-weight="400" fill="#52514e" text-anchor="middle">79.4</text>
+<rect x="186.0" y="161.2" width="30" height="238.8" rx="2" fill="#8a4fd1"/>
+<text x="201.0" y="156.2" font-size="10.5" font-weight="400" fill="#52514e" text-anchor="middle">79.6</text>
+<text x="150.0" y="422" font-size="12.5" font-weight="700" fill="#0b0b0b" text-anchor="middle">SWE-bench Verified</text>
+<rect x="264.0" y="191.0" width="30" height="209.0" rx="2" fill="#2a78d6"/>
+<text x="279.0" y="186.02" font-size="10.5" font-weight="700" fill="#0b0b0b" text-anchor="middle">69.7</text>
+<rect x="298.0" y="133.9" width="30" height="266.1" rx="2" fill="#1f9e74"/>
+<text x="313.0" y="128.89999999999998" font-size="10.5" font-weight="400" fill="#52514e" text-anchor="middle">88.7</text>
+<rect x="332.0" y="137.1" width="30" height="262.9" rx="2" fill="#c2702a"/>
+<text x="347.0" y="132.07999999999998" font-size="10.5" font-weight="400" fill="#52514e" text-anchor="middle">87.6</text>
+<rect x="366.0" y="150.0" width="30" height="250.0" rx="2" fill="#8a4fd1"/>
+<text x="381.0" y="145.01" font-size="10.5" font-weight="400" fill="#52514e" text-anchor="middle">83.3</text>
+<text x="330.0" y="422" font-size="12.5" font-weight="700" fill="#0b0b0b" text-anchor="middle">Terminal-Bench 2.1</text>
+<rect x="444.0" y="293.8" width="30" height="106.2" rx="2" fill="#2a78d6"/>
+<text x="459.0" y="288.8" font-size="10.5" font-weight="700" fill="#0b0b0b" text-anchor="middle">35.4</text>
+<rect x="478.0" y="198.2" width="30" height="201.8" rx="2" fill="#1f9e74"/>
+<text x="493.0" y="193.22" font-size="10.5" font-weight="400" fill="#52514e" text-anchor="middle">67.3</text>
+<rect x="512.0" y="177.0" width="30" height="223.0" rx="2" fill="#c2702a"/>
+<text x="527.0" y="171.98" font-size="10.5" font-weight="400" fill="#52514e" text-anchor="middle">74.3</text>
+<rect x="546.0" y="214.2" width="30" height="185.8" rx="2" fill="#8a4fd1"/>
+<text x="561.0" y="209.15" font-size="10.5" font-weight="400" fill="#52514e" text-anchor="middle">62.0</text>
+<text x="510.0" y="422" font-size="12.5" font-weight="700" fill="#0b0b0b" text-anchor="middle">DeepSWE</text>
+<rect x="624.0" y="307.3" width="30" height="92.7" rx="2" fill="#2a78d6"/>
+<text x="639.0" y="302.33" font-size="10.5" font-weight="700" fill="#0b0b0b" text-anchor="middle">30.9</text>
+<rect x="658.0" y="313.9" width="30" height="86.1" rx="2" fill="#1f9e74"/>
+<text x="673.0" y="308.93" font-size="10.5" font-weight="400" fill="#52514e" text-anchor="middle">28.7</text>
+<rect x="692.0" y="382.3" width="30" height="17.7" rx="2" fill="#c2702a"/>
+<text x="707.0" y="377.3" font-size="10.5" font-weight="400" fill="#52514e" text-anchor="middle">5.9</text>
+<rect x="726.0" y="316.4" width="30" height="83.6" rx="2" fill="#8a4fd1"/>
+<text x="741.0" y="311.36" font-size="10.5" font-weight="400" fill="#52514e" text-anchor="middle">27.9</text>
+<text x="690.0" y="422" font-size="12.5" font-weight="700" fill="#0b0b0b" text-anchor="middle">NL2Repo</text>
+<text x="24" y="452" font-size="11" font-weight="400" fill="#52514e" text-anchor="start">출처: huggingface.co/ai-sage/GigaChat4-708B-A41B (Evaluation Results, Code 표)</text>
+</svg>

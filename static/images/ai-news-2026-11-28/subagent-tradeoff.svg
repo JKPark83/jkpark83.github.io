@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 520" font-family="'Noto Sans KR','Apple SD Gothic Neo',sans-serif">
+<rect width="800" height="520" fill="#fcfcfb"/>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#52514e"/></marker></defs>
+<text x="24" y="34" font-size="18" font-weight="700" fill="#0b0b0b" text-anchor="start">병렬 서브에이전트, 비용만큼 값을 하나?</text>
+<text x="24" y="56" font-size="12.5" font-weight="400" fill="#52514e" text-anchor="start">arXiv 2611.33893 · NL2Repo · ProgramBench 저장소 구축 과제</text>
+<rect x="24" y="74" width="240" height="84" rx="10" fill="none" stroke="#1f9e74" stroke-width="1.5"/>
+<text x="40" y="112" font-size="24" font-weight="700" fill="#1f9e74" text-anchor="start">+1~5pp</text>
+<text x="40" y="138" font-size="12" font-weight="400" fill="#0b0b0b" text-anchor="start">무작위 과제의 숨은 테스트 통과율 이득</text>
+<rect x="280" y="74" width="240" height="84" rx="10" fill="none" stroke="#c2702a" stroke-width="1.5"/>
+<text x="296" y="112" font-size="24" font-weight="700" fill="#c2702a" text-anchor="start">2.6~3.8배</text>
+<text x="296" y="138" font-size="12" font-weight="400" fill="#0b0b0b" text-anchor="start">단일 에이전트 대비 실행 비용</text>
+<rect x="536" y="74" width="240" height="84" rx="10" fill="none" stroke="#2a78d6" stroke-width="1.5"/>
+<text x="552" y="112" font-size="24" font-weight="700" fill="#2a78d6" text-anchor="start">Single ≥ Multi</text>
+<text x="552" y="138" font-size="12" font-weight="400" fill="#0b0b0b" text-anchor="start">같은 비용으로 비교하면</text>
+<text x="24" y="190" font-size="14" font-weight="700" fill="#0b0b0b" text-anchor="start">어려운 과제에서 이득이 생긴 3가지 이유 → 단일 에이전트로 먼저 흉내 내기</text>
+<rect x="24" y="208" width="130" height="78" rx="8" fill="#2a78d6"/>
+<text x="89" y="253" font-size="14" font-weight="700" fill="#fcfcfb" text-anchor="middle">자기 점검</text>
+<rect x="166" y="208" width="190" height="78" rx="8" fill="none" stroke="#e4e3df" stroke-width="1.5"/>
+<text x="176" y="230" font-size="11" font-weight="700" fill="#52514e" text-anchor="start">증상</text>
+<text x="176" y="252" font-size="12" font-weight="400" fill="#0b0b0b" text-anchor="start">단일 에이전트가</text>
+<text x="176" y="270" font-size="12" font-weight="400" fill="#0b0b0b" text-anchor="start">너무 일찍 확인을 멈춤</text>
+<line x1="358" y1="247" x2="384" y2="247" stroke="#52514e" stroke-width="1.5" marker-end="url(#a)"/>
+<rect x="388" y="208" width="388" height="78" rx="8" fill="none" stroke="#2a78d6" stroke-width="1.5"/>
+<text x="400" y="230" font-size="11" font-weight="700" fill="#2a78d6" text-anchor="start">싼 대안 / 관찰</text>
+<text x="400" y="252" font-size="12.5" font-weight="700" fill="#0b0b0b" text-anchor="start">"먼저 레퍼런스 프로그램을 돌려 보라" 한 문장</text>
+<text x="400" y="272" font-size="12" font-weight="400" fill="#3a3936" text-anchor="start">GPT-5.6 Sol에서 이득 대부분 회수</text>
+<rect x="24" y="298" width="130" height="78" rx="8" fill="#1f9e74"/>
+<text x="89" y="343" font-size="14" font-weight="700" fill="#fcfcfb" text-anchor="middle">새 컨텍스트</text>
+<rect x="166" y="298" width="190" height="78" rx="8" fill="none" stroke="#e4e3df" stroke-width="1.5"/>
+<text x="176" y="320" font-size="11" font-weight="700" fill="#52514e" text-anchor="start">증상</text>
+<text x="176" y="342" font-size="12" font-weight="400" fill="#0b0b0b" text-anchor="start">긴 세션이 개선 없이</text>
+<text x="176" y="360" font-size="12" font-weight="400" fill="#0b0b0b" text-anchor="start">편집만 반복</text>
+<line x1="358" y1="337" x2="384" y2="337" stroke="#52514e" stroke-width="1.5" marker-end="url(#a)"/>
+<rect x="388" y="298" width="388" height="78" rx="8" fill="none" stroke="#1f9e74" stroke-width="1.5"/>
+<text x="400" y="320" font-size="11" font-weight="700" fill="#1f9e74" text-anchor="start">싼 대안 / 관찰</text>
+<text x="400" y="342" font-size="12.5" font-weight="700" fill="#0b0b0b" text-anchor="start">주기적으로 빈 대화로 새 세션 시작</text>
+<text x="400" y="362" font-size="12" font-weight="400" fill="#3a3936" text-anchor="start">연장 실행 초반 진척이 모든 비교에서 더 빠름</text>
+<rect x="24" y="388" width="130" height="78" rx="8" fill="#8a4fd1"/>
+<text x="89" y="433" font-size="14" font-weight="700" fill="#fcfcfb" text-anchor="middle">모듈화</text>
+<rect x="166" y="388" width="190" height="78" rx="8" fill="none" stroke="#e4e3df" stroke-width="1.5"/>
+<text x="176" y="410" font-size="11" font-weight="700" fill="#52514e" text-anchor="start">증상</text>
+<text x="176" y="432" font-size="12" font-weight="400" fill="#0b0b0b" text-anchor="start">한 파일·긴 함수로</text>
+<text x="176" y="450" font-size="12" font-weight="400" fill="#0b0b0b" text-anchor="start">뭉친 코드</text>
+<line x1="358" y1="427" x2="384" y2="427" stroke="#52514e" stroke-width="1.5" marker-end="url(#a)"/>
+<rect x="388" y="388" width="388" height="78" rx="8" fill="none" stroke="#8a4fd1" stroke-width="1.5"/>
+<text x="400" y="410" font-size="11" font-weight="700" fill="#8a4fd1" text-anchor="start">싼 대안 / 관찰</text>
+<text x="400" y="432" font-size="12.5" font-weight="700" fill="#0b0b0b" text-anchor="start">모듈별 서브에이전트 + 모듈별 검증</text>
+<text x="400" y="452" font-size="12" font-weight="400" fill="#3a3936" text-anchor="start">파일 수↑ 함수 길이↓, 원본 구조에 가까움</text>
+<text x="24" y="502" font-size="11" font-weight="400" fill="#52514e" text-anchor="start">수치: 논문 초록·본문. Claude Code 2.1.283 + Opus 5.5 소규모 재현에서도 유사한 패턴</text>
+</svg>

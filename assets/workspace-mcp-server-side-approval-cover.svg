@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" role="img" aria-label="커버 그림. 왼쪽 에이전트가 메일 보내기 도구를 호출하면 가운데 Google Workspace MCP 서버가 바로 실행하지 않고 승인 요청을 돌려보낸다. 오른쪽의 사람이 허용을 누른 뒤에야 메일이 발송된다">
+  <defs>
+    <linearGradient id="wmbg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0f172a"/>
+      <stop offset="1" stop-color="#1e293b"/>
+    </linearGradient>
+    <marker id="wmarr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#38bdf8"/>
+    </marker>
+    <marker id="wmarr2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#fbbf24"/>
+    </marker>
+    <marker id="wmarr3" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#34d399"/>
+    </marker>
+  </defs>
+  <rect width="1200" height="630" fill="url(#wmbg)"/>
+  <text x="600" y="80" text-anchor="middle" fill="#f1f5f9" font-family="sans-serif" font-size="40" font-weight="800">"보내기 전에, 사람에게 물어보겠습니다"</text>
+  <text x="600" y="122" text-anchor="middle" fill="#94a3b8" font-family="sans-serif" font-size="22">Google Workspace MCP 의무화로 배우는 서버 주도 승인(MCP elicitation)</text>
+
+  <g font-family="sans-serif" text-anchor="middle">
+    <rect x="70" y="220" width="260" height="150" rx="16" fill="#334155" stroke="#38bdf8" stroke-width="2"/>
+    <text x="200" y="268" fill="#e0f2fe" font-size="26" font-weight="700">에이전트</text>
+    <text x="200" y="304" fill="#cbd5e1" font-size="17">tools/call</text>
+    <text x="200" y="330" fill="#7dd3fc" font-size="17" font-family="monospace">send_message</text>
+
+    <rect x="470" y="200" width="260" height="190" rx="16" fill="#334155" stroke="#fbbf24" stroke-width="2"/>
+    <text x="600" y="250" fill="#fde68a" font-size="24" font-weight="700">Workspace</text>
+    <text x="600" y="282" fill="#fde68a" font-size="24" font-weight="700">MCP 서버</text>
+    <text x="600" y="320" fill="#cbd5e1" font-size="16">민감한 동작이면</text>
+    <text x="600" y="344" fill="#fbbf24" font-size="16" font-family="monospace">input_required</text>
+
+    <rect x="870" y="220" width="260" height="150" rx="16" fill="#334155" stroke="#34d399" stroke-width="2"/>
+    <text x="1000" y="268" fill="#d1fae5" font-size="26" font-weight="700">사람</text>
+    <text x="1000" y="304" fill="#cbd5e1" font-size="17">승인 폼에서</text>
+    <text x="1000" y="330" fill="#6ee7b7" font-size="17">허용 / 거부</text>
+  </g>
+  <line x1="335" y1="265" x2="462" y2="265" stroke="#38bdf8" stroke-width="3" marker-end="url(#wmarr)"/>
+  <line x1="735" y1="265" x2="862" y2="265" stroke="#fbbf24" stroke-width="3" marker-end="url(#wmarr2)"/>
+  <path d="M1000,375 C1000,470 600,470 600,398" fill="none" stroke="#34d399" stroke-width="3" marker-end="url(#wmarr3)"/>
+  <text x="800" y="480" text-anchor="middle" fill="#6ee7b7" font-family="sans-serif" font-size="18">답변 + requestState를 실어 같은 요청을 다시 보냄</text>
+
+  <text x="600" y="565" text-anchor="middle" fill="#cbd5e1" font-family="sans-serif" font-size="20">2027년 2월 1일부터 Workspace에 붙는 AI 에이전트는 REST API 대신 MCP 서버(또는 CLI)를 거쳐야 합니다</text>
+</svg>

@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" role="img" aria-label="커버 그림. GGUF 파일을 헤더, 메타데이터, 텐서 정보, 텐서 데이터 칸으로 나눠 그렸다. 메타데이터 안의 chat template 칸과 파일 맨 끝에 덧붙은 꼬리 바이트 칸이 빨간색으로 강조되어 있다">
+  <defs>
+    <linearGradient id="ggbg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0f172a"/>
+      <stop offset="1" stop-color="#1e293b"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="630" fill="url(#ggbg)"/>
+  <text x="600" y="86" text-anchor="middle" fill="#f1f5f9" font-family="sans-serif" font-size="42" font-weight="800">모델 파일은 가중치만이 아니다</text>
+  <text x="600" y="130" text-anchor="middle" fill="#94a3b8" font-family="sans-serif" font-size="22">악성 GGUF 사건으로 배우는 chat template·꼬리 바이트 검증</text>
+
+  <g font-family="sans-serif" text-anchor="middle">
+    <rect x="90" y="220" width="120" height="150" rx="10" fill="#334155" stroke="#64748b" stroke-width="2"/>
+    <text x="150" y="290" fill="#e2e8f0" font-size="20" font-weight="700">헤더</text>
+    <text x="150" y="318" fill="#94a3b8" font-size="15">GGUF · v3</text>
+
+    <rect x="220" y="220" width="260" height="150" rx="10" fill="#334155" stroke="#64748b" stroke-width="2"/>
+    <text x="350" y="252" fill="#e2e8f0" font-size="20" font-weight="700">메타데이터</text>
+    <rect x="240" y="272" width="220" height="80" rx="8" fill="#4c0519" stroke="#fb7185" stroke-width="3"/>
+    <text x="350" y="306" fill="#fecdd3" font-size="18" font-weight="700">chat_template</text>
+    <text x="350" y="332" fill="#fda4af" font-size="15">매 요청마다 실행되는 Jinja</text>
+
+    <rect x="490" y="220" width="150" height="150" rx="10" fill="#334155" stroke="#64748b" stroke-width="2"/>
+    <text x="565" y="290" fill="#e2e8f0" font-size="20" font-weight="700">텐서 정보</text>
+    <text x="565" y="318" fill="#94a3b8" font-size="15">이름·모양·오프셋</text>
+
+    <rect x="650" y="220" width="300" height="150" rx="10" fill="#134e4a" stroke="#2dd4bf" stroke-width="2"/>
+    <text x="800" y="290" fill="#ccfbf1" font-size="20" font-weight="700">텐서 데이터 (가중치)</text>
+    <text x="800" y="318" fill="#5eead4" font-size="15">스캐너가 주로 보는 곳</text>
+
+    <rect x="960" y="220" width="150" height="150" rx="10" fill="#4c0519" stroke="#fb7185" stroke-width="3" stroke-dasharray="8 5"/>
+    <text x="1035" y="290" fill="#fecdd3" font-size="20" font-weight="700">꼬리 바이트</text>
+    <text x="1035" y="318" fill="#fda4af" font-size="15">로더가 안 읽음</text>
+
+    <text x="350" y="420" fill="#fb7185" font-size="18">① 응답에 명령을 끼워 넣는다</text>
+    <text x="1035" y="420" fill="#fb7185" font-size="18">② 실행 파일을 숨긴다</text>
+  </g>
+  <text x="600" y="540" text-anchor="middle" fill="#cbd5e1" font-family="sans-serif" font-size="22">해시 고정 · 템플릿 고정 · 꼬리 검사 · 에이전트 셸 격리</text>
+</svg>

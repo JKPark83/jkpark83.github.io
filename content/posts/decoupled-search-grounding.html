@@ -1,0 +1,665 @@
+---
+title: "검색비 98%를 줄인 건 캐시가 아니었다 — DoorDash 사례로 배우는 '검색을 모델 밖으로 꺼내는' 분리형 검색 그라운딩"
+date: 2026-12-02T07:30:00+09:00
+draft: false
+tags: ["AI", "LLM", "에이전트", "검색 그라운딩", "Search Grounding", "DSG", "MCP", "RAG", "시맨틱 캐시", "DoorDash", "웹 검색", "출력 계약", "AI 엔지니어링"]
+categories: ["AI 엔지니어링"]
+summary: "이번 주 Hacker News에서 화제가 된 DoorDash의 '정확도는 그대로, LLM 검색비는 98% 절감' 사례를 해부합니다. 모델 API에 붙은 네이티브 웹 검색을 끄고, 검색을 MCP 게이트웨이로 꺼내 공급자 라우팅·폴백·정확/의미 캐시·출처가 보이는 렌더링을 직접 통제하는 분리형 검색 그라운딩(DSG)의 구조를 주니어 개발자 눈높이로 설명합니다. 98% 중 대부분이 캐시가 아니라 공급자 선택에서 나왔다는 점, 네이티브 검색이 최신성 질문에서 여전히 이긴다는 점, 검색이 출력 형식을 망가뜨리는 'Search-Induced Verbosity'까지 숫자로 짚고, 직접 돌려 볼 수 있는 미니 게이트웨이를 만듭니다."
+ShowToc: false
+cover:
+  image: "decoupled-search-grounding-cover.svg"
+  alt: "커버 그림. 왼쪽 네이티브 검색은 모델 API 안에 검색이 묶여 있고, 오른쪽 분리형 검색 그라운딩은 모델과 여러 검색 공급자 사이에 MCP 게이트웨이가 끼어 캐시와 폴백을 담당한다"
+  caption: "분리형 검색 그라운딩 — 검색을 모델 기능이 아니라 우리가 통제하는 인터페이스로"
+  relative: false
+---
+
+<style>
+/* ── 분리형 검색 그라운딩 포스트 전용 스타일 (dg- 접두사) ── */
+.dg-fig{
+  --dg-teal:#0d9488; --dg-rose:#e11d48; --dg-amber:#d97706; --dg-sky:#0284c7;
+  --dg-violet:#7c3aed; --dg-slate:#64748b;
+  margin:2rem 0;
+}
+html[data-theme="dark"] .dg-fig{
+  --dg-teal:#2dd4bf; --dg-rose:#fb7185; --dg-amber:#fbbf24; --dg-sky:#38bdf8;
+  --dg-violet:#a78bfa; --dg-slate:#94a3b8;
+}
+@media (prefers-color-scheme:dark){
+  html:not([data-theme]) .dg-fig{
+    --dg-teal:#2dd4bf; --dg-rose:#fb7185; --dg-amber:#fbbf24; --dg-sky:#38bdf8;
+    --dg-violet:#a78bfa; --dg-slate:#94a3b8;
+  }
+}
+.dg-fig svg{width:100%;height:auto;display:block;margin:0 auto}
+.dg-fig text{font-family:inherit}
+.dg-fig figcaption{text-align:center;font-size:.86rem;opacity:.62;margin-top:.7rem;line-height:1.5}
+.dg-toc{border:1px solid var(--border);border-radius:12px;padding:1rem 1.4rem;margin:1.6rem 0 2.2rem;background:var(--entry)}
+.dg-toc-title{font-weight:700;font-size:.95rem;margin-bottom:.55rem;opacity:.92}
+.dg-toc ol{margin:0;padding-left:1.25rem}
+.dg-toc li{margin:.22rem 0;font-size:.95rem}
+.dg-toc a{text-decoration:none}
+.dg-table-wrap{overflow-x:auto;margin:1.4rem 0}
+.dg-table{width:100%;border-collapse:collapse;font-size:.92rem}
+.dg-table th,.dg-table td{border:1px solid var(--border);padding:.55rem .7rem;text-align:left;vertical-align:top}
+.dg-table th{background:var(--entry);font-weight:700}
+.dg-table td.num{text-align:right;white-space:nowrap}
+.dg-note{border-left:4px solid var(--primary);background:var(--entry);border-radius:0 10px 10px 0;padding:.9rem 1.2rem;margin:1.4rem 0;font-size:.95rem;line-height:1.7}
+.dg-warn{border-left:4px solid #d97706;background:var(--entry);border-radius:0 10px 10px 0;padding:.9rem 1.2rem;margin:1.4rem 0;font-size:.95rem;line-height:1.7}
+</style>
+
+<div class="dg-toc">
+  <div class="dg-toc-title">목차</div>
+  <ol>
+    <li><a href="#sec-1">도입 — 체크박스 하나로 붙인 웹 검색의 청구서</a></li>
+    <li><a href="#sec-2">배경 — 그라운딩, 네이티브 검색, 그리고 DoorDash의 문제</a></li>
+    <li><a href="#sec-3">네이티브 검색이 숨기는 네 가지</a></li>
+    <li><a href="#sec-4">분리형 검색 그라운딩(DSG)의 구조</a></li>
+    <li><a href="#sec-5">캐시 게이트 — 외부 API는 마지막에 부른다</a></li>
+    <li><a href="#sec-6">숫자로 보기 — 98%는 어디서 왔나</a></li>
+    <li><a href="#sec-7">실전 — 미니 검색 게이트웨이 만들기</a></li>
+    <li><a href="#sec-8">흔한 실수 · 팁</a></li>
+    <li><a href="#sec-9">마무리 (TL;DR)</a></li>
+    <li><a href="#sec-10">참고 자료</a></li>
+  </ol>
+</div>
+
+<h2 id="sec-1">1. 도입 — 체크박스 하나로 붙인 웹 검색의 청구서</h2>
+
+<p>요즘 LLM API에는 대부분 웹 검색 기능이 들어 있습니다. Claude API라면 <code>tools</code>에 <code>web_search</code> 한 줄을 넣으면 되고, Gemini는 Google 검색 그라운딩을 켜면 됩니다. 모델이 알아서 검색하고, 결과를 읽고, 출처까지 달아 줍니다. 처음 붙일 때는 이보다 편한 게 없습니다.</p>
+
+<p>문제는 트래픽이 커진 다음입니다. 하루 수백만 건의 질의가 이 체크박스를 지나가면, 검색 비용과 지연 시간은 그대로 모델 공급자가 정한 값이 됩니다. 어떤 검색 엔진을 쓸지, 같은 질문을 캐시할지, 결과를 몇 개 가져올지 고를 수 없습니다.</p>
+
+<p>이번 주 Hacker News에서 이 문제를 정면으로 다룬 글이 화제가 됐습니다. DoorDash 엔지니어링 블로그의 <a href="https://careersatdoordash.com/blog/how-doordash-reduced-llm-search-costs-by-98-without-losing-accuracy/" target="_blank" rel="noopener">"How DoorDash Reduced LLM Search Costs by 98% Without Losing Accuracy"</a>입니다. HN에서 254점, 댓글 195개를 받았고(12월 1일 기준), <a href="https://www.marktechpost.com/2026/11/30/doordash-decoupled-search-grounding-mcp-gateway/" target="_blank" rel="noopener">MarkTechPost</a> 등 여러 매체가 연달아 다뤘습니다. 핵심 주장은 간단합니다. <strong>검색을 모델 API 안에 두지 말고, 우리가 통제하는 게이트웨이로 꺼내라.</strong></p>
+
+<p>이 방식을 DoorDash는 <strong>분리형 검색 그라운딩(Decoupled Search Grounding, DSG)</strong>이라고 부릅니다. 배경이 되는 논문 <a href="https://arxiv.org/abs/2606.18947" target="_blank" rel="noopener">arXiv:2606.18947</a>은 EMNLP 2026에 채택됐습니다. 이 글에서는 블로그와 논문의 숫자를 따라가며 구조를 해부하고, 마지막에 직접 돌려 볼 수 있는 미니 게이트웨이를 만들어 봅니다. 그리고 많은 기사가 놓친 사실 하나도 짚습니다. <strong>98% 절감의 대부분은 캐시가 아니라 공급자 선택에서 나왔습니다.</strong></p>
+
+<h2 id="sec-2">2. 배경 — 그라운딩, 네이티브 검색, 그리고 DoorDash의 문제</h2>
+
+<p>먼저 용어 세 가지를 정리하겠습니다.</p>
+
+<ul>
+  <li><strong>그라운딩(grounding)</strong>: 모델이 학습한 기억 대신 바깥에서 가져온 근거(검색 결과, 문서, DB 조회)에 기대어 답하게 만드는 일입니다. RAG(검색 증강 생성)도 그라운딩의 한 형태입니다.</li>
+  <li><strong>네이티브 검색 그라운딩(native search grounding)</strong>: 모델 공급자가 API 안에서 검색까지 대신 해 주는 기능입니다. 검색 엔진, 결과를 넣는 방식, 요금이 모두 공급자 쪽에 묶여 있습니다.</li>
+  <li><strong>MCP(Model Context Protocol)</strong>: 모델과 외부 도구를 잇는 표준 프로토콜입니다. 여기서는 "어떤 모델이든 같은 모양으로 부를 수 있는 검색 도구 인터페이스" 정도로 이해하면 충분합니다.</li>
+</ul>
+
+<p>네이티브 검색은 공짜가 아닙니다. 공식 문서 기준으로 Claude API의 웹 검색은 <a href="https://platform.claude.com/docs/en/agents-and-tools/tool-use/web-search-tool" target="_blank" rel="noopener">검색 1,000회당 10달러에 토큰 비용이 따로</a> 붙고, 검색 결과는 이후 턴에서도 입력 토큰으로 계속 과금됩니다. Gemini의 Google 검색 그라운딩은 <a href="https://aistudio.google.com/docs/pricing" target="_blank" rel="noopener">Gemini 3 이후 모델 기준으로 매월 5,000건 무료, 그 뒤 1,000건당 14달러</a>입니다. 반면 Serper 같은 검색 API 업체는 1,000건당 1달러 이하 가격대도 있습니다. 단가 차이가 이미 열 배 이상입니다.</p>
+
+<p>DoorDash가 이 문제에 부딪힌 곳은 <strong>질의 의도 이해(Query Intent Understanding, QIU)</strong> 시스템입니다. 사용자가 검색창에 친 말이 식당인지, 마트 상품인지, 술인지 분류하는 시스템입니다. 예를 들어 "450 North"를 모델 혼자 보면 식당 이름처럼 읽지만, 카탈로그와 웹을 찾아보면 수제 맥주 양조장이라 '주류'로 보내야 합니다. DoorDash는 이 시스템을 SIGIR 2026 논문 <a href="https://arxiv.org/abs/2603.01486" target="_blank" rel="noopener">arXiv:2603.01486</a>에서 소개했습니다. 그라운딩 없는 LLM보다 정확도가 10.9%p 높고, 일일 검색 노출의 95% 이상을 처리합니다. 웹 검색이 정확도에 기여하는 만큼, 검색 비용도 그만큼 커지는 구조였습니다.</p>
+
+<h2 id="sec-3">3. 네이티브 검색이 숨기는 네 가지</h2>
+
+<p>논문은 네이티브 검색의 문제를 "검색 정책, 공급자 선택, 증거 주입, 비용, 지연, 생성 동작이 하나의 모델 공급자 경계 뒤에 묶여 있다"고 요약합니다. 모델 호출이 파이프라인의 <strong>중간 단계</strong>일 때, 이 결합은 네 가지 문제로 이어집니다.</p>
+
+<ol>
+  <li><strong>모델 공급자 종속(lock-in)</strong>: 더 좋은 모델이 다른 회사에서 나와도, 검색 동작까지 함께 바뀌기 때문에 갈아타기가 어렵습니다.</li>
+  <li><strong>불투명한 지연 시간</strong>: 검색에 몇 초가 걸렸는지, 몇 번 검색했는지 안에서 무슨 일이 있었는지 보기 어렵습니다.</li>
+  <li><strong>고정된 비용 구조</strong>: 같은 질문이 하루에 만 번 들어와도 만 번 검색합니다. 캐시할 방법이 없습니다.</li>
+  <li><strong>검색이 유발하는 장황함(Search-Induced Verbosity)</strong>: 검색이 켜지면 모델이 출력 형식 지시를 어기고 설명을 늘어놓는 현상입니다.</li>
+</ol>
+
+<p>네 번째는 이 논문이 이름을 붙인 현상이라 조금 더 보겠습니다. 실험 프롬프트는 대문자로 "Provide ONLY the final answer entity"라고 못 박았습니다. 그런데도 네이티브 검색을 켠 모델은 이렇게 답했습니다.</p>
+
+{{< highlight text >}}
+질문: 200 West Street 빌딩이 888 7th Avenue보다 높은가?
+
+네이티브 검색 출력 (245자):
+  "Based on the search results, I can compare the heights of both buildings:
+   200 West Street is 749 feet tall... while 888 7th Avenue is 628 feet tall..."
+
+DSG 출력 (3자):
+  "Yes"
+{{< /highlight >}}
+
+<p>HotpotQA 진단에서 Claude Sonnet 4 + 네이티브 검색 조합은 답변의 <strong>78.1%</strong>가 "Based on the search results..."로 시작했습니다. 출력 길이 중앙값은 353자로, 검색 없음·DSG(13자)의 약 27배였습니다. 더 아픈 숫자도 있습니다. 정확 일치(exact match) 실패 중 <strong>62.3%</strong>는 정답을 문장 안에 담고 있었습니다. 답은 맞혔는데 형식이 틀려서 실패한 셈입니다. Gemini 2.5 Flash에서도 같은 패턴이 나왔습니다.</p>
+
+<p>사람이 읽는 챗봇이라면 별문제 아닙니다. 하지만 모델 출력을 JSON 파서나 분류기, 라우터가 받아먹는 파이프라인이라면 이건 장애입니다. 논문도 "항상 그렇다"가 아니라 <strong>배포 위험 진단</strong>이라고 조심스럽게 표현합니다. 그래도 검색을 켜는 순간 출력 계약(output contract, 다음 단계가 기대하는 출력 형식)이 흔들릴 수 있다는 점은 기억해 둘 만합니다.</p>
+
+<h2 id="sec-4">4. 분리형 검색 그라운딩(DSG)의 구조</h2>
+
+<p>해법의 아이디어는 한 문장입니다. <strong>검색을 '모델의 기능'이 아니라 '우리가 소유한 도구'로 만든다.</strong> 모델에게는 MCP로 <code>search</code> 도구 하나만 보여 주고, 그 뒤에서 무슨 엔진을 쓸지, 캐시를 쓸지는 게이트웨이가 결정합니다.</p>
+
+<p>비유하면 이렇습니다. 네이티브 검색은 호텔 룸서비스입니다. 편하지만 메뉴도 가격도 호텔이 정합니다. DSG는 사내 구매팀입니다. 직원(모델)은 "이거 필요해요"라고만 말하고, 구매팀(게이트웨이)이 거래처를 비교하고, 지난주에 산 물건은 창고(캐시)에서 꺼내 줍니다.</p>
+
+<figure class="dg-fig" role="img" aria-label="네이티브 검색과 분리형 검색 그라운딩 비교. 위쪽 네이티브 검색에서는 애플리케이션이 모델 API를 부르면 그 안에서 공급자가 정한 검색 엔진이 돌고 결과가 문맥에 섞여 들어간다. 아래쪽 분리형 구조에서는 애플리케이션과 교체 가능한 모델이 MCP 검색 도구를 부르고, 게이트웨이가 질의 정규화, 정확 캐시, 의미 캐시, 공급자 레지스트리와 폴백 체인을 거쳐 여러 검색 공급자 중 하나를 호출한다. 결과는 제목, URL, 발췌의 공통 형식으로 정규화되어 번호 붙은 근거 목록으로 모델에 돌아가고, 모든 호출은 텔레메트리에 기록된다">
+<svg viewBox="0 0 760 470" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <marker id="dg1a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker>
+  </defs>
+  <text x="20" y="28" font-size="15" font-weight="700" fill="var(--dg-rose)">① 네이티브 검색</text>
+  <rect x="20" y="42" width="130" height="64" rx="10" fill="none" stroke="var(--dg-slate)" stroke-width="2"/>
+  <text x="85" y="80" text-anchor="middle" font-size="13" fill="currentColor">애플리케이션</text>
+  <path d="M152,74 L205,74" stroke="currentColor" stroke-width="1.6" marker-end="url(#dg1a)"/>
+  <rect x="210" y="38" width="530" height="72" rx="10" fill="none" stroke="var(--dg-rose)" stroke-width="2" stroke-dasharray="6 4"/>
+  <text x="475" y="62" text-anchor="middle" font-size="13" font-weight="700" fill="var(--dg-rose)">모델 공급자 API (블랙박스)</text>
+  <text x="475" y="84" text-anchor="middle" font-size="12" fill="currentColor">추론 ↔ 공급자 지정 검색 엔진 ↔ 결과를 문맥에 섞어 넣기</text>
+  <text x="475" y="102" text-anchor="middle" font-size="11.5" fill="currentColor" opacity=".75">엔진 선택 ✕ · 캐시 ✕ · 결과 개수 ✕ · 검색 횟수/지연 불투명</text>
+
+  <line x1="20" y1="135" x2="740" y2="135" stroke="var(--dg-slate)" stroke-dasharray="3 5" opacity=".6"/>
+
+  <text x="20" y="165" font-size="15" font-weight="700" fill="var(--dg-teal)">② 분리형 검색 그라운딩(DSG)</text>
+  <rect x="20" y="180" width="130" height="64" rx="10" fill="none" stroke="var(--dg-slate)" stroke-width="2"/>
+  <text x="85" y="210" text-anchor="middle" font-size="13" fill="currentColor">애플리케이션</text>
+  <text x="85" y="228" text-anchor="middle" font-size="11" fill="currentColor" opacity=".75">(에이전트 여럿)</text>
+  <rect x="20" y="262" width="130" height="64" rx="10" fill="none" stroke="var(--dg-teal)" stroke-width="2"/>
+  <text x="85" y="290" text-anchor="middle" font-size="13" font-weight="700" fill="var(--dg-teal)">추론 모델</text>
+  <text x="85" y="308" text-anchor="middle" font-size="11" fill="currentColor">교체 가능</text>
+  <path d="M85,246 L85,258" stroke="currentColor" stroke-width="1.6" marker-end="url(#dg1a)"/>
+  <path d="M152,294 L200,294" stroke="var(--dg-amber)" stroke-width="2" marker-end="url(#dg1a)"/>
+  <text x="176" y="285" text-anchor="middle" font-size="10.5" fill="var(--dg-amber)">MCP</text>
+
+  <rect x="205" y="175" width="320" height="275" rx="12" fill="none" stroke="var(--dg-sky)" stroke-width="2"/>
+  <text x="365" y="198" text-anchor="middle" font-size="14" font-weight="700" fill="var(--dg-sky)">검색 게이트웨이 (컨트롤 플레인)</text>
+  <rect x="222" y="210" width="286" height="30" rx="6" fill="none" stroke="var(--dg-slate)"/>
+  <text x="365" y="230" text-anchor="middle" font-size="12" fill="currentColor">안정된 도구 스키마 · 질의 정규화</text>
+  <rect x="222" y="248" width="138" height="30" rx="6" fill="none" stroke="var(--dg-teal)"/>
+  <text x="291" y="268" text-anchor="middle" font-size="12" fill="currentColor">정확 일치 캐시</text>
+  <rect x="370" y="248" width="138" height="30" rx="6" fill="none" stroke="var(--dg-teal)"/>
+  <text x="439" y="268" text-anchor="middle" font-size="12" fill="currentColor">의미 캐시 (τ)</text>
+  <rect x="222" y="286" width="286" height="30" rx="6" fill="none" stroke="var(--dg-violet)"/>
+  <text x="365" y="306" text-anchor="middle" font-size="12" fill="currentColor">공급자 레지스트리 · YAML 어댑터 · 폴백 체인</text>
+  <rect x="222" y="324" width="286" height="30" rx="6" fill="none" stroke="var(--dg-slate)"/>
+  <text x="365" y="344" text-anchor="middle" font-size="12" fill="currentColor">결과 정규화 {title, url, content}</text>
+  <rect x="222" y="362" width="286" height="30" rx="6" fill="none" stroke="var(--dg-slate)"/>
+  <text x="365" y="382" text-anchor="middle" font-size="12" fill="currentColor">출처가 보이는 렌더링 (번호 + URL)</text>
+  <rect x="222" y="400" width="286" height="30" rx="6" fill="none" stroke="var(--dg-amber)"/>
+  <text x="365" y="420" text-anchor="middle" font-size="12" fill="currentColor">텔레메트리: 공급자·캐시·깊이·지연·비용</text>
+
+  <path d="M527,301 L585,301" stroke="currentColor" stroke-width="1.6" marker-end="url(#dg1a)"/>
+  <rect x="590" y="190" width="150" height="40" rx="8" fill="none" stroke="var(--dg-violet)"/>
+  <text x="665" y="215" text-anchor="middle" font-size="12" fill="currentColor">Serper</text>
+  <rect x="590" y="238" width="150" height="40" rx="8" fill="none" stroke="var(--dg-violet)"/>
+  <text x="665" y="263" text-anchor="middle" font-size="12" fill="currentColor">Bright Data</text>
+  <rect x="590" y="286" width="150" height="40" rx="8" fill="none" stroke="var(--dg-violet)"/>
+  <text x="665" y="311" text-anchor="middle" font-size="12" fill="currentColor">Firecrawl · Exa</text>
+  <rect x="590" y="334" width="150" height="40" rx="8" fill="none" stroke="var(--dg-violet)"/>
+  <text x="665" y="359" text-anchor="middle" font-size="12" fill="currentColor">Tavily</text>
+  <rect x="590" y="382" width="150" height="40" rx="8" fill="none" stroke="var(--dg-violet)" stroke-dasharray="5 4"/>
+  <text x="665" y="407" text-anchor="middle" font-size="12" fill="currentColor">네이티브 검색도 하나로</text>
+</svg>
+<figcaption>그림 1. 네이티브 검색은 검색 정책 전체가 모델 API 안에 숨어 있습니다. DSG는 같은 일을 게이트웨이의 설정 가능한 부품으로 꺼냅니다. (구성 요소: arXiv:2606.18947 그림 3 및 DoorDash 블로그 기준)</figcaption>
+</figure>
+
+<p>부품을 하나씩 보겠습니다.</p>
+
+<p><strong>① 안정된 도구 인터페이스.</strong> 모델이 보는 건 MCP 검색 도구 하나뿐입니다. 도구 호출을 지원하는 모델이라면 무엇이든 붙일 수 있습니다. 모델을 바꿔도 검색 쪽 코드는 그대로이고, 검색 공급자를 바꿔도 프롬프트는 그대로입니다. 논문은 이것을 핵심 기여로 꼽습니다. "검색 그라운딩은 고정된 모델 기능이 아니라 최적화할 수 있는 인터페이스 경계로 다루는 게 낫다."</p>
+
+<p><strong>② 공급자 레지스트리와 YAML 어댑터.</strong> 검색 업체마다 API 모양, 가격, 결과 형식, 실패 방식이 다릅니다. 이 차이를 어댑터 뒤로 숨깁니다. 일반 HTTP 공급자는 엔드포인트, 메서드, 헤더, 요청 템플릿, 응답 필드 매핑, 비용 정보를 적은 YAML 파일 하나로 추가합니다. 애플리케이션 코드는 손대지 않습니다.</p>
+
+<p><strong>③ 폴백 체인.</strong> 공급자가 타임아웃이나 에러를 내면 설정된 다음 공급자로 넘어갑니다. 외부 검색 API 하나가 흔들려도 모델이 받는 근거는 끊기지 않습니다.</p>
+
+<p><strong>④ 결과 정규화와 출처가 보이는 렌더링(source-aware rendering).</strong> 모든 공급자의 응답을 <code>title</code>, <code>url</code>, <code>content</code> 세 필드로 맞춘 뒤, 번호 붙은 발췌와 출처 URL 목록으로 모델에게 돌려줍니다. 결과가 "도구 응답"이라는 독립된 덩어리로 들어가기 때문에, 검색과 답변 생성의 경계가 유지됩니다. 논문은 이 경계가 장황함 문제를 줄인다고 봅니다. 엔지니어 입장에서는 URL이 남으니 로그 분석과 디버깅도 쉬워집니다.</p>
+
+<p><strong>⑤ 텔레메트리.</strong> 모든 호출마다 어떤 공급자를 골랐는지, 캐시에 맞았는지, 결과를 몇 개 가져왔는지, 지연과 비용이 얼마였는지 기록합니다. 네이티브 검색에서는 볼 수 없던 숫자들입니다.</p>
+
+<h2 id="sec-5">5. 캐시 게이트 — 외부 API는 마지막에 부른다</h2>
+
+<p>게이트웨이의 심장은 논문이 <strong>캐시 게이트 공급자 실행(Cache-Gated Provider Execution)</strong>이라고 부르는 알고리즘입니다. 외부 API를 부르기 전에 싼 것부터 차례로 확인합니다.</p>
+
+<figure class="dg-fig" role="img" aria-label="캐시 게이트 실행 흐름도. 질의가 들어오면 먼저 정규화한다. 정규화된 질의로 정확 일치 캐시를 조회해 맞으면 바로 반환한다. 아니면 질의를 임베딩해 가장 가까운 의미 캐시 항목을 찾고 코사인 유사도가 임계값 타우 이상이면 반환한다. 둘 다 아니면 폴백 체인의 공급자를 순서대로 호출하고, 결과가 있으면 정규화해 두 캐시에 저장한 뒤 반환한다. 공급자가 실패하면 다음 공급자로 넘어가고, 모두 실패하면 빈 문맥을 반환한다">
+<svg viewBox="0 0 760 430" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <marker id="dg2a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker>
+  </defs>
+  <rect x="20" y="30" width="140" height="50" rx="10" fill="none" stroke="var(--dg-slate)" stroke-width="2"/>
+  <text x="90" y="52" text-anchor="middle" font-size="13" font-weight="700" fill="currentColor">질의 q</text>
+  <text x="90" y="70" text-anchor="middle" font-size="11" fill="currentColor">q̄ = Normalize(q)</text>
+  <path d="M162,55 L205,55" stroke="currentColor" stroke-width="1.6" marker-end="url(#dg2a)"/>
+
+  <rect x="210" y="22" width="170" height="66" rx="10" fill="none" stroke="var(--dg-teal)" stroke-width="2"/>
+  <text x="295" y="48" text-anchor="middle" font-size="13" font-weight="700" fill="var(--dg-teal)">① 정확 일치 캐시</text>
+  <text x="295" y="68" text-anchor="middle" font-size="11" fill="currentColor">키: (공급자, q̄)</text>
+  <path d="M382,55 L555,55" stroke="var(--dg-teal)" stroke-width="2" marker-end="url(#dg2a)"/>
+  <text x="468" y="47" text-anchor="middle" font-size="11" fill="var(--dg-teal)">맞음 · 비용 0</text>
+  <path d="M295,90 L295,130" stroke="currentColor" stroke-width="1.6" marker-end="url(#dg2a)"/>
+  <text x="305" y="115" font-size="11" fill="currentColor" opacity=".8">없음</text>
+
+  <rect x="210" y="135" width="170" height="74" rx="10" fill="none" stroke="var(--dg-teal)" stroke-width="2"/>
+  <text x="295" y="160" text-anchor="middle" font-size="13" font-weight="700" fill="var(--dg-teal)">② 의미 캐시</text>
+  <text x="295" y="180" text-anchor="middle" font-size="11" fill="currentColor">가장 가까운 qⱼ 찾기</text>
+  <text x="295" y="197" text-anchor="middle" font-size="11" fill="currentColor">cos(e(q), e(qⱼ)) ≥ τ ?</text>
+  <path d="M382,172 L555,80" stroke="var(--dg-teal)" stroke-width="2" marker-end="url(#dg2a)"/>
+  <text x="505" y="148" text-anchor="middle" font-size="11" fill="var(--dg-teal)">≥ τ · 비용 0</text>
+  <path d="M295,211 L295,250" stroke="currentColor" stroke-width="1.6" marker-end="url(#dg2a)"/>
+  <text x="305" y="235" font-size="11" fill="currentColor" opacity=".8">&lt; τ</text>
+
+  <rect x="160" y="255" width="270" height="90" rx="10" fill="none" stroke="var(--dg-violet)" stroke-width="2"/>
+  <text x="295" y="280" text-anchor="middle" font-size="13" font-weight="700" fill="var(--dg-violet)">③ 폴백 체인 p₁ → p₂ → … → pₖ</text>
+  <text x="295" y="302" text-anchor="middle" font-size="11" fill="currentColor">사용 불가·타임아웃·에러면 다음으로</text>
+  <text x="295" y="320" text-anchor="middle" font-size="11" fill="currentColor">결과가 오면 정규화 후 두 캐시에 저장</text>
+  <text x="295" y="337" text-anchor="middle" font-size="11" fill="var(--dg-amber)">여기서만 외부 비용 발생</text>
+  <path d="M432,300 L555,110" stroke="var(--dg-violet)" stroke-width="2" marker-end="url(#dg2a)"/>
+  <path d="M295,347 L295,380" stroke="currentColor" stroke-width="1.6" marker-end="url(#dg2a)"/>
+  <rect x="200" y="384" width="190" height="34" rx="8" fill="none" stroke="var(--dg-rose)" stroke-width="1.6"/>
+  <text x="295" y="406" text-anchor="middle" font-size="12" fill="var(--dg-rose)">전부 실패 → 빈 문맥</text>
+
+  <rect x="560" y="30" width="180" height="96" rx="12" fill="none" stroke="var(--dg-sky)" stroke-width="2"/>
+  <text x="650" y="58" text-anchor="middle" font-size="13" font-weight="700" fill="var(--dg-sky)">RenderContext(R)</text>
+  <text x="650" y="80" text-anchor="middle" font-size="11" fill="currentColor">[1] 제목 (출처: URL)</text>
+  <text x="650" y="98" text-anchor="middle" font-size="11" fill="currentColor">[2] 제목 (출처: URL)</text>
+  <text x="650" y="116" text-anchor="middle" font-size="11" fill="currentColor">→ 모델에게 도구 응답으로</text>
+
+  <rect x="470" y="200" width="270" height="140" rx="10" fill="none" stroke="var(--dg-amber)" stroke-width="1.6" stroke-dasharray="5 4"/>
+  <text x="605" y="224" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--dg-amber)">캐시 설계의 두 가지 안전장치</text>
+  <text x="485" y="250" font-size="11.5" fill="currentColor">• 키에 공급자를 넣는다(provider-scoped)</text>
+  <text x="495" y="268" font-size="11" fill="currentColor" opacity=".8">A의 결과가 B의 결과를 몰래 대신하지 않게</text>
+  <text x="485" y="294" font-size="11.5" fill="currentColor">• 공급자·도메인별 TTL</text>
+  <text x="495" y="312" font-size="11" fill="currentColor" opacity=".8">최신성이 중요한 질의는 빨리 만료,</text>
+  <text x="495" y="328" font-size="11" fill="currentColor" opacity=".8">변하지 않는 사실은 오래 보관</text>
+</svg>
+<figcaption>그림 2. 캐시 게이트 실행(논문 Algorithm 1을 단순화). 외부 검색 API는 두 캐시에서 모두 빗나갔을 때만 부릅니다.</figcaption>
+</figure>
+
+<p>두 캐시의 역할은 다릅니다. <strong>정확 일치 캐시</strong>는 대소문자, 공백, 끝 물음표 정도만 정리한 뒤 같은 문자열인지 봅니다. 빠르고 틀릴 일이 없습니다. <strong>의미 캐시(semantic cache)</strong>는 질의를 임베딩 벡터로 바꿔 "뜻이 비슷한" 과거 질의를 찾습니다. "450 North 뭐야?"와 "450 North는 뭐야?"를 같은 질문으로 묶어 주지만, 임계값 τ를 잘못 잡으면 다른 질문을 같은 질문으로 착각합니다. 이 함정은 7장에서 직접 재현해 봅니다.</p>
+
+<div class="dg-note"><strong>참고:</strong> 의미 캐시 자체는 <a href="/posts/semantic-caching-llm/">이 블로그의 시맨틱 캐시 글</a>에서 자세히 다뤘습니다. 다른 점은 캐시 대상입니다. 그 글은 <em>LLM의 답변</em>을 캐시했고, DSG는 <em>검색 결과(근거)</em>를 캐시합니다. 근거만 재사용하고 답은 매번 모델이 새로 만들기 때문에, 프롬프트나 모델이 바뀌어도 캐시를 버리지 않아도 됩니다.</div>
+
+<h2 id="sec-6">6. 숫자로 보기 — 98%는 어디서 왔나</h2>
+
+<p>이제 결과를 보겠습니다. 논문의 평가 대상은 GPT-4o, GPT-4o-mini, Gemini 2.5 Flash, Gemini 2.5 Pro, Claude Sonnet 4 다섯 모델입니다. 공개 벤치마크로 SimpleQA(단답형 사실 질문, 1,000문항), FreshQA(최신성 질문, 500문항), HotpotQA(멀티홉 질문, 1,000문항)를 썼고, DoorDash 내부 QIU 데이터셋 두 개를 함께 돌렸습니다. 비용은 모두 <strong>검색 공급자 비용만</strong> 셌고, 모델 추론 비용은 빠져 있습니다.</p>
+
+<div class="dg-table-wrap">
+<table class="dg-table">
+  <thead>
+    <tr><th>과제</th><th>범위</th><th>검색 없음</th><th>네이티브</th><th>DSG+BrightData</th><th>DSG+Serper</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>SimpleQA</td><td>5개 모델 평균</td><td class="num">30.8% / $0</td><td class="num">87.7% / $20.00</td><td class="num">86.1% / $1.80</td><td class="num">83.3% / $0.67</td></tr>
+    <tr><td>FreshQA</td><td>5개 모델 평균</td><td class="num">56.4% / $0</td><td class="num"><strong>72.6%</strong> / $20.00</td><td class="num">68.0% / $1.86</td><td class="num">67.3% / $0.66</td></tr>
+    <tr><td>QIU Retail (7,988건)</td><td>Gemini Flash</td><td class="num">91.10% / $0</td><td class="num">93.40% / $7.90</td><td class="num">93.81% / $0.238</td><td class="num"><strong>93.90%</strong> / $0.110</td></tr>
+    <tr><td>QIU Tail 합성 (2,335건)</td><td>Gemini Flash</td><td class="num">83.08% / $0</td><td class="num">87.62% / $10.37</td><td class="num">86.61% / $0.386</td><td class="num"><strong>87.79%</strong> / $0.146</td></tr>
+  </tbody>
+</table>
+</div>
+<p style="font-size:.88rem;opacity:.7">표 1. 정확도 / 1,000건당 검색 공급자 비용. arXiv:2606.18947 표 1. QIU의 네이티브 기준선은 Gemini Flash + Google 검색 그라운딩입니다.</p>
+
+<p>숫자에서 읽어야 할 이야기는 세 가지입니다.</p>
+
+<p><strong>첫째, 공개 벤치마크에서는 "거의 같은 정확도, 훨씬 싼 비용"입니다.</strong> SimpleQA에서 DSG+BrightData는 네이티브보다 1.6%p 낮지만 검색비는 약 11분의 1입니다. 논문은 부트스트랩 95% 신뢰구간도 함께 냈는데, 네이티브는 [86.82, 88.64], BrightData는 [85.18, 87.06]으로 차이가 실제로 존재합니다. 공짜 점심은 아니라는 뜻입니다.</p>
+
+<p><strong>둘째, 최신성 질문은 네이티브가 이깁니다.</strong> FreshQA에서 네이티브는 다섯 모델 모두에서 1등이었고, 평균으로 4.6%p 이상 앞섰습니다. 논문은 이를 공급자가 가진 최신 인덱스의 이점으로 해석합니다. "어제 발표된 소식"이 중요한 서비스라면 DSG가 무조건 답은 아닙니다.</p>
+
+<p><strong>셋째, DoorDash 본업인 QIU에서는 정확도까지 같습니다.</strong> Retail에서 93.90% 대 93.40%, Tail에서 87.79% 대 87.62%입니다. 숫자만 보면 DSG가 살짝 높지만, 논문은 Tail 데이터에 대응 표본 McNemar 검정을 돌려 p = 0.805를 얻었습니다. DSG만 맞힌 문항 76개, 네이티브만 맞힌 문항 72개로 거의 대칭입니다. 결론은 "더 좋다"가 아니라 <strong>"통계적으로 차이를 찾을 수 없다"</strong>입니다. 이 정직함이 이 논문의 미덕입니다.</p>
+
+<figure class="dg-fig" role="img" aria-label="SimpleQA와 FreshQA의 비용 대비 정확도 산점도. 가로축은 1,000건당 검색비를 로그 눈금으로 0.1달러에서 100달러까지, 세로축은 정확도 60에서 90퍼센트다. SimpleQA에서 DSG+Serper는 0.67달러에 83.3퍼센트, DSG+BrightData는 1.80달러에 86.1퍼센트, 네이티브는 20달러에 87.7퍼센트다. FreshQA에서 DSG+Serper는 0.66달러에 67.3퍼센트, DSG+BrightData는 1.86달러에 68.0퍼센트, 네이티브는 20달러에 72.6퍼센트다. SimpleQA에서는 약 11배 싼 비용으로 거의 같은 정확도, FreshQA에서는 네이티브가 4.6퍼센트포인트 앞선다">
+<svg viewBox="0 0 760 420" xmlns="http://www.w3.org/2000/svg">
+  <!-- 축: x(c)=100+200*(log10(c)+1), y(a)=340-(a-60)*10 -->
+  <g stroke="var(--dg-slate)" stroke-width="1" opacity=".35">
+    <line x1="100" y1="40" x2="700" y2="40"/>
+    <line x1="100" y1="90" x2="700" y2="90"/>
+    <line x1="100" y1="140" x2="700" y2="140"/>
+    <line x1="100" y1="190" x2="700" y2="190"/>
+    <line x1="100" y1="240" x2="700" y2="240"/>
+    <line x1="100" y1="290" x2="700" y2="290"/>
+    <line x1="300" y1="40" x2="300" y2="340"/>
+    <line x1="500" y1="40" x2="500" y2="340"/>
+  </g>
+  <line x1="100" y1="340" x2="700" y2="340" stroke="currentColor" stroke-width="1.4"/>
+  <line x1="100" y1="40" x2="100" y2="340" stroke="currentColor" stroke-width="1.4"/>
+  <g font-size="11.5" fill="currentColor" text-anchor="end">
+    <text x="92" y="44">90%</text><text x="92" y="94">85%</text><text x="92" y="144">80%</text>
+    <text x="92" y="194">75%</text><text x="92" y="244">70%</text><text x="92" y="294">65%</text><text x="92" y="344">60%</text>
+  </g>
+  <g font-size="11.5" fill="currentColor" text-anchor="middle">
+    <text x="100" y="360">$0.1</text><text x="300" y="360">$1</text><text x="500" y="360">$10</text><text x="700" y="360">$100</text>
+  </g>
+  <text x="400" y="385" text-anchor="middle" font-size="12" fill="currentColor">1,000건당 검색비 (로그 눈금, 모델 추론 비용 제외)</text>
+  <text x="28" y="190" text-anchor="middle" font-size="12" fill="currentColor" transform="rotate(-90 28 190)">정확도 (5개 모델 평균)</text>
+
+  <!-- SimpleQA (원) -->
+  <path d="M265,107 L351,79 L560,63" fill="none" stroke="var(--dg-teal)" stroke-width="1.6" stroke-dasharray="4 4"/>
+  <circle cx="265" cy="107" r="7" fill="var(--dg-teal)"/>
+  <circle cx="351" cy="79" r="7" fill="var(--dg-teal)"/>
+  <circle cx="560" cy="63" r="7" fill="var(--dg-rose)"/>
+  <text x="265" y="128" text-anchor="middle" font-size="11" fill="currentColor">Serper 83.3%</text>
+  <text x="351" y="66" text-anchor="middle" font-size="11" fill="currentColor">BrightData 86.1%</text>
+  <text x="572" y="58" font-size="11" fill="currentColor">네이티브 87.7%</text>
+
+  <!-- FreshQA (사각형) -->
+  <path d="M264,267 L354,260 L560,214" fill="none" stroke="var(--dg-sky)" stroke-width="1.6" stroke-dasharray="4 4"/>
+  <rect x="257" y="260" width="14" height="14" fill="var(--dg-sky)"/>
+  <rect x="347" y="253" width="14" height="14" fill="var(--dg-sky)"/>
+  <rect x="553" y="207" width="14" height="14" fill="var(--dg-rose)"/>
+  <text x="264" y="292" text-anchor="middle" font-size="11" fill="currentColor">Serper 67.3%</text>
+  <text x="372" y="285" text-anchor="middle" font-size="11" fill="currentColor">BrightData 68.0%</text>
+  <text x="575" y="210" font-size="11" fill="currentColor">네이티브 72.6%</text>
+
+  <!-- 주석 -->
+  <text x="430" y="105" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--dg-teal)">≈11배 싸고 −1.6%p</text>
+  <text x="430" y="200" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--dg-rose)">최신성은 네이티브 우세</text>
+
+  <!-- 범례 -->
+  <circle cx="530" cy="300" r="6" fill="var(--dg-teal)"/>
+  <text x="542" y="304" font-size="11.5" fill="currentColor">SimpleQA (DSG)</text>
+  <rect x="524" y="314" width="12" height="12" fill="var(--dg-sky)"/>
+  <text x="542" y="324" font-size="11.5" fill="currentColor">FreshQA (DSG)</text>
+  <circle cx="650" cy="300" r="6" fill="var(--dg-rose)"/>
+  <text x="662" y="304" font-size="11.5" fill="currentColor">네이티브</text>
+</svg>
+<figcaption>그림 3. 비용-정확도 지형. SimpleQA에서 검색 없음은 30.8%로 그래프 아래에 있습니다. 점선은 같은 벤치마크의 점을 이은 것입니다. (데이터: arXiv:2606.18947 표 1)</figcaption>
+</figure>
+
+<h3>그래서 98%는 캐시 덕분인가?</h3>
+
+<p>여러 기사가 "절감의 상당 부분은 캐시에서 나왔다"고 썼습니다. 캐시 히트율이 6.2%에서 99.4%로 뛰었다는 숫자가 인상적이었기 때문입니다. 하지만 논문을 열어 보면 이야기가 다릅니다.</p>
+
+<ul>
+  <li>QIU Retail에서 DSG+Serper는 <strong>캐시를 쓰기 전에 이미 네이티브보다 58.7배</strong> 쌌습니다. 캐시는 여기에 <strong>1.22배</strong>를 더 얹었을 뿐입니다.</li>
+  <li>Tail에서는 공급자 선택만으로 <strong>69.6배</strong>, 캐시는 <strong>1.02배</strong>였습니다.</li>
+  <li>실제 운영 데이터의 캐시 히트율은 Retail DSG+Serper 기준 <strong>14.9%</strong>, Tail에서는 <strong>1.73%</strong>였습니다.</li>
+  <li>99.4%는 <strong>같은 500개 질의를 두 번 돌린 통제 실험</strong>(GPT-4o + BrightData)의 두 번째 패스 수치입니다. 평균 지연은 4,570ms에서 1,465ms로 68% 줄었고, 1,000건당 비용은 $0.7385에서 $0.0045가 됐습니다. 캐시가 낼 수 있는 <em>상한</em>을 보여 주는 실험이지, 운영 히트율이 아닙니다.</li>
+</ul>
+
+<figure class="dg-fig" role="img" aria-label="QIU 검색비 분해 막대 그래프, 로그 눈금. Retail에서 네이티브는 1,000건당 7.90달러, DSG+Serper는 캐시 적용 전 약 0.135달러로 58.7배 낮고, 캐시를 적용한 실측은 0.110달러로 1.22배 더 낮다. Tail에서 네이티브는 10.37달러, 캐시 전 약 0.149달러로 69.6배 낮고, 실측 0.146달러로 캐시가 1.02배를 더한다. 절감 대부분이 공급자 선택에서 나온다">
+<svg viewBox="0 0 760 330" xmlns="http://www.w3.org/2000/svg">
+  <!-- x(c)=200+150*(log10(c)+2) : $0.01→200, $0.1→350, $1→500, $10→650 -->
+  <g stroke="var(--dg-slate)" stroke-width="1" opacity=".35">
+    <line x1="200" y1="40" x2="200" y2="270"/><line x1="350" y1="40" x2="350" y2="270"/>
+    <line x1="500" y1="40" x2="500" y2="270"/><line x1="650" y1="40" x2="650" y2="270"/>
+  </g>
+  <g font-size="11.5" fill="currentColor" text-anchor="middle">
+    <text x="200" y="288">$0.01</text><text x="350" y="288">$0.1</text><text x="500" y="288">$1</text><text x="650" y="288">$10</text>
+  </g>
+  <text x="430" y="315" text-anchor="middle" font-size="12" fill="currentColor">1,000건당 검색비 (로그 눈금)</text>
+
+  <text x="20" y="30" font-size="13" font-weight="700" fill="currentColor">Retail (7,988건)</text>
+  <text x="190" y="62" text-anchor="end" font-size="11.5" fill="currentColor">네이티브</text>
+  <rect x="200" y="48" width="435" height="20" rx="3" fill="var(--dg-rose)" opacity=".85"/>
+  <text x="640" y="63" font-size="11" fill="currentColor">$7.90</text>
+  <text x="190" y="92" text-anchor="end" font-size="11.5" fill="currentColor">DSG+Serper (캐시 전)</text>
+  <rect x="200" y="78" width="169" height="20" rx="3" fill="var(--dg-violet)" opacity=".85"/>
+  <text x="375" y="93" font-size="11" fill="currentColor">≈$0.135 · 공급자 선택으로 58.7×↓</text>
+  <text x="190" y="122" text-anchor="end" font-size="11.5" fill="currentColor">DSG+Serper (실측)</text>
+  <rect x="200" y="108" width="156" height="20" rx="3" fill="var(--dg-teal)" opacity=".85"/>
+  <text x="362" y="123" font-size="11" fill="currentColor">$0.110 · 캐시로 1.22×↓ (히트 14.9%)</text>
+
+  <text x="20" y="160" font-size="13" font-weight="700" fill="currentColor">Tail 합성 (2,335건)</text>
+  <text x="190" y="192" text-anchor="end" font-size="11.5" fill="currentColor">네이티브</text>
+  <rect x="200" y="178" width="452" height="20" rx="3" fill="var(--dg-rose)" opacity=".85"/>
+  <text x="657" y="193" font-size="11" fill="currentColor">$10.37</text>
+  <text x="190" y="222" text-anchor="end" font-size="11.5" fill="currentColor">DSG+Serper (캐시 전)</text>
+  <rect x="200" y="208" width="176" height="20" rx="3" fill="var(--dg-violet)" opacity=".85"/>
+  <text x="382" y="223" font-size="11" fill="currentColor">≈$0.149 · 공급자 선택으로 69.6×↓</text>
+  <text x="190" y="252" text-anchor="end" font-size="11.5" fill="currentColor">DSG+Serper (실측)</text>
+  <rect x="200" y="238" width="175" height="20" rx="3" fill="var(--dg-teal)" opacity=".85"/>
+  <text x="381" y="253" font-size="11" fill="currentColor">$0.146 · 캐시로 1.02×↓ (히트 1.73%)</text>
+</svg>
+<figcaption>그림 4. 98% 절감의 분해. 막대 길이는 로그 눈금이라 실제 차이는 보이는 것보다 훨씬 큽니다. '캐시 전' 값은 네이티브 비용을 논문의 배수(58.7×, 69.6×)로 나눈 근사치입니다. (데이터: arXiv:2606.18947 그림 6, 표 5)</figcaption>
+</figure>
+
+<p>정리하면 이렇습니다. <strong>98%의 대부분은 "같은 일을 더 싼 검색 공급자에게 맡길 수 있게 된 것"에서 나왔습니다.</strong> 그리고 그게 가능했던 이유가 바로 분리입니다. 네이티브 검색 안에서는 공급자를 바꿀 수 없으니까요. 캐시는 질의가 많이 반복되는 워크로드에서 추가로 얹히는 보너스입니다. 여러분의 서비스에 반복 질의가 적다면, 기대할 것은 캐시가 아니라 공급자 선택입니다.</p>
+
+<h3>그 밖에 눈여겨볼 숫자</h3>
+
+<ul>
+  <li><strong>검색 결과 개수는 조절 손잡이입니다.</strong> SimpleQA에서 <code>max_results</code>를 2→6으로 늘리면 정확도가 크게 오르고(GPT-4o 76.8%→82.4%, Claude Sonnet 4 82.4%→87.4%), 6~10 사이에서 포화됩니다. 결과를 많이 가져올수록 입력 토큰은 늘어나니, 무작정 키울 이유가 없습니다.</li>
+  <li><strong>멀티홉 질문은 검색으로 잘 안 풀립니다.</strong> HotpotQA에서는 네이티브든 DSG든 향상폭이 작았습니다. 논문은 여러 번 검색하고 계획하는 반복 검색(iterative retrieval)이 필요하다고 봅니다.</li>
+  <li><strong>DSG가 항상 빠른 건 아닙니다.</strong> HotpotQA에서 Gemini 2.5 Flash의 중앙 지연은 네이티브 3,110ms, DSG+BrightData 11,482ms였습니다. 공급자마다 지연이 크게 다르니, 비용과 함께 지연도 재야 합니다.</li>
+</ul>
+
+<h2 id="sec-7">7. 실전 — 미니 검색 게이트웨이 만들기</h2>
+
+<p>DoorDash는 게이트웨이 코드를 공개하지 않았습니다. 그래서 논문의 Algorithm 1을 그대로 따라 하는 작은 게이트웨이를 직접 만들어 보겠습니다. 외부 라이브러리 없이 Python 3.10 이상에서 바로 돌아갑니다. 의미 캐시의 임베딩은 학습용으로 문자 3-gram 빈도를 썼습니다. 실서비스에서는 진짜 임베딩 모델로 바꾸세요.</p>
+
+{{< highlight python >}}
+# mini_dsg.py — 분리형 검색 그라운딩(DSG) 게이트웨이의 뼈대. 외부 의존성 없음.
+import math, re, time
+from dataclasses import dataclass
+
+@dataclass
+class Evidence:
+    title: str
+    url: str
+    content: str
+
+def normalize(q: str) -> str:
+    q = re.sub(r"\s+", " ", q.lower().strip())
+    return re.sub(r"[?!.。]+$", "", q)          # 끝의 물음표·마침표 제거
+
+def embed(text: str) -> dict:
+    # 데모용 '임베딩': 문자 3-gram 빈도. 실서비스에서는 진짜 임베딩 모델을 쓰세요.
+    t = f"  {normalize(text)}  "
+    v = {}
+    for i in range(len(t) - 2):
+        v[t[i:i+3]] = v.get(t[i:i+3], 0) + 1
+    return v
+
+def cosine(a: dict, b: dict) -> float:
+    dot = sum(x * b.get(k, 0) for k, x in a.items())
+    na = math.sqrt(sum(x * x for x in a.values()))
+    nb = math.sqrt(sum(x * x for x in b.values()))
+    return dot / (na * nb) if na and nb else 0.0
+
+class Cache:
+    """공급자별로 격리된 정확 일치 + 의미(semantic) 캐시. 항목마다 TTL이 있다."""
+    def __init__(self, ttl_sec: float, tau: float):
+        self.ttl, self.tau = ttl_sec, tau
+        self.exact = {}        # (공급자, 정규화된 질의) -> (만료 시각, 결과)
+        self.semantic = []     # (공급자, 벡터, 만료 시각, 결과, 원래 질의)
+
+    def get(self, provider: str, q: str):
+        now = time.time()
+        hit = self.exact.get((provider, normalize(q)))
+        if hit and hit[0] > now:
+            return "exact", hit[1], 1.0
+        z = embed(q)
+        best = max(((cosine(z, v), r) for p, v, exp, r, _ in self.semantic
+                    if p == provider and exp > now), default=(0.0, None), key=lambda x: x[0])
+        if best[0] >= self.tau:
+            return "semantic", best[1], best[0]
+        return None, None, best[0]
+
+    def put(self, provider: str, q: str, results):
+        exp = time.time() + self.ttl
+        self.exact[(provider, normalize(q))] = (exp, results)
+        self.semantic.append((provider, embed(q), exp, results, q))
+
+def render(results) -> str:
+    # 출처가 보이는 '번호 붙은 근거 목록'으로 렌더링 (source-aware rendering)
+    if not results:
+        return "검색 결과 없음"
+    return "\n".join(f"[{i}] {e.title} (출처: {e.url})\n    {e.content}"
+                     for i, e in enumerate(results, 1))
+
+class Gateway:
+    def __init__(self, providers: dict, chain: list, cache: Cache, max_results: int = 6):
+        self.providers, self.chain, self.cache = providers, chain, cache
+        self.max_results = max_results
+        self.log = []                                  # 텔레메트리
+
+    def search(self, query: str, max_results: int | None = None) -> str:
+        k = max_results or self.max_results
+        t0 = time.time()
+        # 1) 캐시 먼저: 공급자 체인 순서대로, 공급자별 캐시만 본다
+        for name in self.chain:
+            kind, res, score = self.cache.get(name, query)
+            if res:
+                return self._done(query, name, f"cache:{kind}({score:.2f})", res[:k], 0.0, t0)
+        # 2) 캐시 미스: 체인 순서대로 호출, 실패하면 다음 공급자로 폴백
+        for name in self.chain:
+            p = self.providers[name]
+            try:
+                raw = p["call"](query, k)
+            except Exception as e:
+                self.log.append({"q": query, "provider": name, "error": type(e).__name__})
+                continue
+            if raw:
+                res = [Evidence(**r) for r in raw]       # 어댑터가 공통 형식으로 맞춰 둠
+                self.cache.put(name, query, res)
+                return self._done(query, name, "live", res, p["cost_per_call"], t0)
+        return self._done(query, None, "miss", [], 0.0, t0)
+
+    def _done(self, q, provider, outcome, res, cost, t0):
+        self.log.append({"q": q, "provider": provider, "outcome": outcome,
+                         "n": len(res), "cost": cost, "ms": round((time.time() - t0) * 1000, 2)})
+        return render(res)
+
+# ---- 데모용 가짜 공급자 ----
+def flaky(query, k):
+    raise TimeoutError("provider A timed out")
+
+def cheap(query, k):
+    return [{"title": f"'{query}' 검색 결과 {i}", "url": f"https://example.com/{i}",
+             "content": "..."} for i in range(1, k + 1)]
+
+if __name__ == "__main__":
+    gw = Gateway(
+        providers={"A": {"call": flaky, "cost_per_call": 0.001},
+                   "B": {"call": cheap, "cost_per_call": 0.0003}},
+        chain=["A", "B"],
+        cache=Cache(ttl_sec=3600, tau=0.55),   # τ를 일부러 낮게 잡았다 (아래 설명)
+        max_results=2,
+    )
+    for q in ["450 North 뭐야?", "450 north 뭐야", "450 North는 뭐야?",
+              "서울 오늘 날씨", "서울 내일 날씨"]:
+        gw.search(q)
+    for row in gw.log:
+        print(row)
+{{< /highlight >}}
+
+<p>실행하면 텔레메트리가 이렇게 찍힙니다(<code>ms</code> 열은 생략).</p>
+
+{{< highlight text >}}
+{'q': '450 North 뭐야?',   'provider': 'A', 'error': 'TimeoutError'}
+{'q': '450 North 뭐야?',   'provider': 'B', 'outcome': 'live',                  'n': 2, 'cost': 0.0003}
+{'q': '450 north 뭐야',    'provider': 'B', 'outcome': 'cache:exact(1.00)',     'n': 2, 'cost': 0.0}
+{'q': '450 North는 뭐야?', 'provider': 'B', 'outcome': 'cache:semantic(0.83)',  'n': 2, 'cost': 0.0}
+{'q': '서울 오늘 날씨',     'provider': 'A', 'error': 'TimeoutError'}
+{'q': '서울 오늘 날씨',     'provider': 'B', 'outcome': 'live',                  'n': 2, 'cost': 0.0003}
+{'q': '서울 내일 날씨',     'provider': 'B', 'outcome': 'cache:semantic(0.60)',  'n': 2, 'cost': 0.0}
+{{< /highlight >}}
+
+<p>한 줄씩 읽어 보면 DSG의 장단점이 모두 보입니다.</p>
+
+<ul>
+  <li><strong>폴백이 동작합니다.</strong> A가 타임아웃 나자 B가 받았습니다. 모델은 이 사실을 모릅니다.</li>
+  <li><strong>정확 일치 캐시</strong>가 대소문자와 물음표만 다른 두 번째 질의를 공짜로 처리했습니다.</li>
+  <li><strong>의미 캐시</strong>가 조사 하나 다른 세 번째 질의(유사도 0.83)를 잘 묶었습니다.</li>
+  <li><strong>마지막 줄은 버그입니다.</strong> "내일 날씨"에 "오늘 날씨" 결과를 돌려줬습니다. 유사도 0.60이 τ=0.55를 넘었기 때문입니다. 의미 캐시는 글자가 비슷하면 뜻이 정반대인 질문도 묶어 버립니다.</li>
+  <li><strong>또 하나의 낭비</strong>: A는 매번 타임아웃 날 때까지 기다린 뒤에야 B로 넘어갑니다. 실서비스라면 연속 실패한 공급자를 잠시 빼 두는 서킷 브레이커가 필요합니다.</li>
+</ul>
+
+<h3>진짜 공급자 붙이기 — 어댑터 하나</h3>
+
+<p>가짜 공급자를 실제 검색 API로 바꾸는 일은 어댑터 함수 하나면 됩니다. 아래는 Serper 예시입니다(<code>requests</code> 필요). 핵심은 응답을 <code>title/url/content</code> 공통 형식으로 맞추는 것입니다.</p>
+
+{{< highlight python >}}
+import os, requests
+
+def serper_call(query: str, k: int) -> list[dict]:
+    r = requests.post(
+        "https://google.serper.dev/search",
+        headers={"X-API-KEY": os.environ["SERPER_API_KEY"], "Content-Type": "application/json"},
+        json={"q": query, "num": k},
+        timeout=5,                       # 타임아웃이 짧아야 폴백이 의미 있다
+    )
+    r.raise_for_status()
+    return [{"title": o.get("title", ""), "url": o.get("link", ""), "content": o.get("snippet", "")}
+            for o in r.json().get("organic", [])[:k]]
+
+# 체인에 끼워 넣기만 하면 된다. 모델·프롬프트는 그대로.
+# providers["serper"] = {"call": serper_call, "cost_per_call": 0.001}
+{{< /highlight >}}
+
+<h3>MCP 도구로 내보내기</h3>
+
+<p>마지막으로 게이트웨이를 MCP 서버로 감싸면, 도구 호출을 지원하는 어떤 모델이나 에이전트에서든 같은 검색 도구를 쓸 수 있습니다. 공식 Python SDK(<code>mcp</code> 패키지)의 <code>FastMCP</code>를 쓰면 몇 줄이면 됩니다.</p>
+
+{{< highlight python >}}
+from mcp.server.fastmcp import FastMCP
+from mini_dsg import Gateway, Cache, cheap
+
+gw = Gateway(providers={"B": {"call": cheap, "cost_per_call": 0.0003}},
+             chain=["B"], cache=Cache(ttl_sec=3600, tau=0.9))
+mcp = FastMCP("search-gateway")
+
+@mcp.tool()
+def web_search(query: str, max_results: int = 6) -> str:
+    """웹을 검색해 번호 붙은 근거 목록(제목·URL·발췌)을 돌려줍니다.
+    답을 만들지 않고 근거만 반환합니다."""
+    return gw.search(query, max_results)
+
+if __name__ == "__main__":
+    mcp.run()          # 기본은 stdio 전송
+{{< /highlight >}}
+
+<h3>출력 계약 지키기 — 경계에서 검증하기</h3>
+
+<p>DSG로 장황함이 줄어든다고 해도, 논문 스스로 "완전히 없어지지는 않는다"고 말합니다. 그리고 앞으로의 과제로 "경계에서 계약을 검사하는 검증기(contract-aware validators)"를 꼽았습니다. 간단한 버전은 지금 바로 만들 수 있습니다. 실패한 답의 62.3%가 정답을 문장 속에 담고 있었다는 숫자를 떠올리면, "건질 수 있으면 건지고, 애매하면 거부"하는 전략이 합리적입니다.</p>
+
+{{< highlight python >}}
+import re
+
+def enforce_contract(answer: str, allowed: set[str]) -> str:
+    """모델 출력이 허용된 값 중 하나인지 확인한다. 아니면 건져내거나 거부한다."""
+    a = answer.strip().strip('."\'').lower()
+    if a in allowed:
+        return a
+    # 문장 속에 허용값이 '딱 하나'만 들어 있으면 건져낸다
+    found = [x for x in allowed if re.search(rf"\b{re.escape(x)}\b", a)]
+    if len(found) == 1:
+        return found[0]
+    raise ValueError(f"출력 계약 위반: {answer[:60]!r}")
+
+enforce_contract("Yes", {"yes", "no"})                                          # 'yes'
+enforce_contract("Based on the search results, yes. 200 West ...", {"yes", "no"})  # 'yes'
+enforce_contract("Yes and no, it depends on how you measure.", {"yes", "no"})    # ValueError
+{{< /highlight >}}
+
+<p>거부된 경우에는 재시도하거나, 구조화된 출력(structured outputs)으로 형식을 강제하는 쪽이 더 확실합니다. 형식 강제는 <a href="/posts/structured-outputs-constrained-decoding/">구조화된 출력과 제약 디코딩 글</a>에서 다뤘습니다.</p>
+
+<h2 id="sec-8">8. 흔한 실수 · 팁</h2>
+
+<div class="dg-warn"><strong>실수 1. "98% 절감"을 캐시 효과로 오해하기.</strong> 앞에서 봤듯이 대부분은 공급자 선택에서 나왔고, 운영 캐시 히트율은 14.9%와 1.73%였습니다. 캐시부터 만들기 전에, 지금 쓰는 검색의 단가와 대안 공급자의 정확도부터 재 보세요.</div>
+
+<div class="dg-warn"><strong>실수 2. 의미 캐시 임계값을 느슨하게 잡기.</strong> 데모에서 본 "오늘/내일 날씨" 사고가 그대로 일어납니다. τ는 높게 시작하고, 날짜·숫자·부정어가 들어간 질의는 의미 캐시를 건너뛰게 하세요. 최신성이 중요한 도메인은 TTL을 짧게 잡습니다. 논문도 공급자·도메인별 TTL을 따로 둡니다.</div>
+
+<div class="dg-warn"><strong>실수 3. 공급자를 섞어 캐시하기.</strong> 캐시 키에 공급자를 넣지 않으면, 품질이 낮은 공급자의 결과가 좋은 공급자의 결과를 몰래 대신합니다. A/B 비교도 오염됩니다. 키는 <code>(공급자, 질의)</code>로 잡으세요.</div>
+
+<div class="dg-warn"><strong>실수 4. 모든 질의를 DSG로 보내기.</strong> FreshQA에서는 네이티브가 이겼습니다. "오늘", "최신", "방금" 같은 최신성 신호가 있는 질의는 네이티브 검색이나 최신 인덱스가 강한 공급자로 보내는 라우팅이 현실적입니다. DSG의 장점은 네이티브를 버리는 게 아니라 <em>네이티브도 체인의 한 칸으로 둘 수 있다</em>는 점입니다.</div>
+
+<div class="dg-warn"><strong>실수 5. 검색 횟수 상한을 두지 않기.</strong> 논문 HotpotQA 표에는 같은 공급자인데 모델 조합에 따라 비용이 튀는 칸이 있습니다(예: Gemini 2.5 Pro + Serper $50.86, Claude Sonnet 4 + Exa $36.00, 다른 칸은 대부분 $1~3). 공급자 단가가 아니라 <strong>모델이 검색을 몇 번 부르느냐</strong>가 비용을 결정한다는 뜻입니다. 질의당 검색 횟수 상한을 게이트웨이에서 거세요. Claude 네이티브 검색에도 같은 목적의 <code>max_uses</code> 옵션이 있습니다.</div>
+
+<div class="dg-warn"><strong>실수 6. 약관 확인 없이 검색 결과를 저장하기.</strong> 검색 결과를 캐시하는 건 결국 남의 콘텐츠를 저장하는 일입니다. 논문도 "공급자가 허용한 범위에서만 캐시한다"고 명시합니다. 공급자 약관과 데이터 사용 계약을 먼저 읽으세요.</div>
+
+<p>몇 가지 팁도 덧붙입니다.</p>
+
+<ul>
+  <li><strong>비교는 대응 표본으로 하세요.</strong> 정확도 0.5%p 차이는 노이즈일 수 있습니다. 같은 질의 세트로 두 설정을 돌리고, 한쪽만 맞힌 문항 수를 세는 McNemar 검정이면 충분합니다. DoorDash가 "더 낫다"가 아니라 "차이를 찾을 수 없다"고 쓴 근거가 이것입니다.</li>
+  <li><strong>비용은 검색비와 토큰비를 따로 보세요.</strong> 논문의 수치는 검색 공급자 비용만입니다. 결과 개수를 늘리면 검색비는 그대로여도 입력 토큰비가 늘어납니다.</li>
+  <li><strong>가격은 변합니다.</strong> 논문도 "특정 가격이 아니라 통제 가능한 인터페이스가 기여"라고 선을 긋습니다. 공급자 단가를 설정 파일에 두고, 바뀌면 라우팅을 다시 계산하게 만드세요.</li>
+  <li><strong>멀티홉은 다른 문제입니다.</strong> 검색 한 번으로 안 풀리는 질문은 게이트웨이 분리만으로 해결되지 않습니다. 반복 검색과 계획이 필요하며, 이는 <a href="/posts/agentic-retrieval-rag/">에이전틱 검색 글</a>의 영역입니다.</li>
+</ul>
+
+<h2 id="sec-9">9. 마무리 (TL;DR)</h2>
+
+<ul>
+  <li><strong>네이티브 검색 그라운딩</strong>은 편하지만, 검색 공급자·캐시·결과 개수·비용·출력 형식이 모두 모델 공급자 API 안에 묶여 있습니다.</li>
+  <li>DoorDash의 <strong>분리형 검색 그라운딩(DSG)</strong>은 검색을 MCP 게이트웨이로 꺼내 <strong>정규화 → 정확 캐시 → 의미 캐시 → 폴백 체인</strong> 순서로 처리하고, 결과를 출처가 보이는 번호 목록으로 돌려줍니다(arXiv:2606.18947, EMNLP 2026).</li>
+  <li>QIU 운영 워크로드에서 1,000건당 검색비가 <strong>$7.90→$0.110(Retail)</strong>, <strong>$10.37→$0.146(Tail)</strong>로 98% 넘게 줄었고, 정확도 차이는 통계적으로 검출되지 않았습니다(McNemar p = 0.805).</li>
+  <li>절감의 대부분은 <strong>공급자 선택</strong>(58.7×, 69.6×)이고, 캐시는 1.22×, 1.02×를 더했을 뿐입니다. 99.4% 히트율은 같은 질의를 다시 돌린 통제 실험입니다.</li>
+  <li><strong>최신성 질문(FreshQA)은 네이티브가 이깁니다.</strong> 멀티홉은 둘 다 약합니다. DSG는 네이티브를 버리는 게 아니라 선택지로 만드는 설계입니다.</li>
+  <li>검색을 켜면 출력 형식이 무너질 수 있습니다(<strong>Search-Induced Verbosity</strong>, 한 진단에서 78.1%). 검색 결과를 독립된 도구 응답으로 돌려주고, 경계에서 출력 계약을 검증하세요.</li>
+</ul>
+
+<h2 id="sec-10">10. 참고 자료</h2>
+
+<ul>
+  <li><a href="https://careersatdoordash.com/blog/how-doordash-reduced-llm-search-costs-by-98-without-losing-accuracy/" target="_blank" rel="noopener">How DoorDash Reduced LLM Search Costs by 98% Without Losing Accuracy — DoorDash Engineering</a></li>
+  <li><a href="https://arxiv.org/abs/2606.18947" target="_blank" rel="noopener">Decoupling Search from Reasoning: A Vendor-Agnostic Grounding Architecture for LLM Agents — arXiv:2606.18947 (EMNLP 2026)</a></li>
+  <li><a href="https://arxiv.org/abs/2603.01486" target="_blank" rel="noopener">Agentic Multi-Source Grounding for Enhanced Query Intent Understanding: A DoorDash Case Study — arXiv:2603.01486 (SIGIR 2026)</a></li>
+  <li><a href="https://news.ycombinator.com/item?id=50703563" target="_blank" rel="noopener">Hacker News 토론 스레드</a></li>
+  <li><a href="https://github.com/datnguyenquy94/news-radar/issues/1261" target="_blank" rel="noopener">Hacker News AI Digest 2026-12-01 (점수·댓글 수 집계)</a></li>
+  <li><a href="https://www.marktechpost.com/2026/11/30/doordash-decoupled-search-grounding-mcp-gateway/" target="_blank" rel="noopener">DoorDash AI Team Cuts LLM Search Costs 98% With an MCP Search Gateway — MarkTechPost</a></li>
+  <li><a href="https://news.lavx.hu/article/doordash-cuts-llm-search-costs-98-by-decoupling-retrieval-from-reasoning" target="_blank" rel="noopener">DoorDash cuts LLM search costs 98% by decoupling retrieval from reasoning — LavX News</a></li>
+  <li><a href="https://news.sulat.com/2026/12/01/doordash-llm-search-grounding/" target="_blank" rel="noopener">How DoorDash cut its LLM search bill by 98% — Sulat</a></li>
+  <li><a href="https://aiweekly.co/alerts/doordashs-dsg-gateway-cuts-llm-grounding-costs-by-98" target="_blank" rel="noopener">DoorDash's DSG Gateway Cuts LLM Grounding Costs by 98% — AI Weekly</a></li>
+  <li><a href="https://platform.claude.com/docs/en/agents-and-tools/tool-use/web-search-tool" target="_blank" rel="noopener">Web search tool — Claude API 문서 (요금·max_uses)</a></li>
+  <li><a href="https://aistudio.google.com/docs/pricing" target="_blank" rel="noopener">Gemini API 가격 — Grounding with Google Search</a></li>
+  <li><a href="https://github.com/modelcontextprotocol/python-sdk" target="_blank" rel="noopener">MCP Python SDK (FastMCP)</a></li>
+  <li><a href="https://docs.langchain.com/oss/python/integrations/tools/google_serper" target="_blank" rel="noopener">Google Serper 연동 — LangChain 문서</a></li>
+  <li>🇰🇷 <a href="/posts/semantic-caching-llm/">시맨틱 캐시 — 이 블로그의 이전 글</a></li>
+  <li>🇰🇷 <a href="/posts/agentic-retrieval-rag/">에이전틱 검색 vs 클래식 RAG — 이 블로그의 이전 글</a></li>
+  <li>🇰🇷 <a href="/posts/structured-outputs-constrained-decoding/">구조화된 출력과 제약 디코딩 — 이 블로그의 이전 글</a></li>
+  <li>🇰🇷 <a href="/posts/model-agnostic-llm-layer/">모델-애그노스틱 LLM 레이어 — 이 블로그의 이전 글</a></li>
+</ul>

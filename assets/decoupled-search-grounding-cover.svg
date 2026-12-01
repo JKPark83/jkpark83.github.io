@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" role="img" aria-label="커버 그림. 왼쪽에는 모델 API 안에 검색이 묶여 있는 네이티브 검색, 오른쪽에는 모델과 검색 사이에 MCP 게이트웨이가 끼어 캐시와 여러 검색 공급자를 고르는 분리형 검색 그라운딩이 있다. 아래에 1,000건당 검색비 7.90달러에서 0.11달러로 줄었다는 수치가 적혀 있다">
+  <defs>
+    <linearGradient id="dgbg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0f172a"/>
+      <stop offset="1" stop-color="#1e293b"/>
+    </linearGradient>
+    <marker id="dgarr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#fbbf24"/>
+    </marker>
+  </defs>
+  <rect width="1200" height="630" fill="url(#dgbg)"/>
+  <text x="600" y="78" text-anchor="middle" fill="#f1f5f9" font-family="sans-serif" font-size="42" font-weight="800">검색을 모델 밖으로 꺼내라</text>
+  <text x="600" y="120" text-anchor="middle" fill="#94a3b8" font-family="sans-serif" font-size="22">분리형 검색 그라운딩(DSG) — MCP 게이트웨이 · 공급자 라우팅 · 캐시 · 출력 계약</text>
+
+  <g font-family="sans-serif">
+    <!-- 왼쪽: 네이티브 -->
+    <rect x="70" y="170" width="380" height="330" rx="16" fill="#3b1d2a" stroke="#fb7185" stroke-width="2"/>
+    <text x="260" y="210" text-anchor="middle" fill="#fecdd3" font-size="26" font-weight="700">네이티브 검색</text>
+    <rect x="110" y="240" width="300" height="210" rx="12" fill="#2a1420" stroke="#fb7185" stroke-dasharray="6 5"/>
+    <text x="260" y="275" text-anchor="middle" fill="#fecdd3" font-size="20" font-weight="700">모델 API (블랙박스)</text>
+    <text x="260" y="315" text-anchor="middle" fill="#f1f5f9" font-size="18">추론 + 검색 + 증거 주입</text>
+    <text x="260" y="350" text-anchor="middle" fill="#cbd5e1" font-size="17">공급자 선택 ✕</text>
+    <text x="260" y="380" text-anchor="middle" fill="#cbd5e1" font-size="17">캐시 ✕ · 비용 고정</text>
+    <text x="260" y="410" text-anchor="middle" fill="#cbd5e1" font-size="17">출력 형식 흔들림</text>
+
+    <!-- 화살표 -->
+    <path d="M470,335 L580,335" stroke="#fbbf24" stroke-width="4" fill="none" marker-end="url(#dgarr)"/>
+
+    <!-- 오른쪽: DSG -->
+    <rect x="600" y="170" width="530" height="330" rx="16" fill="#0f2f2b" stroke="#2dd4bf" stroke-width="2"/>
+    <text x="865" y="210" text-anchor="middle" fill="#99f6e4" font-size="26" font-weight="700">분리형 검색 그라운딩</text>
+    <rect x="630" y="240" width="140" height="210" rx="12" fill="#12332f" stroke="#2dd4bf"/>
+    <text x="700" y="330" text-anchor="middle" fill="#f1f5f9" font-size="19" font-weight="700">모델</text>
+    <text x="700" y="358" text-anchor="middle" fill="#cbd5e1" font-size="15">아무거나</text>
+    <path d="M772,345 L818,345" stroke="#fbbf24" stroke-width="3" fill="none" marker-end="url(#dgarr)"/>
+    <rect x="822" y="240" width="140" height="210" rx="12" fill="#1e3a5f" stroke="#38bdf8"/>
+    <text x="892" y="290" text-anchor="middle" fill="#bae6fd" font-size="17" font-weight="700">MCP</text>
+    <text x="892" y="314" text-anchor="middle" fill="#bae6fd" font-size="17" font-weight="700">게이트웨이</text>
+    <text x="892" y="350" text-anchor="middle" fill="#e2e8f0" font-size="14">정규화</text>
+    <text x="892" y="374" text-anchor="middle" fill="#e2e8f0" font-size="14">정확·의미 캐시</text>
+    <text x="892" y="398" text-anchor="middle" fill="#e2e8f0" font-size="14">폴백 · 로그</text>
+    <path d="M964,345 L1000,345" stroke="#fbbf24" stroke-width="3" fill="none" marker-end="url(#dgarr)"/>
+    <rect x="1004" y="250" width="110" height="38" rx="8" fill="#1f2937" stroke="#a78bfa"/>
+    <text x="1059" y="275" text-anchor="middle" fill="#ddd6fe" font-size="15">공급자 A</text>
+    <rect x="1004" y="300" width="110" height="38" rx="8" fill="#1f2937" stroke="#a78bfa"/>
+    <text x="1059" y="325" text-anchor="middle" fill="#ddd6fe" font-size="15">공급자 B</text>
+    <rect x="1004" y="350" width="110" height="38" rx="8" fill="#1f2937" stroke="#a78bfa"/>
+    <text x="1059" y="375" text-anchor="middle" fill="#ddd6fe" font-size="15">공급자 C</text>
+    <rect x="1004" y="400" width="110" height="38" rx="8" fill="#1f2937" stroke="#a78bfa" stroke-dasharray="5 4"/>
+    <text x="1059" y="425" text-anchor="middle" fill="#ddd6fe" font-size="14">네이티브도 OK</text>
+  </g>
+
+  <text x="600" y="565" text-anchor="middle" fill="#fbbf24" font-family="sans-serif" font-size="28" font-weight="800">QIU Retail 검색비 $7.90 → $0.11 / 1,000건 · 정확도 93.40% → 93.90%</text>
+  <text x="600" y="600" text-anchor="middle" fill="#94a3b8" font-family="sans-serif" font-size="17">수치 출처: DoorDash, arXiv:2606.18947 (검색 공급자 비용만, 모델 추론 비용 제외)</text>
+</svg>

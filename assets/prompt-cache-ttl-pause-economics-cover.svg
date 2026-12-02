@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" role="img" aria-label="커버 그림. 코딩 에이전트 세션 타임라인 위에서 개발자가 8분 쉬는 동안 5분 TTL 캐시는 5분 지점에서 끊어지고, 30분 TTL 캐시와 4분마다 keepalive 핑을 보낸 캐시는 살아남는다. 아래에 8분 휴식 한 번으로 0.04달러짜리 캐시 읽기가 1.05달러짜리 캐시 쓰기로 바뀐다는 수치가 적혀 있다">
+  <defs>
+    <linearGradient id="ptbg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0f172a"/>
+      <stop offset="1" stop-color="#1e293b"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="630" fill="url(#ptbg)"/>
+  <g font-family="sans-serif">
+    <text x="600" y="80" text-anchor="middle" fill="#f1f5f9" font-size="42" font-weight="800">멈춤에도 값이 매겨진다</text>
+    <text x="600" y="122" text-anchor="middle" fill="#94a3b8" font-size="22">프롬프트 캐시 TTL · keepalive · 1시간 캐시 — 에이전트 세션의 '쉬는 시간' 설계</text>
+
+    <!-- 축 -->
+    <line x1="140" y1="470" x2="1080" y2="470" stroke="#64748b" stroke-width="2"/>
+    <g fill="#94a3b8" font-size="18" text-anchor="middle">
+      <text x="160" y="500">0분</text>
+      <text x="460" y="500">5분</text>
+      <text x="700" y="500">8분 (복귀)</text>
+      <text x="1060" y="500">30분</text>
+    </g>
+    <line x1="700" y1="170" x2="700" y2="470" stroke="#fbbf24" stroke-width="2" stroke-dasharray="7 6"/>
+    <text x="700" y="160" text-anchor="middle" fill="#fbbf24" font-size="18" font-weight="700">개발자 돌아옴</text>
+
+    <!-- 5분 TTL -->
+    <text x="130" y="232" text-anchor="end" fill="#fecdd3" font-size="19" font-weight="700">5분 TTL</text>
+    <rect x="160" y="210" width="300" height="34" rx="8" fill="#fb7185" opacity=".85"/>
+    <text x="470" y="234" fill="#fb7185" font-size="22" font-weight="800">✕ 만료</text>
+    <text x="720" y="234" fill="#fecdd3" font-size="18">→ 전체 다시 쓰기 1.25×</text>
+
+    <!-- 30분 TTL -->
+    <text x="130" y="312" text-anchor="end" fill="#bae6fd" font-size="19" font-weight="700">30분 TTL</text>
+    <rect x="160" y="290" width="900" height="34" rx="8" fill="#38bdf8" opacity=".75"/>
+    <text x="720" y="314" fill="#0f172a" font-size="18" font-weight="700">✓ 읽기 0.05×</text>
+
+    <!-- keepalive -->
+    <text x="130" y="392" text-anchor="end" fill="#99f6e4" font-size="19" font-weight="700">5분+핑</text>
+    <rect x="160" y="370" width="300" height="34" rx="8" fill="#2dd4bf" opacity=".85"/>
+    <rect x="400" y="370" width="300" height="34" rx="8" fill="#2dd4bf" opacity=".6"/>
+    <circle cx="400" cy="387" r="9" fill="#f1f5f9"/>
+    <text x="400" y="430" text-anchor="middle" fill="#99f6e4" font-size="16">4분 핑</text>
+    <text x="720" y="394" fill="#99f6e4" font-size="18" font-weight="700">✓ 읽기 0.05×</text>
+
+    <text x="600" y="570" text-anchor="middle" fill="#e2e8f0" font-size="24" font-weight="700">21만 토큰 Opus 세션, 8분 휴식 한 번: $0.04 읽기 → $1.05 쓰기</text>
+    <text x="600" y="602" text-anchor="middle" fill="#64748b" font-size="16">수치 출처: Requesty, “Claude's 5-minute timer is 23% of your coding bill” (2026-12-01)</text>
+  </g>
+</svg>

@@ -1,0 +1,551 @@
+---
+title: "8분 쉬었더니 4센트가 1달러가 됐다 — 프롬프트 캐시 TTL과 '멈춤의 비용' 엔지니어링"
+date: 2026-12-03T07:30:00+09:00
+draft: false
+tags: ["AI", "LLM", "에이전트", "프롬프트 캐싱", "Prompt Caching", "캐시 TTL", "keepalive", "Claude API", "OpenAI", "코딩 에이전트", "비용 최적화", "AI 엔지니어링"]
+categories: ["AI 엔지니어링"]
+summary: "이번 주 Hacker News에서 450점 가까이 받은 'Claude 5분 캐시 vs GPT 30분 캐시' 분석을 출발점으로, 에이전트 비용에서 가장 덜 보이는 항목인 '멈춤의 비용'을 해부합니다. 캐시 TTL이 왜 존재하는지, 개발자가 커피 한 잔 마시러 간 8분이 왜 캐시 전체를 다시 쓰게 만드는지, 그리고 max_tokens: 0 keepalive 핑·1시간 TTL·'식은 뒤 갈아타기' 중 무엇을 언제 골라야 하는지를 손익분기 공식과 직접 돌려 볼 수 있는 시뮬레이터로 정리합니다."
+ShowToc: false
+cover:
+  image: "prompt-cache-ttl-pause-economics-cover.svg"
+  alt: "커버 그림. 코딩 에이전트 세션 타임라인에서 개발자가 8분 쉬는 동안 5분 TTL 캐시는 끊어지고, 30분 TTL 캐시와 4분마다 keepalive 핑을 보낸 캐시는 살아남는다"
+  caption: "프롬프트 캐시 TTL — 에이전트가 쉬는 시간에도 청구서는 움직인다"
+  relative: false
+---
+
+<style>
+/* ── 캐시 TTL · 멈춤의 비용 포스트 전용 스타일 (pt- 접두사) ── */
+.pt-fig{
+  --pt-teal:#0d9488; --pt-rose:#e11d48; --pt-amber:#d97706; --pt-sky:#0284c7;
+  --pt-violet:#7c3aed; --pt-slate:#64748b;
+  margin:2rem 0;
+}
+html[data-theme="dark"] .pt-fig{
+  --pt-teal:#2dd4bf; --pt-rose:#fb7185; --pt-amber:#fbbf24; --pt-sky:#38bdf8;
+  --pt-violet:#a78bfa; --pt-slate:#94a3b8;
+}
+@media (prefers-color-scheme:dark){
+  html:not([data-theme]) .pt-fig{
+    --pt-teal:#2dd4bf; --pt-rose:#fb7185; --pt-amber:#fbbf24; --pt-sky:#38bdf8;
+    --pt-violet:#a78bfa; --pt-slate:#94a3b8;
+  }
+}
+.pt-fig svg{width:100%;height:auto;display:block;margin:0 auto}
+.pt-fig text{font-family:inherit}
+.pt-fig figcaption{text-align:center;font-size:.86rem;opacity:.62;margin-top:.7rem;line-height:1.5}
+.pt-toc{border:1px solid var(--border);border-radius:12px;padding:1rem 1.4rem;margin:1.6rem 0 2.2rem;background:var(--entry)}
+.pt-toc-title{font-weight:700;font-size:.95rem;margin-bottom:.55rem;opacity:.92}
+.pt-toc ol{margin:0;padding-left:1.25rem}
+.pt-toc li{margin:.22rem 0;font-size:.95rem}
+.pt-toc a{text-decoration:none}
+.pt-table-wrap{overflow-x:auto;margin:1.4rem 0}
+.pt-table{width:100%;border-collapse:collapse;font-size:.92rem}
+.pt-table th,.pt-table td{border:1px solid var(--border);padding:.55rem .7rem;text-align:left;vertical-align:top}
+.pt-table th{background:var(--entry);font-weight:700}
+.pt-table td.num{text-align:right;white-space:nowrap}
+.pt-note{border-left:4px solid var(--primary);background:var(--entry);border-radius:0 10px 10px 0;padding:.9rem 1.2rem;margin:1.4rem 0;font-size:.95rem;line-height:1.7}
+.pt-warn{border-left:4px solid #d97706;background:var(--entry);border-radius:0 10px 10px 0;padding:.9rem 1.2rem;margin:1.4rem 0;font-size:.95rem;line-height:1.7}
+.pt-formula{text-align:center;font-size:1.05rem;margin:1.2rem 0;padding:.8rem;border:1px dashed var(--border);border-radius:10px}
+</style>
+
+<div class="pt-toc">
+  <div class="pt-toc-title">목차</div>
+  <ol>
+    <li><a href="#sec-1">도입 — 커피 한 잔 값의 캐시 미스</a></li>
+    <li><a href="#sec-2">배경 — 프롬프트 캐시와 TTL을 3분 만에</a></li>
+    <li><a href="#sec-3">'멈춤의 비용'은 어디서 생기나</a></li>
+    <li><a href="#sec-4">숫자로 보기 — 23%는 어디서 왔나</a></li>
+    <li><a href="#sec-5">세 가지 처방 — 핑, 1시간 캐시, 식은 뒤 갈아타기</a></li>
+    <li><a href="#sec-6">실전 — 내 청구서의 '멈춤 비용' 재고, 정책 시뮬레이션하기</a></li>
+    <li><a href="#sec-7">흔한 실수 · 팁</a></li>
+    <li><a href="#sec-8">마무리 (TL;DR)</a></li>
+    <li><a href="#sec-9">참고 자료</a></li>
+  </ol>
+</div>
+
+<h2 id="sec-1">1. 도입 — 커피 한 잔 값의 캐시 미스</h2>
+
+<p>코딩 에이전트에게 리팩터링을 맡겨 두고 커피를 내리러 갑니다. 8분 뒤 돌아와서 "좋아, 이제 테스트도 고쳐 줘"라고 한 줄 입력합니다. 한 줄짜리 요청인데 이번 턴이 유난히 느리고, 청구서에는 1달러가 넘게 찍힙니다. 방금 전 턴은 4센트였는데 말입니다.</p>
+
+<p>이번 주 Hacker News에서 바로 이 장면을 숫자로 파헤친 글이 화제가 됐습니다. LLM 게이트웨이 업체 Requesty가 12월 1일 공개한 <a href="https://www.requesty.ai/blog/claude-5-minute-prompt-cache" target="_blank" rel="noopener">"Claude's 5-minute timer is 23% of your coding bill"</a>입니다. HN에서는 <a href="https://news.ycombinator.com/item?id=50717029" target="_blank" rel="noopener">"Claude 5-minute prompt cache vs GPT 30-minute cache: the cost of pauses"</a>라는 제목으로 올라가 12월 3일 기준 450점 안팎, 댓글 200개 가량을 받았습니다. Anthropic 직원까지 댓글로 반론을 달 만큼 논쟁도 뜨거웠습니다.</p>
+
+<p>글의 주장은 이렇습니다. Claude와 GPT의 토큰 단가와 캐시 단가는 거의 같은데, <strong>캐시가 살아 있는 시간(TTL)</strong>이 5분과 30분으로 다르다. 그래서 개발자가 5~30분 쉬는 패턴 하나 때문에 월 청구서가 크게 갈린다.</p>
+
+<p>이 글에서는 특정 공급자 편을 드는 대신, 이 논쟁이 드러낸 엔지니어링 문제를 정리합니다. <strong>에이전트 세션에는 '쉬는 시간'이 있고, 그 시간에도 값이 매겨진다.</strong> 이 비용이 어디서 생기는지 이해하고, 하네스(harness, 모델 호출을 감싸는 에이전트 실행 코드)에서 어떻게 설계하면 되는지 차근차근 보겠습니다.</p>
+
+<h2 id="sec-2">2. 배경 — 프롬프트 캐시와 TTL을 3분 만에</h2>
+
+<p>LLM API는 상태가 없습니다. 에이전트는 매 턴마다 시스템 프롬프트, 도구 정의, 지금까지의 대화 전부를 다시 보냅니다. 대화가 20만 토큰이면 한 줄 질문에도 20만 토큰을 보내는 셈입니다.</p>
+
+<p>그래서 공급자들은 <strong>프롬프트 캐싱(prompt caching)</strong>을 제공합니다. 요청의 앞부분(프리픽스, prefix)이 최근에 처리한 것과 똑같으면, 그 부분의 계산 결과(KV 캐시)를 재사용하고 훨씬 싼 값을 받습니다. 기본 개념과 브레이크포인트 설계는 <a href="/posts/prompt-caching-cache-aware-agents/">이전 글</a>에서 다뤘으니, 여기서는 이번 주제에 필요한 세 가지만 짚겠습니다.</p>
+
+<p><strong>① 캐시 쓰기는 비싸고, 읽기는 싸다.</strong> Anthropic 문서 기준으로 기본 입력 단가를 1로 두면 5분 캐시 쓰기는 1.25배, 1시간 캐시 쓰기는 2배, 캐시 읽기는 0.1배입니다. Opus 5.5·Sonnet 5.5는 읽기가 0.05배로 더 쌉니다. 읽기와 쓰기 사이가 25배 차이라는 점을 기억해 두세요.</p>
+
+<p><strong>② 캐시에는 유통기한(TTL, time-to-live)이 있다.</strong> 캐시는 공급자 GPU·메모리 자원을 차지합니다. 그래서 일정 시간 아무도 안 쓰면 지웁니다. Anthropic은 기본 5분, 옵션으로 1시간입니다. OpenAI는 GPT-5.6 이후 모델에서 기본 30분, 옵션으로 12시간(쓰기 2.5배)입니다.</p>
+
+<p><strong>③ 읽으면 타이머가 다시 시작된다.</strong> 캐시를 한 번 읽을 때마다 TTL이 처음부터 다시 흐릅니다. 계속 일하는 동안은 캐시가 안 식습니다. 문제는 <em>안 일하는</em> 동안입니다.</p>
+
+<div class="pt-table-wrap">
+<table class="pt-table">
+<thead><tr><th>항목</th><th>Anthropic (Claude API)</th><th>OpenAI (GPT-5.6 이후, Responses API)</th></tr></thead>
+<tbody>
+<tr><td>기본 TTL</td><td>5분</td><td>30분</td></tr>
+<tr><td>긴 TTL 옵션</td><td>1시간 — <code>"ttl": "1h"</code></td><td>12시간 — <code>prompt_cache_options.ttl: "12h"</code></td></tr>
+<tr><td>캐시 쓰기 (기본 TTL)</td><td class="num">1.25×</td><td class="num">1.25×</td></tr>
+<tr><td>캐시 쓰기 (긴 TTL)</td><td class="num">2.0×</td><td class="num">2.5×</td></tr>
+<tr><td>캐시 읽기</td><td>0.1× (Opus 5.5·Sonnet 5.5는 0.05×)</td><td>대부분 0.1×, 일부 신형 모델 0.05×</td></tr>
+<tr><td>읽기가 TTL을 갱신?</td><td>예</td><td>예 (읽은 시점부터 최소 30분)</td></tr>
+</tbody>
+</table>
+</div>
+<p style="font-size:.88rem;opacity:.7">표: 기본 입력 단가 대비 배수. 출처 — <a href="https://platform.claude.com/docs/en/build-with-claude/prompt-caching" target="_blank" rel="noopener">Claude API 프롬프트 캐싱 문서</a>, <a href="https://developers.openai.com/api/docs/guides/prompt-caching" target="_blank" rel="noopener">OpenAI 프롬프트 캐싱 가이드</a>.</p>
+
+<p>비유하면 캐시는 식당 주방의 '데워 둔 육수'입니다. 손님이 계속 오면 육수는 계속 따뜻합니다. 그런데 주방이 5분 동안 손님이 없으면 불을 끄는 규칙이라면, 6분째 온 손님은 처음부터 육수를 끓이는 값을 내야 합니다. 30분 규칙인 식당에서는 같은 손님이 데운 육수 값만 냅니다.</p>
+
+<h2 id="sec-3">3. '멈춤의 비용'은 어디서 생기나</h2>
+
+<p>에이전트 세션의 시간표를 그려 보면 문제가 보입니다. 에이전트가 혼자 도는 루프(모델 호출 → 도구 실행 → 모델 호출) 안에서는 호출 간격이 보통 수 초에서 수십 초입니다. 캐시가 식을 틈이 없습니다.</p>
+
+<p>반면 <strong>사람이 끼는 순간</strong>은 다릅니다. 결과를 읽고 고민하는 시간, 회의, 커피, 승인 대기, 오래 걸리는 빌드와 테스트. 이런 휴식은 5분을 훌쩍 넘기기 일쑤입니다. 그리고 휴식 뒤 첫 요청은 지금까지 쌓인 대화 전체를 프리픽스로 들고 옵니다. 세션이 길수록 프리픽스가 크고, 캐시 미스 한 번의 값도 커집니다.</p>
+
+<figure class="pt-fig" role="img" aria-label="세 가지 캐시 정책의 타임라인 비교. 마지막 요청이 0분에 시작되고 개발자가 8분 뒤에 돌아온다. 첫 줄 5분 TTL은 5분 지점에서 캐시가 만료되어 8분에 돌아온 요청이 프리픽스 전체를 1.25배로 다시 쓴다. 둘째 줄 30분 TTL은 8분에도 캐시가 살아 있어 0.05배로 읽는다. 셋째 줄 5분 TTL에 keepalive를 더한 경우 4분에 max_tokens 0 핑이 캐시를 읽어 타이머를 9분까지 늘리므로 8분 요청이 0.05배로 읽는다">
+<svg viewBox="0 0 760 360" xmlns="http://www.w3.org/2000/svg">
+  <line x1="130" y1="300" x2="740" y2="300" stroke="var(--pt-slate)" stroke-width="1.5"/>
+  <g font-size="12" fill="currentColor" text-anchor="middle">
+    <text x="140" y="320">0분</text><text x="260" y="320">2</text><text x="380" y="320">4</text>
+    <text x="440" y="320">5</text><text x="500" y="320">6</text><text x="620" y="320">8</text><text x="680" y="320">9</text>
+  </g>
+  <text x="140" y="345" font-size="11.5" fill="currentColor" opacity=".7" text-anchor="middle">마지막 요청 시작</text>
+  <line x1="620" y1="40" x2="620" y2="300" stroke="var(--pt-amber)" stroke-width="2" stroke-dasharray="6 5"/>
+  <text x="620" y="30" text-anchor="middle" font-size="13" font-weight="700" fill="var(--pt-amber)">8분: 개발자 복귀, 다음 요청</text>
+
+  <text x="120" y="88" text-anchor="end" font-size="13" font-weight="700" fill="var(--pt-rose)">5분 TTL</text>
+  <rect x="140" y="70" width="300" height="26" rx="6" fill="var(--pt-rose)" opacity=".8"/>
+  <text x="290" y="88" text-anchor="middle" font-size="12" fill="#fff">캐시 살아 있음</text>
+  <text x="452" y="88" font-size="13" font-weight="700" fill="var(--pt-rose)">✕ 만료</text>
+  <text x="632" y="88" font-size="12" fill="currentColor">전체 다시 쓰기</text>
+  <text x="632" y="104" font-size="12" font-weight="700" fill="var(--pt-rose)">1.25×</text>
+
+  <text x="120" y="168" text-anchor="end" font-size="13" font-weight="700" fill="var(--pt-sky)">30분 TTL</text>
+  <rect x="140" y="150" width="600" height="26" rx="6" fill="var(--pt-sky)" opacity=".7"/>
+  <text x="380" y="168" text-anchor="middle" font-size="12" fill="#fff">캐시 살아 있음 (30분까지)</text>
+  <text x="632" y="196" font-size="12" font-weight="700" fill="var(--pt-sky)">읽기 0.05×</text>
+
+  <text x="120" y="248" text-anchor="end" font-size="13" font-weight="700" fill="var(--pt-teal)">5분 + 핑</text>
+  <rect x="140" y="230" width="240" height="26" rx="6" fill="var(--pt-teal)" opacity=".85"/>
+  <rect x="380" y="230" width="300" height="26" rx="6" fill="var(--pt-teal)" opacity=".55"/>
+  <circle cx="380" cy="243" r="8" fill="var(--pt-amber)"/>
+  <text x="380" y="278" text-anchor="middle" font-size="11.5" fill="var(--pt-amber)">4분: max_tokens 0 핑 (읽기 요금)</text>
+  <text x="632" y="222" font-size="12" font-weight="700" fill="var(--pt-teal)">읽기 0.05×</text>
+</svg>
+<figcaption>그림 1. 같은 8분 휴식, 다른 결말. 5분 TTL에서는 복귀 요청이 프리픽스 전체를 다시 씁니다. TTL이 길거나, 쉬는 동안 핑으로 캐시를 한 번 읽어 타이머를 갱신하면 싼 읽기로 끝납니다. (배수는 Opus 5.5·Sonnet 5.5 기준)</figcaption>
+</figure>
+
+<p>얼마나 차이 나는지 계산해 보겠습니다. 프리픽스가 20만 토큰인 세션이라고 합시다.</p>
+
+<ul>
+  <li>캐시가 살아 있으면: 200,000 × 0.05 = <strong>1만 토큰어치</strong> 요금</li>
+  <li>캐시가 죽었으면: 200,000 × 1.25 = <strong>25만 토큰어치</strong> 요금</li>
+</ul>
+
+<p>25배입니다. Requesty가 든 실제 예시도 같은 구조입니다. 21만 토큰짜리 Opus 5.5 세션에서 8분 쉬면 <strong>0.04달러짜리 캐시 읽기가 1.05달러짜리 캐시 쓰기</strong>가 됩니다. 게다가 다시 쓰는 동안 프리필(prefill, 입력 전체를 처음부터 계산하는 단계)을 다시 하니 첫 토큰까지 시간(TTFT)도 늘어납니다. 돈과 지연을 동시에 잃습니다.</p>
+
+<div class="pt-note">
+<strong>💡 학계도 같은 현상을 봤습니다.</strong> GitHub Copilot 프로덕션 트레이스(사용자 740만 명, LLM 호출 57억 건)를 분석한 <a href="https://arxiv.org/abs/2608.00101" target="_blank" rel="noopener">arXiv:2608.00101</a>에 따르면 KV 캐시 적중률은 한 턴 안에서는 평균 90%지만, 턴 경계를 넘으면 52%, 모델을 바꾼 뒤에는 6%로 떨어집니다. 턴 경계, 즉 사람이 개입하는 지점이 캐시가 새는 구멍입니다.
+</div>
+
+<h2 id="sec-4">4. 숫자로 보기 — 23%는 어디서 왔나</h2>
+
+<p>Requesty는 자사 게이트웨이를 지나간 2026년 10월 24일~11월 22일 트래픽(Claude Code, OpenCode, Codex 등)을 분석했습니다. 이어지는 턴인데 앞 요청에서 5분 넘게 지난 경우를 '휴식 뒤 복귀'로 보고, 그때 캐시를 다시 쓰느라 낸 돈을 셌습니다. 결과는 아래와 같습니다.</p>
+
+<figure class="pt-fig" role="img" aria-label="휴식 길이별로 캐시 재구축에 잃은 청구액 비중을 Claude와 GPT로 비교한 막대그래프. 5에서 10분 휴식은 Claude 8.0%, GPT 0.4%. 10에서 15분은 3.5%와 0.2%. 15에서 30분은 3.8%와 0.2%. 30에서 60분은 2.6%와 3.5%. 1에서 6시간은 2.8%와 2.8%. 6에서 24시간은 1.5%와 1.4%. 24시간 초과는 0.9%와 0.7%. 5에서 30분 구간 합계는 Claude 15.2%, GPT 0.8%이고 전체 합계는 Claude 23.1%, GPT 9.3%이다">
+<svg viewBox="0 0 760 470" xmlns="http://www.w3.org/2000/svg">
+  <text x="20" y="26" font-size="14" font-weight="700" fill="currentColor">휴식 길이별, 캐시 재구축으로 잃은 청구액 비중(%)</text>
+  <rect x="430" y="40" width="14" height="12" rx="2" fill="var(--pt-rose)"/><text x="450" y="51" font-size="12" fill="currentColor">Claude (기본 TTL 5분)</text>
+  <rect x="600" y="40" width="14" height="12" rx="2" fill="var(--pt-sky)"/><text x="620" y="51" font-size="12" fill="currentColor">GPT (기본 TTL 30분)</text>
+  <rect x="16" y="66" width="728" height="158" rx="8" fill="var(--pt-amber)" opacity=".10"/>
+  <text x="118" y="95" text-anchor="end" font-size="12.5" fill="currentColor">5–10분</text>
+  <rect x="130" y="74" width="496" height="16" rx="3" fill="var(--pt-rose)"/>
+  <text x="632" y="87" font-size="11.5" fill="currentColor">8.0%</text>
+  <rect x="130" y="93" width="25" height="16" rx="3" fill="var(--pt-sky)"/>
+  <text x="161" y="106" font-size="11.5" fill="currentColor">0.4%</text>
+  <text x="118" y="149" text-anchor="end" font-size="12.5" fill="currentColor">10–15분</text>
+  <rect x="130" y="128" width="217" height="16" rx="3" fill="var(--pt-rose)"/>
+  <text x="353" y="141" font-size="11.5" fill="currentColor">3.5%</text>
+  <rect x="130" y="147" width="12" height="16" rx="3" fill="var(--pt-sky)"/>
+  <text x="148" y="160" font-size="11.5" fill="currentColor">0.2%</text>
+  <text x="118" y="203" text-anchor="end" font-size="12.5" fill="currentColor">15–30분</text>
+  <rect x="130" y="182" width="236" height="16" rx="3" fill="var(--pt-rose)"/>
+  <text x="372" y="195" font-size="11.5" fill="currentColor">3.8%</text>
+  <rect x="130" y="201" width="12" height="16" rx="3" fill="var(--pt-sky)"/>
+  <text x="148" y="214" font-size="11.5" fill="currentColor">0.2%</text>
+  <text x="118" y="257" text-anchor="end" font-size="12.5" fill="currentColor">30–60분</text>
+  <rect x="130" y="236" width="161" height="16" rx="3" fill="var(--pt-rose)"/>
+  <text x="297" y="249" font-size="11.5" fill="currentColor">2.6%</text>
+  <rect x="130" y="255" width="217" height="16" rx="3" fill="var(--pt-sky)"/>
+  <text x="353" y="268" font-size="11.5" fill="currentColor">3.5%</text>
+  <text x="118" y="311" text-anchor="end" font-size="12.5" fill="currentColor">1–6시간</text>
+  <rect x="130" y="290" width="174" height="16" rx="3" fill="var(--pt-rose)"/>
+  <text x="310" y="303" font-size="11.5" fill="currentColor">2.8%</text>
+  <rect x="130" y="309" width="174" height="16" rx="3" fill="var(--pt-sky)"/>
+  <text x="310" y="322" font-size="11.5" fill="currentColor">2.8%</text>
+  <text x="118" y="365" text-anchor="end" font-size="12.5" fill="currentColor">6–24시간</text>
+  <rect x="130" y="344" width="93" height="16" rx="3" fill="var(--pt-rose)"/>
+  <text x="229" y="357" font-size="11.5" fill="currentColor">1.5%</text>
+  <rect x="130" y="363" width="87" height="16" rx="3" fill="var(--pt-sky)"/>
+  <text x="223" y="376" font-size="11.5" fill="currentColor">1.4%</text>
+  <text x="118" y="419" text-anchor="end" font-size="12.5" fill="currentColor">24시간 초과</text>
+  <rect x="130" y="398" width="56" height="16" rx="3" fill="var(--pt-rose)"/>
+  <text x="192" y="411" font-size="11.5" fill="currentColor">0.9%</text>
+  <rect x="130" y="417" width="43" height="16" rx="3" fill="var(--pt-sky)"/>
+  <text x="179" y="430" font-size="11.5" fill="currentColor">0.7%</text>
+  <line x1="130" y1="66" x2="130" y2="446" stroke="var(--pt-slate)"/>
+  <text x="430" y="160" font-size="12.5" fill="var(--pt-amber)" font-weight="700">5~30분 구간: Claude 15.2% vs GPT 0.8%</text>
+  <text x="20" y="462" font-size="11" fill="currentColor" opacity=".7">합계(5분 초과 휴식): Claude 23.1% · GPT 9.3% — 30분 넘는 휴식은 두 쪽 모두 캐시가 사라져 비슷</text>
+</svg>
+<figcaption>그림 2. 휴식 길이별 '멈춤 비용'. 차이는 거의 전부 5~30분 구간에서 납니다. 30분이 넘으면 양쪽 캐시가 모두 사라져 비슷해집니다. (출처: Requesty 게이트웨이 트래픽 2026-10-24~11-22, 업체 자체 측정값)</figcaption>
+</figure>
+
+<p>읽는 법을 정리하면 이렇습니다.</p>
+
+<ul>
+  <li><strong>전체 청구액 중 캐시 재구축 비중</strong>은 Claude 23.1%, GPT 9.3%였습니다.</li>
+  <li>그중 <strong>5~30분 휴식</strong>만 떼어 보면 Claude 15.2%, GPT 0.8%입니다. 5~10분짜리 짧은 휴식 하나(8.0%)가 1시간 넘는 휴식 전부(5.3%)보다 큽니다.</li>
+  <li>5분 넘게 쉬는 횟수는 두 모델 사용자 사이에 거의 같았습니다. 사람의 습관이 아니라 TTL이 차이를 만든다는 근거입니다.</li>
+  <li>모델 단가가 같은 Sonnet 5.5와 GPT-6.1 Sol을 비교하면, 미스 한 번의 피해액은 0.35달러 대 0.37달러로 비슷합니다. 차이는 <strong>미스가 나는 빈도</strong>(81% 대 2.3%)에서 옵니다.</li>
+</ul>
+
+<div class="pt-warn">
+<strong>⚠️ 이 숫자를 읽을 때 주의할 점</strong><br>
+① 업체가 자기 트래픽으로 낸 자체 측정값입니다. 독립 감사를 거친 수치가 아닙니다.<br>
+② HN 댓글에서 Anthropic 직원은 "23%에는 두 쪽 캐시가 모두 사라지는 30분 이상 휴식(7.8% 대 8.5%)도 들어 있다"고 지적했습니다. 진짜 차이는 5~30분 구간의 약 15%p입니다.<br>
+③ Claude Code는 <strong>구독 플랜의 포함 사용량 안에서는 메인 대화에 기본으로 1시간 TTL</strong>을 씁니다(<a href="https://code.claude.com/docs/en/prompt-caching" target="_blank" rel="noopener">공식 문서</a>). 이 분석은 API 키·사용량 크레딧·클라우드 공급자처럼 5분이 기본인 경로에 해당합니다.
+</div>
+
+<p>그래도 교훈은 분명합니다. <strong>토큰 단가표만 보고 모델 비용을 비교하면 안 됩니다.</strong> 같은 단가라도 TTL과 사용 패턴이 맞물리면 실제 청구액은 크게 달라집니다.</p>
+
+<h2 id="sec-5">5. 세 가지 처방 — 핑, 1시간 캐시, 식은 뒤 갈아타기</h2>
+
+<h3>처방 ① keepalive 핑 — 쉬는 동안 캐시를 한 번씩 '읽어' 둔다</h3>
+
+<p>캐시를 읽으면 타이머가 갱신된다고 했습니다. 그렇다면 사람이 쉬는 동안 하네스가 대신 캐시를 읽어 주면 됩니다. 이것이 <strong>keepalive(캐시 유지 핑)</strong>입니다.</p>
+
+<p>Claude API에는 이를 위한 공식 장치가 있습니다. <code>max_tokens: 0</code>으로 요청하면 모델이 답을 생성하지 않고 즉시 돌아옵니다. 캐시는 읽히거나 쓰이고, 출력 토큰 요금은 없습니다. 문서에서는 캐시를 미리 데우는(pre-warming) 용도로 소개합니다.</p>
+
+{{< highlight python >}}
+import copy
+import anthropic
+
+client = anthropic.Anthropic()
+
+def keepalive(last_request: dict):
+    """직전 요청을 그대로 다시 보내되, 답은 생성하지 않는다."""
+    ping = copy.deepcopy(last_request)
+    ping["max_tokens"] = 0      # 출력 0토큰 → 캐시 읽기 요금만 낸다
+    ping.pop("stream", None)    # stream: true 와는 같이 쓸 수 없다
+    resp = client.messages.create(**ping)
+    # 프리픽스를 통째로 읽었다면 cache_read_input_tokens 가 크게 찍힌다
+    return resp.usage.cache_read_input_tokens
+{{< /highlight >}}
+
+<p>핵심은 <strong>직전 요청과 바이트 단위로 같은 프리픽스</strong>를 보내는 것입니다. 모델, 도구 정의, thinking 설정, effort 값 중 하나라도 다르면 캐시 키가 달라져 엉뚱한 캐시를 새로 씁니다. 같은 공급자, 같은 리전, 같은 인증 정보로 보내야 하는 것도 같은 이유입니다.</p>
+
+<p><strong>핑 간격은 얼마가 좋을까?</strong> Maxim Khailo의 논문 <a href="https://arxiv.org/abs/2607.19214" target="_blank" rel="noopener">"Keeping the Cache Warm Pays"(arXiv:2607.19214)</a>는 깔끔한 답을 줍니다. 핑 비용은 간격이 길수록 줄어들기 때문에, <strong>TTL보다 안전하게 짧은 범위에서 가장 긴 간격</strong>이 최적입니다. 5분 TTL이면 흔히 쓰는 30초가 아니라 약 4분입니다. 논문은 Anthropic·OpenAI·Google·DeepSeek 네 곳에서 keepalive가 휴식 뒤 첫 요청 비용을 최대 12.5배 줄였다고 보고합니다.</p>
+
+<p><strong>그럼 언제까지 핑을 보낼까?</strong> 핑은 공짜가 아닙니다. 핑 한 번은 프리픽스 전체를 읽는 값(0.05×)입니다. 개발자가 돌아오지 않으면 그대로 버리는 돈입니다. Requesty는 손익분기를 이렇게 정리합니다.</p>
+
+<div class="pt-formula">핑이 이득인 조건: <strong>돌아올 확률 &gt; 읽기 단가 ÷ (쓰기 단가 − 읽기 단가)</strong><br>
+<span style="font-size:.9rem;opacity:.8">Opus 5.5·Sonnet 5.5: 0.05 ÷ (1.25 − 0.05) ≈ 4.2%</span></div>
+
+<p>그리고 돌아올 확률은 대화가 깊을수록 높았습니다. 1~5턴짜리 대화에서 쉰 뒤 돌아올 확률은 2.7%로 손익분기 아래였고, 6~10턴은 10.7%, 100턴 이상은 30.8%였습니다(핑을 한 번 더 보낼 때마다 대략 절반씩 줄어듦). 그래서 권장 규칙은 <strong>"얕은 대화에는 핑하지 말고, 깊은 메인 대화에만 2~6회까지"</strong>입니다. 이렇게 하면 Claude 청구액이 순수하게 8~9% 줄었다고 합니다.</p>
+
+<h3>처방 ② 1시간 TTL — 비싸게 쓰고 오래 쓴다</h3>
+
+<p>핑이 번거롭다면 처음부터 1시간짜리로 쓰면 됩니다. 문법은 <code>cache_control</code>에 <code>ttl</code> 하나만 추가하면 됩니다.</p>
+
+{{< highlight python >}}
+resp = client.messages.create(
+    model="claude-sonnet-5-5",
+    max_tokens=2048,
+    system=[{
+        "type": "text",
+        "text": LONG_SYSTEM_PROMPT,
+        "cache_control": {"type": "ephemeral", "ttl": "1h"},  # 쓰기 2.0×, 1시간 유지
+    }],
+    messages=messages,
+)
+u = resp.usage
+print(u.cache_creation.ephemeral_1h_input_tokens,  # 1시간짜리로 쓴 토큰
+      u.cache_creation.ephemeral_5m_input_tokens,  # 5분짜리로 쓴 토큰
+      u.cache_read_input_tokens)                   # 읽은 토큰
+{{< /highlight >}}
+
+<p>함정은 <strong>쓰기 단가가 1.25배에서 2배로 오른다</strong>는 점입니다. 한 번도 5분 넘게 안 쉬는 짧은 세션에서는 순수 손해입니다. Requesty 측정에서도 Claude 대화의 76%가 5분 안에 끝났고, 모든 세션에 처음부터 1시간을 걸면 87~89% 세션이 오히려 돈을 더 냈습니다. 반대로 사람이 자주 쉬는 긴 세션이라면 1시간 TTL이 가장 단순하고 강력한 해법입니다.</p>
+
+<p>TTL은 섞어 쓸 수도 있습니다. 거의 안 바뀌는 시스템 프롬프트와 도구 정의는 1시간으로, 매 턴 자라는 대화 부분은 5분으로 두는 식입니다. 이때 규칙이 하나 있습니다. <strong>1시간 브레이크포인트가 5분 브레이크포인트보다 앞에</strong> 와야 합니다.</p>
+
+<h3>처방 ③ 식은 뒤 갈아타기 — 첫 미스를 신호로 쓴다</h3>
+
+<p>세션이 길어질지 미리 알 수 없다면, 첫 미스를 관찰한 다음 결정하는 방법이 있습니다. 5분으로 시작했다가 <strong>휴식 뒤 첫 캐시 미스가 나면 그때부터 1시간 TTL로 전환</strong>합니다. 한 번 쉰 사람은 또 쉴 가능성이 높다는 직관입니다. Requesty 시뮬레이션에서 5~7% 절감이었고, 핑을 보낼 수 없는 환경(아래 '흔한 실수' 참고)에서 특히 유용합니다.</p>
+
+<div class="pt-warn">
+<strong>⚠️ 따뜻한 캐시를 1시간으로 '업그레이드'하지 마세요.</strong> 문서에 따르면 5분 엔트리를 읽은 요청은 <code>"ttl": "1h"</code>를 줘도 5분짜리 수명이 다시 시작될 뿐입니다. Requesty 실측에서는 Anthropic API와 Vertex에서 따뜻한 5분 캐시 위에 1시간 쓰기를 보내자 0토큰을 읽고 전체를 2배 단가로 다시 썼습니다. 갈아타기는 <strong>캐시가 이미 식은 뒤</strong>에 해야 공짜입니다.
+</div>
+
+<figure class="pt-fig" role="img" aria-label="캐시 TTL 전략 결정 흐름도. 먼저 사람이 5분 넘게 쉬는 세션인지 묻는다. 아니면, 즉 짧은 배치나 서브에이전트라면 5분 TTL 그대로 둔다. 그렇다면 세션 대부분이 길고 휴식이 잦은지 묻는다. 그렇다면 처음부터 1시간 TTL을 쓰거나 고정 부분만 1시간으로 둔다. 잘 모르겠다면 max_tokens 0 핑을 보낼 수 있는지 묻는다. 보낼 수 있으면 대화 깊이 6턴 이상 메인 대화에만 4분 간격으로 최대 2에서 6회 핑을 보낸다. 보낼 수 없으면, 예를 들어 extended thinking이나 구조화 출력, 강제 tool_choice, 배치를 쓰면 첫 미스 이후 1시간으로 갈아탄다">
+<svg viewBox="0 0 760 420" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <marker id="pt3a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker>
+  </defs>
+  <rect x="230" y="16" width="300" height="50" rx="25" fill="none" stroke="var(--pt-violet)" stroke-width="2"/>
+  <text x="380" y="38" text-anchor="middle" font-size="13" font-weight="700" fill="currentColor">사람이 5분 넘게 쉬는 세션인가?</text>
+  <text x="380" y="56" text-anchor="middle" font-size="11" fill="currentColor" opacity=".7">(대화형 메인 세션, 승인 대기, 긴 빌드)</text>
+
+  <path d="M240,60 L120,110" stroke="currentColor" stroke-width="1.5" marker-end="url(#pt3a)"/>
+  <text x="160" y="80" font-size="12" fill="currentColor">아니오</text>
+  <rect x="20" y="114" width="200" height="62" rx="10" fill="none" stroke="var(--pt-slate)" stroke-width="2"/>
+  <text x="120" y="140" text-anchor="middle" font-size="13" font-weight="700" fill="currentColor">5분 TTL 그대로</text>
+  <text x="120" y="160" text-anchor="middle" font-size="11" fill="currentColor" opacity=".75">배치 · 서브에이전트 · 짧은 루프</text>
+
+  <path d="M520,60 L620,110" stroke="currentColor" stroke-width="1.5" marker-end="url(#pt3a)"/>
+  <text x="590" y="80" font-size="12" fill="currentColor">예</text>
+  <rect x="490" y="114" width="250" height="56" rx="28" fill="none" stroke="var(--pt-violet)" stroke-width="2"/>
+  <text x="615" y="137" text-anchor="middle" font-size="12.5" font-weight="700" fill="currentColor">대부분의 세션이 길고</text>
+  <text x="615" y="155" text-anchor="middle" font-size="12.5" font-weight="700" fill="currentColor">휴식이 잦다고 확신하나?</text>
+
+  <path d="M700,172 L700,230" stroke="currentColor" stroke-width="1.5" marker-end="url(#pt3a)"/>
+  <text x="708" y="205" font-size="12" fill="currentColor">예</text>
+  <rect x="560" y="234" width="185" height="76" rx="10" fill="none" stroke="var(--pt-sky)" stroke-width="2"/>
+  <text x="652" y="258" text-anchor="middle" font-size="13" font-weight="700" fill="var(--pt-sky)">처음부터 1시간 TTL</text>
+  <text x="652" y="278" text-anchor="middle" font-size="11" fill="currentColor">또는 고정 부분만 1h,</text>
+  <text x="652" y="294" text-anchor="middle" font-size="11" fill="currentColor">대화 꼬리는 5m</text>
+
+  <path d="M540,172 L420,230" stroke="currentColor" stroke-width="1.5" marker-end="url(#pt3a)"/>
+  <text x="440" y="198" font-size="12" fill="currentColor">모르겠다</text>
+  <rect x="250" y="234" width="280" height="56" rx="28" fill="none" stroke="var(--pt-violet)" stroke-width="2"/>
+  <text x="390" y="257" text-anchor="middle" font-size="12.5" font-weight="700" fill="currentColor">max_tokens: 0 핑을</text>
+  <text x="390" y="275" text-anchor="middle" font-size="12.5" font-weight="700" fill="currentColor">보낼 수 있는 요청인가?</text>
+
+  <path d="M300,292 L170,330" stroke="currentColor" stroke-width="1.5" marker-end="url(#pt3a)"/>
+  <text x="215" y="304" font-size="12" fill="currentColor">예</text>
+  <rect x="20" y="334" width="300" height="74" rx="10" fill="none" stroke="var(--pt-teal)" stroke-width="2"/>
+  <text x="170" y="358" text-anchor="middle" font-size="13" font-weight="700" fill="var(--pt-teal)">깊이 기반 keepalive</text>
+  <text x="170" y="378" text-anchor="middle" font-size="11" fill="currentColor">6턴 이상 메인 대화만, 4분 간격</text>
+  <text x="170" y="394" text-anchor="middle" font-size="11" fill="currentColor">최대 2~6회 후 포기</text>
+
+  <path d="M480,292 L560,330" stroke="currentColor" stroke-width="1.5" marker-end="url(#pt3a)"/>
+  <text x="530" y="304" font-size="12" fill="currentColor">아니오</text>
+  <rect x="400" y="334" width="340" height="74" rx="10" fill="none" stroke="var(--pt-amber)" stroke-width="2"/>
+  <text x="570" y="358" text-anchor="middle" font-size="13" font-weight="700" fill="var(--pt-amber)">첫 미스 뒤 1시간으로 갈아타기</text>
+  <text x="570" y="378" text-anchor="middle" font-size="11" fill="currentColor">extended thinking · 구조화 출력 ·</text>
+  <text x="570" y="394" text-anchor="middle" font-size="11" fill="currentColor">강제 tool_choice · 배치 요청일 때</text>
+</svg>
+<figcaption>그림 3. 캐시 TTL 전략 고르기. 정답은 공급자가 아니라 세션의 모양이 정합니다. (규칙 출처: Claude API 문서, Requesty 권고, arXiv:2607.19214)</figcaption>
+</figure>
+
+<h2 id="sec-6">6. 실전 — 내 청구서의 '멈춤 비용' 재고, 정책 시뮬레이션하기</h2>
+
+<h3>Step 1. 내 로그에서 멈춤 비용 재기</h3>
+
+<p>무엇이든 바꾸기 전에 먼저 재야 합니다. 방법은 간단합니다. API 응답의 <code>usage</code>를 요청 시각과 함께 남겨 두고, <strong>앞 요청과 5분 넘게 벌어졌는데 캐시 읽기가 거의 0이고 캐시 쓰기가 프리픽스 크기만큼 튄 턴</strong>을 찾으면 됩니다. 아래 스크립트는 JSONL 로그를 읽어 그 비중을 계산합니다.</p>
+
+{{< highlight python >}}
+# pause_bill.py — usage 로그에서 '멈춤 비용' 비중 계산
+# 로그 한 줄 예: {"session":"s1","ts":1764720000.0,"input":1200,
+#                 "cache_read":0,"cache_write":210000}
+import json, sys
+from collections import defaultdict
+
+READ, WRITE = 0.05, 1.25      # 쓰는 모델의 배수로 바꾸세요
+TTL_SEC = 300
+
+rows = defaultdict(list)
+for line in open(sys.argv[1]):
+    r = json.loads(line)
+    rows[r["session"]].append(r)
+
+total = pause = 0.0
+for reqs in rows.values():
+    reqs.sort(key=lambda r: r["ts"])
+    prev = None
+    for r in reqs:
+        cost = r["input"] + r["cache_read"] * READ + r["cache_write"] * WRITE
+        total += cost
+        # 이어지는 턴인데 TTL을 넘겼고, 읽기는 거의 없고 쓰기가 크다 → 멈춤 때문에 다시 쓴 것
+        if prev and r["ts"] - prev["ts"] > TTL_SEC \
+                and r["cache_read"] < 0.1 * r["cache_write"]:
+            # 살아 있었다면 읽기로 끝났을 부분과의 차액만 '멈춤 비용'으로 센다
+            pause += r["cache_write"] * (WRITE - READ)
+        prev = r
+
+print(f"멈춤 비용 비중: {pause / total:.1%}")
+{{< /highlight >}}
+
+<p>이 숫자가 5% 미만이면 신경 쓸 필요가 없습니다. 15%를 넘는다면 아래 정책들을 진지하게 검토할 가치가 있습니다.</p>
+
+<h3>Step 2. 정책을 시뮬레이션하기</h3>
+
+<p>실제 API를 부르기 전에 정책끼리 비교해 보면 감이 옵니다. 아래는 프리픽스 20만 토큰, 턴마다 3,000토큰이 새로 붙는 세션에서 네 가지 정책의 입력 비용을 비교하는 장난감 시뮬레이터입니다. 단위는 '기본 입력 단가 기준 토큰 수'입니다.</p>
+
+{{< highlight python >}}
+READ, W5, W1H = 0.05, 1.25, 2.0   # Opus 5.5 / Sonnet 5.5 캐시 배수 (기본 입력 단가 = 1.0)
+PREFIX, DELTA = 200_000, 3_000    # 캐시된 프리픽스, 턴마다 새로 붙는 토큰
+
+def simulate(gaps, policy, interval=4, max_pings=6):
+    ttl = 60 if policy == "1h" else 5
+    w = W1H if policy == "1h" else W5
+    cost = PREFIX * w                      # 첫 요청은 무조건 캐시 쓰기
+    for g in gaps:                         # g = 앞 턴과의 간격(분)
+        last = 0
+        if policy == "keepalive":
+            pings = min(max_pings, int(g // interval))
+            cost += pings * PREFIX * READ  # 핑 한 번 = 프리픽스 캐시 읽기
+            last = pings * interval
+        if g - last < ttl:                 # 캐시 살아 있음 → 읽기
+            cost += PREFIX * READ
+        else:                              # 만료 → 전체 다시 쓰기
+            if policy == "cold":           # 첫 미스 이후 1시간으로 갈아탄다
+                ttl, w = 60, W1H
+            cost += PREFIX * w
+        cost += DELTA * w                  # 이번 턴에 새로 붙은 부분 쓰기
+    return cost / 1e6
+
+scenarios = {
+    "짧은 집중 세션(10턴, 쉬지 않음)": [0.5, 1, 0.3, 2, 1, 0.5, 1.5, 1, 0.7, 2],
+    "긴 작업일(30턴, 중간중간 휴식)": [0.5,1,2,0.5,7,1,1,12,2,0.5,3,25,1,1,8,
+                                       2,1,70,0.5,1,2,6,1,0.5,18,1,2,1,40,1],
+}
+for name, gaps in scenarios.items():
+    print(name)
+    for p in ["5m", "1h", "keepalive", "cold"]:
+        print(f"  {p:10s} {simulate(gaps, p):5.2f}M")
+{{< /highlight >}}
+
+<p>실행 결과는 다음과 같습니다.</p>
+
+<div class="pt-table-wrap">
+<table class="pt-table">
+<thead><tr><th>정책</th><th>짧은 집중 세션</th><th>긴 작업일</th></tr></thead>
+<tbody>
+<tr><td>5분 TTL만</td><td class="num"><strong>0.39M</strong></td><td class="num">2.58M</td></tr>
+<tr><td>처음부터 1시간 TTL</td><td class="num">0.56M (+44%)</td><td class="num"><strong>1.27M</strong></td></tr>
+<tr><td>5분 + keepalive (4분 간격, 최대 6회)</td><td class="num"><strong>0.39M</strong></td><td class="num">1.43M</td></tr>
+<tr><td>첫 미스 뒤 1시간으로 갈아타기</td><td class="num"><strong>0.39M</strong></td><td class="num">1.50M</td></tr>
+</tbody>
+</table>
+</div>
+<p style="font-size:.88rem;opacity:.7">표: 위 시뮬레이터 출력(가상의 휴식 패턴). 실측값이 아니라 정책 간 상대 비교용입니다.</p>
+
+<p>결과에서 읽을 점이 세 가지 있습니다. 첫째, 쉬지 않는 세션에서 1시간 TTL은 44% 손해입니다. 둘째, 휴식이 잦은 긴 하루에는 아무 대책 없는 5분 TTL이 다른 정책의 약 2배를 냅니다. 셋째, keepalive와 '식은 뒤 갈아타기'는 <strong>두 시나리오 모두에서 크게 지지 않는</strong> 무난한 선택입니다. 세션 모양을 모를 때 이 둘이 기본값으로 좋은 이유입니다.</p>
+
+<h3>Step 3. 하네스에 깊이 기반 keepalive 넣기</h3>
+
+<p>마지막으로 앞의 규칙을 하네스 코드로 옮겨 보겠습니다. 응답을 받을 때마다 타이머를 다시 걸고, 대화 깊이와 핑 횟수로 상한을 둡니다.</p>
+
+{{< highlight python >}}
+import threading, time
+
+PING_AFTER_SEC = 240    # TTL 300초보다 넉넉히 짧게 (요청 '시작' 기준!)
+MIN_DEPTH = 6           # 얕은 대화는 돌아올 확률이 손익분기(≈4%)보다 낮다
+MAX_PINGS = 4
+
+def can_ping(req: dict) -> bool:
+    # max_tokens: 0 이 거부되는 조합은 미리 걸러낸다
+    if req.get("thinking", {}).get("type") == "enabled":
+        return False
+    if req.get("tool_choice", {}).get("type") in ("any", "tool"):
+        return False
+    if req.get("output_config", {}).get("format"):
+        return False
+    return True
+
+class CacheKeeper:
+    def __init__(self, client):
+        self.client = client
+        self.timer = None
+
+    def on_request(self, req: dict, depth: int, started_at: float):
+        """메인 대화에서 실제 요청을 보낼 때마다 호출한다."""
+        self.cancel()
+        if depth < MIN_DEPTH or not can_ping(req):
+            return
+        self._schedule(req, started_at, pings_left=MAX_PINGS)
+
+    def _schedule(self, req, started_at, pings_left):
+        if pings_left == 0:
+            return                                   # 사용자가 떠났다고 보고 포기
+        delay = max(0, started_at + PING_AFTER_SEC - time.time())
+        self.timer = threading.Timer(delay, self._fire, (req, pings_left))
+        self.timer.daemon = True
+        self.timer.start()
+
+    def _fire(self, req, pings_left):
+        ping = {k: v for k, v in req.items() if k != "stream"}
+        ping["max_tokens"] = 0
+        started = time.time()
+        self.client.messages.create(**ping)          # 캐시 읽기 → TTL 갱신
+        self._schedule(req, started, pings_left - 1)
+
+    def cancel(self):
+        if self.timer:
+            self.timer.cancel()
+{{< /highlight >}}
+
+<p>사용자가 새 메시지를 보내면 <code>on_request()</code>가 기존 타이머를 취소하고 새로 겁니다. 서브에이전트처럼 짧게 끝나는 호출에는 붙이지 않습니다. 실제 서비스라면 마지막 요청 본문을 메모리에 30분쯤 들고 있어야 하므로, 세션이 많을 때 메모리 사용량도 함께 고려하세요.</p>
+
+<p>Claude Code를 API 키로 쓰고 있다면 직접 구현할 필요 없이 설정으로 TTL을 고를 수 있습니다(v2.1.242 이상).</p>
+
+{{< highlight json >}}
+{
+  "promptCacheTtl": "1h",
+  "subagentPromptCacheTtl": "5m"
+}
+{{< /highlight >}}
+
+<p>메인 대화는 1시간, 서브에이전트는 5분입니다. 적용 여부는 <code>claude -p "hello" --output-format json</code>의 <code>usage.cache_creation</code>에서 <code>ephemeral_1h_input_tokens</code>가 찍히는지로 확인할 수 있습니다.</p>
+
+<h2 id="sec-7">7. 흔한 실수 · 팁</h2>
+
+<ul>
+  <li><strong>TTL은 응답이 끝난 시점이 아니라 요청이 '시작된' 시점부터 흐릅니다.</strong> Anthropic 문서에 명시된 내용입니다. 모델이 3분 동안 긴 답을 생성했다면 남은 시간은 2분뿐입니다. 핑 타이머를 응답 완료 시점에 맞추면 아슬아슬하게 놓칩니다.</li>
+  <li><strong><code>max_tokens: 0</code>이 안 되는 요청이 있습니다.</strong> <code>stream: true</code>, extended thinking 활성화, <code>output_config.format</code>(구조화 출력), <code>tool_choice</code>가 <code>tool</code>/<code>any</code>, Message Batches 안의 요청은 <code>invalid_request_error</code>로 거부됩니다. 핑을 보내려고 thinking 설정을 바꾸면 캐시 키가 바뀌니 의미가 없습니다. 이런 세션은 처방 ③이나 1시간 TTL로 가세요.</li>
+  <li><strong><code>count_tokens</code>로는 캐시가 갱신되지 않습니다.</strong> 토큰 수 세기 API는 추론을 하지 않으니 캐시를 읽지도 않습니다.</li>
+  <li><strong>30초마다 핑하지 마세요.</strong> 핑 한 번이 프리픽스 전체 읽기 요금입니다. 간격은 TTL 바로 아래(5분 TTL이면 약 4분)가 가장 쌉니다.</li>
+  <li><strong>무한 핑은 금물입니다.</strong> 퇴근한 사람을 위해 밤새 보내는 핑은 그대로 버리는 돈입니다. Requesty 재현에서도 긴 세션의 43~52%는 핑에 쓴 돈이 개별적으로 아낀 돈보다 많았습니다(전체 합계로는 8~9% 절감). 횟수 상한을 꼭 두세요.</li>
+  <li><strong>모델·effort·도구 구성을 바꾸면 TTL과 무관하게 캐시가 깨집니다.</strong> 휴식 뒤 "이참에 모델을 바꿔 볼까" 하는 순간도 캐시 미스입니다. Claude Code 문서는 모델 전환, MCP 서버 연결, 플러그인 변경 등을 캐시를 깨는 행동으로 정리해 두었습니다.</li>
+  <li><strong>클라우드 경유 시 동작이 다를 수 있습니다.</strong> Requesty 측정에서는 Bedrock의 만료 시점 측정 방식과 TTL 전환 동작이 Anthropic API·Vertex와 달랐습니다. 게이트웨이나 클라우드를 거친다면 반드시 직접 재 보세요.</li>
+  <li><strong>모델 비교는 '하루 단위'로 하세요.</strong> 단가표나 몇 분짜리 벤치마크로는 멈춤 비용이 안 보입니다. 사람이 실제로 쉬는 여러 시간짜리 작업일로 비교해야 합니다.</li>
+</ul>
+
+<div class="pt-note">
+<strong>🔭 더 큰 그림.</strong> Khailo 논문은 흥미로운 예측도 합니다. 모두가 keepalive를 쓰기 시작하면 공급자 입장에서는 캐시가 영원히 '최근에 쓰임' 상태가 되어 LRU 축출이 의미를 잃습니다. 그래서 공급자들이 결국 캐시를 '읽은 횟수'가 아니라 '점유한 시간'으로 과금하게 될 거라고 봅니다. 지금의 1시간·12시간 옵션이 그 방향의 첫걸음일 수 있습니다.
+</div>
+
+<h2 id="sec-8">8. 마무리 (TL;DR)</h2>
+
+<ul>
+  <li>프롬프트 캐시는 <strong>읽기 0.05~0.1×, 쓰기 1.25~2.5×</strong>입니다. 캐시가 만료되면 다음 요청이 프리픽스 전체를 다시 씁니다. 20만 토큰 세션이면 미스 한 번에 비용이 25배로 뜁니다.</li>
+  <li>에이전트 루프 안에서는 캐시가 잘 안 식습니다. 새는 곳은 <strong>사람이 쉬는 턴 경계</strong>입니다. Copilot 트레이스에서도 적중률이 턴 안 90%에서 턴 경계 52%로 떨어졌습니다.</li>
+  <li>Requesty 분석(업체 자체 측정)에서 Claude 기본 5분 TTL 경로는 청구액의 23.1%, GPT 30분 TTL은 9.3%를 캐시 재구축에 썼습니다. 진짜 차이는 <strong>5~30분 휴식</strong> 구간(15.2% 대 0.8%)입니다.</li>
+  <li>처방은 셋입니다. ① <code>max_tokens: 0</code> keepalive(4분 간격, 깊은 대화만, 횟수 상한), ② 1시간 TTL(휴식이 잦은 긴 세션), ③ 첫 미스 뒤 1시간으로 갈아타기(핑을 못 보낼 때).</li>
+  <li>따뜻한 5분 캐시를 1시간으로 '업그레이드'하지 마세요. 전체를 비싸게 다시 쓸 수 있습니다.</li>
+  <li>무엇보다 먼저 <strong>내 usage 로그에서 멈춤 비용 비중을 재세요.</strong> 5% 미만이면 그냥 두고, 15%를 넘으면 지금 바로 손볼 가치가 있습니다.</li>
+</ul>
+
+<h2 id="sec-9">9. 참고 자료</h2>
+
+<ul>
+  <li><a href="https://www.requesty.ai/blog/claude-5-minute-prompt-cache" target="_blank" rel="noopener">Claude's 5-minute timer is 23% of your coding bill — Requesty (2026-12-01)</a></li>
+  <li><a href="https://news.ycombinator.com/item?id=50717029" target="_blank" rel="noopener">Hacker News 토론: Claude 5-minute prompt cache vs GPT 30-minute cache: the cost of pauses</a></li>
+  <li><a href="https://github.com/HuggerHustle/ai-radar/issues/380" target="_blank" rel="noopener">Hacker News AI Digest 2026-12-03 (점수·댓글 수 집계)</a></li>
+  <li><a href="https://platform.claude.com/docs/en/build-with-claude/prompt-caching" target="_blank" rel="noopener">Prompt caching — Claude API 문서 (TTL, 가격 배수, max_tokens: 0 사전 워밍, 캐시 무효화 규칙)</a></li>
+  <li><a href="https://code.claude.com/docs/en/prompt-caching" target="_blank" rel="noopener">How Claude Code uses prompt caching — Claude Code 문서 (플랜별 기본 TTL, promptCacheTtl 설정)</a></li>
+  <li><a href="https://developers.openai.com/api/docs/guides/prompt-caching" target="_blank" rel="noopener">Prompt caching — OpenAI API 가이드 (30분 기본, 12시간 옵션)</a></li>
+  <li><a href="https://arxiv.org/abs/2607.19214" target="_blank" rel="noopener">Keeping the Cache Warm Pays: Keepalive Economics for Agentic Workloads — arXiv:2607.19214</a></li>
+  <li><a href="https://arxiv.org/abs/2608.00101" target="_blank" rel="noopener">Agentic Coding in the Wild: Characterizing GitHub Copilot Traces at Production Scale — arXiv:2608.00101</a></li>
+  <li><a href="https://arxiv.org/abs/2601.06007" target="_blank" rel="noopener">Don't Break the Cache: An Evaluation of Prompt Caching for Long-Horizon Agentic Tasks — arXiv:2601.06007</a></li>
+  <li>🇰🇷 <a href="/posts/prompt-caching-cache-aware-agents/">프롬프트 캐싱과 '캐시를 의식한' 에이전트 설계 — 이 블로그의 이전 글</a></li>
+  <li>🇰🇷 <a href="/posts/agent-token-economics/">에이전트 토큰 이코노믹스 제대로 읽기 — 이 블로그의 이전 글</a></li>
+  <li>🇰🇷 <a href="/posts/kv-cache-offloading-tiered-serving/">KV 캐시 오프로딩과 계층형 서빙 — 이 블로그의 이전 글</a></li>
+  <li>🇰🇷 <a href="/posts/context-compaction-long-horizon-agents/">장기 실행 에이전트의 컨텍스트 압축 — 이 블로그의 이전 글</a></li>
+</ul>

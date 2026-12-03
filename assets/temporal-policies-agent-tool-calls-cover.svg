@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" role="img" aria-label="커버 그림. 에이전트 세션 타임라인에 세 개의 툴 호출이 놓여 있다. 첫째 외부 HTTP 호출은 허용, 둘째 기밀 DB 읽기도 허용, 셋째 똑같은 외부 HTTP 호출은 1시간 창 안에 기밀 DB 읽기가 있었기 때문에 거부된다. 호출 하나만 보는 정책은 둘째와 셋째를 구분하지 못한다는 문구가 적혀 있다">
+  <defs>
+    <linearGradient id="tpbg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0f172a"/>
+      <stop offset="1" stop-color="#1e293b"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="630" fill="url(#tpbg)"/>
+  <g font-family="sans-serif">
+    <text x="600" y="82" text-anchor="middle" fill="#f1f5f9" font-size="44" font-weight="800">같은 호출, 다른 판정</text>
+    <text x="600" y="124" text-anchor="middle" fill="#94a3b8" font-size="22">이력 기반(temporal) 정책 — 에이전트가 '방금 한 일'까지 보고 툴 호출을 막는다</text>
+
+    <rect x="430" y="200" width="680" height="120" rx="14" fill="#fbbf24" opacity=".14" stroke="#fbbf24" stroke-dasharray="8 6"/>
+    <text x="770" y="232" text-anchor="middle" fill="#fbbf24" font-size="20" font-weight="700">formerly within 1h — 지난 1시간을 되돌아보는 창</text>
+
+    <line x1="110" y1="400" x2="1110" y2="400" stroke="#64748b" stroke-width="3"/>
+
+    <g>
+      <rect x="130" y="260" width="230" height="64" rx="12" fill="#2dd4bf" opacity=".9"/>
+      <text x="245" y="300" text-anchor="middle" fill="#0f172a" font-size="22" font-weight="700">HttpGet</text>
+      <line x1="245" y1="324" x2="245" y2="400" stroke="#2dd4bf" stroke-width="3"/>
+      <text x="245" y="450" text-anchor="middle" fill="#2dd4bf" font-size="26" font-weight="800">✓ ALLOW</text>
+    </g>
+    <g>
+      <rect x="485" y="260" width="250" height="64" rx="12" fill="#a78bfa" opacity=".9"/>
+      <text x="610" y="300" text-anchor="middle" fill="#0f172a" font-size="22" font-weight="700">ReadConfidential</text>
+      <line x1="610" y1="324" x2="610" y2="400" stroke="#a78bfa" stroke-width="3"/>
+      <text x="610" y="450" text-anchor="middle" fill="#a78bfa" font-size="26" font-weight="800">✓ ALLOW</text>
+    </g>
+    <g>
+      <rect x="850" y="260" width="230" height="64" rx="12" fill="#fb7185" opacity=".9"/>
+      <text x="965" y="300" text-anchor="middle" fill="#0f172a" font-size="22" font-weight="700">HttpGet</text>
+      <line x1="965" y1="324" x2="965" y2="400" stroke="#fb7185" stroke-width="3"/>
+      <text x="965" y="450" text-anchor="middle" fill="#fb7185" font-size="26" font-weight="800">✕ DENY</text>
+    </g>
+    <path d="M 735 292 C 790 292 800 292 850 292" stroke="#fbbf24" stroke-width="3" fill="none" stroke-dasharray="6 5"/>
+
+    <text x="600" y="540" text-anchor="middle" fill="#e2e8f0" font-size="24">호출 하나만 보는 정책은 첫째와 셋째를 구분하지 못합니다</text>
+    <text x="600" y="580" text-anchor="middle" fill="#94a3b8" font-size="19">AWS Greenlight · Dogwood · Cedar · 런타임 검증</text>
+  </g>
+</svg>

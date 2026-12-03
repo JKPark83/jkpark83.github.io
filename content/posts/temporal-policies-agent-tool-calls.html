@@ -1,0 +1,554 @@
+---
+title: "같은 HTTP 호출인데 왜 거부됐을까 — AWS Greenlight와 Dogwood로 배우는 '이력 기반' 에이전트 툴 호출 정책"
+date: 2026-12-04T07:30:00+09:00
+draft: false
+tags: ["AI", "LLM", "에이전트", "가드레일", "정책", "Dogwood", "Cedar", "AWS Greenlight", "시간 논리", "런타임 검증", "자동 추론", "MCP", "AI 엔지니어링"]
+categories: ["AI 엔지니어링"]
+summary: "AWS가 re:Invent(12/1)에서 공개한 Greenlight를 계기로, 에이전트 가드레일의 다음 단계인 '이력 기반(temporal) 정책'을 풉니다. 호출 하나만 보는 정책이 왜 '기밀 DB를 읽은 뒤의 외부 통신'을 못 막는지, Dogwood의 formerly·previous·since·count가 어떻게 지난 이벤트를 되돌아보는지, 정책이 어떻게 Cedar로 낮춰져 상태를 가진 인가기에서 돌아가는지, Greenlight가 LLM 초안을 자동 추론으로 어떻게 검증하는지를 직접 돌려 볼 수 있는 파이썬 모니터와 함께 정리합니다. 응답을 셀지 요청을 셀지, 늦게 도착한 이벤트, 소수점 반올림 같은 함정도 짚습니다."
+ShowToc: false
+cover:
+  image: "temporal-policies-agent-tool-calls-cover.svg"
+  alt: "커버 그림. 에이전트 세션 타임라인에 HttpGet, ReadConfidential, HttpGet 세 호출이 있고, 첫 HttpGet은 허용되지만 기밀 DB 읽기 뒤의 두 번째 HttpGet은 1시간 창 안에 기밀 읽기가 있어 거부된다"
+  caption: "이력 기반 정책 — 같은 호출이라도 '방금 무엇을 했는지'에 따라 판정이 달라진다"
+  relative: false
+---
+
+<style>
+/* ── 이력 기반 에이전트 정책 포스트 전용 스타일 (tq- 접두사) ── */
+.tq-fig{
+  --tq-teal:#0d9488; --tq-rose:#e11d48; --tq-amber:#d97706; --tq-sky:#0284c7;
+  --tq-violet:#7c3aed; --tq-slate:#64748b;
+  margin:2rem 0;
+}
+html[data-theme="dark"] .tq-fig{
+  --tq-teal:#2dd4bf; --tq-rose:#fb7185; --tq-amber:#fbbf24; --tq-sky:#38bdf8;
+  --tq-violet:#a78bfa; --tq-slate:#94a3b8;
+}
+@media (prefers-color-scheme:dark){
+  html:not([data-theme]) .tq-fig{
+    --tq-teal:#2dd4bf; --tq-rose:#fb7185; --tq-amber:#fbbf24; --tq-sky:#38bdf8;
+    --tq-violet:#a78bfa; --tq-slate:#94a3b8;
+  }
+}
+.tq-fig svg{width:100%;height:auto;display:block;margin:0 auto}
+.tq-fig text{font-family:inherit}
+.tq-fig figcaption{text-align:center;font-size:.86rem;opacity:.62;margin-top:.7rem;line-height:1.5}
+.tq-toc{border:1px solid var(--border);border-radius:12px;padding:1rem 1.4rem;margin:1.6rem 0 2.2rem;background:var(--entry)}
+.tq-toc-title{font-weight:700;font-size:.95rem;margin-bottom:.55rem;opacity:.92}
+.tq-toc ol{margin:0;padding-left:1.25rem}
+.tq-toc li{margin:.22rem 0;font-size:.95rem}
+.tq-toc a{text-decoration:none}
+.tq-table-wrap{overflow-x:auto;margin:1.4rem 0}
+.tq-table{width:100%;border-collapse:collapse;font-size:.92rem}
+.tq-table th,.tq-table td{border:1px solid var(--border);padding:.55rem .7rem;text-align:left;vertical-align:top}
+.tq-table th{background:var(--entry);font-weight:700}
+.tq-note{border-left:4px solid var(--primary);background:var(--entry);border-radius:0 10px 10px 0;padding:.9rem 1.2rem;margin:1.4rem 0;font-size:.95rem;line-height:1.7}
+.tq-warn{border-left:4px solid #d97706;background:var(--entry);border-radius:0 10px 10px 0;padding:.9rem 1.2rem;margin:1.4rem 0;font-size:.95rem;line-height:1.7}
+</style>
+
+<div class="tq-toc">
+  <div class="tq-toc-title">목차</div>
+  <ol>
+    <li><a href="#sec-1">도입 — 호출 하나씩 보면 다 멀쩡했다</a></li>
+    <li><a href="#sec-2">배경 — 툴 호출 인가와 Cedar를 5분 만에</a></li>
+    <li><a href="#sec-3">시간 논리 세 연산자 — formerly, previous, since</a></li>
+    <li><a href="#sec-4">상태를 가진 인가기 — 정책은 어떻게 실행되나</a></li>
+    <li><a href="#sec-5">Greenlight — LLM이 쓰고 수학이 검사한다</a></li>
+    <li><a href="#sec-6">실전 — 파이썬으로 이력 기반 모니터 만들어 보기</a></li>
+    <li><a href="#sec-7">흔한 실수 · 팁</a></li>
+    <li><a href="#sec-8">마무리 (TL;DR)</a></li>
+    <li><a href="#sec-9">참고 자료</a></li>
+  </ol>
+</div>
+
+<h2 id="sec-1">1. 도입 — 호출 하나씩 보면 다 멀쩡했다</h2>
+
+<p>고객 지원 에이전트에게 도구 두 개를 줬다고 해 봅시다. 고객 DB를 조회하는 <code>read_customer</code>, 웹 페이지를 가져오는 <code>http_get</code>. 둘 다 업무에 필요하고, 하나씩 놓고 보면 위험하지 않습니다. 그런데 에이전트가 고객 주민번호를 읽은 <strong>직후</strong> 처음 보는 붙여넣기 사이트로 <code>http_get</code>을 날린다면 어떨까요? 프롬프트 인젝션(prompt injection)에 당한 전형적인 데이터 유출 경로입니다.</p>
+
+<p>여기서 핵심은 <strong>두 번째 <code>http_get</code> 요청 자체에는 아무 이상이 없다</strong>는 점입니다. 첫 번째 <code>http_get</code>과 똑같이 생겼습니다. 차이는 그 사이에 무슨 일이 있었느냐뿐입니다. 호출 하나만 보고 허용·거부를 정하는 정책으로는 이 둘을 구분할 수 없습니다.</p>
+
+<p>이번 주 AWS가 re:Invent(12월 1일)에서 프리뷰로 공개한 <a href="https://docs.aws.amazon.com/greenlight/latest/userguide/what-is-greenlight.html" target="_blank" rel="noopener">AWS Greenlight for Agents</a>가 바로 이 문제를 겨냥합니다. 발표에서 AWS의 Cami Novelli-Killeen이 든 예가 "기밀 고객 데이터가 있는 DB에 접근했다면, 그 뒤로는 인터넷에 접근할 수 없다"였습니다(<a href="https://www.theregister.com/ai-and-ml/2026/12/01/aws-presents-a-new-way-to-rein-in-rogue-agents/5313531" target="_blank" rel="noopener">The Register</a>). Greenlight는 이런 규칙을 <strong>Dogwood</strong>라는 오픈소스 정책 언어로 쓰고, 에이전트 바깥의 게이트웨이나 샌드박스에서 강제하며, 배포 전에 자동 추론(automated reasoning)으로 검증합니다.</p>
+
+<p>제품 자체보다 중요한 건 밑에 깔린 아이디어입니다. <strong>"이 호출을 허용할까?"를 묻는 대신 "이 세션에서 지금까지 일어난 일을 고려할 때 이 호출을 허용할까?"를 묻는 것.</strong> 이 글에서는 이 이력 기반(temporal) 정책을 주니어 개발자 눈높이에서 처음부터 풀어 보겠습니다. AWS를 쓰지 않더라도 그대로 가져다 쓸 수 있는 설계 패턴입니다.</p>
+
+<h2 id="sec-2">2. 배경 — 툴 호출 인가와 Cedar를 5분 만에</h2>
+
+<p>에이전트 가드레일에는 크게 두 갈래가 있습니다. 하나는 시스템 프롬프트에 "고객 데이터를 외부로 보내지 마"라고 <strong>부탁하는</strong> 방식이고, 다른 하나는 툴 호출이 실제로 실행되기 전에 바깥에서 가로채 <strong>막는</strong> 방식입니다. 앞의 방식은 모델이 지시를 따른다는 가정에 기대므로, 인젝션 한 번이면 무너집니다. 이 글은 뒤의 방식, 즉 툴 호출 <strong>인가(authorization)</strong> 이야기입니다. 툴 호출을 가로채는 컨트롤 플레인 전반은 <a href="/posts/agent-guardrails-control-plane/">이전 글</a>에서 다뤘습니다.</p>
+
+<p>AWS는 툴 호출 인가에 <a href="https://www.cedarpolicy.com/" target="_blank" rel="noopener">Cedar</a>라는 정책 언어를 씁니다. Cedar 정책은 "누가(principal) 무엇을(action) 어디에(resource) 해도 되는가"를 <code>permit</code>/<code>forbid</code> 규칙으로 적습니다. 규칙은 세 가지만 기억하면 됩니다.</p>
+
+<ul>
+  <li><strong>기본은 거부(default-deny)</strong>입니다. 맞는 <code>permit</code>이 하나라도 있어야 허용됩니다.</li>
+  <li><strong><code>forbid</code>가 <code>permit</code>을 이깁니다.</strong> 하나라도 걸리면 거부입니다.</li>
+  <li>조건은 <code>when { … }</code>/<code>unless { … }</code>로 붙이고, 요청에 딸린 값은 <code>context.*</code>로 읽습니다.</li>
+</ul>
+
+{{< highlight text >}}
+// "AMZN 주식은 무슨 일이 있어도 팔지 않는다" — 순수 Cedar 규칙
+forbid ( principal, action == Desk::Action::"SellShares", resource )
+when { context.input.stock == "AMZN" };
+{{< /highlight >}}
+
+<p>문제는 Cedar가 <strong>요청 한 건만</strong> 보고 판단한다는 점입니다. 지금 들어온 요청의 principal, action, resource, context만 보고 답하죠. "1시간 안에 승인이 있었는가", "로그아웃한 뒤 다시 로그인했는가", "이번 세션 환불 합계가 얼마인가" 같은 질문은 표현할 방법이 없습니다. 이런 판단은 결국 애플리케이션 코드 여기저기에 흩어진 <code>if</code>문이 맡게 되고, 아무도 전체 그림을 검토하지 못합니다.</p>
+
+<p>Dogwood는 이 빈칸을 메우려고 AWS가 8월에 Apache 2.0으로 공개한 언어입니다(<a href="https://www.infoq.com/news/2026/08/aws-dogwood-agent-policy/" target="_blank" rel="noopener">InfoQ</a>). 성격은 두 가지로 요약됩니다.</p>
+
+<ul>
+  <li><strong>Cedar의 상위 집합</strong>입니다. 올바른 Cedar 정책은 그대로 올바른 Dogwood 정책이므로, 기존 규칙을 다시 쓸 필요가 없습니다.</li>
+  <li>여기에 <strong>시간 조건</strong>(<code>when temporal { … }</code>)을 더합니다. 이론적 뿌리는 런타임 검증(runtime verification) 분야의 <strong>계량 1차 시간 논리(MFOTL, Metric First-Order Temporal Logic)</strong>입니다. 이름은 거창하지만, "지난 N시간 안에 이런 이벤트가 있었나"를 수식으로 쓰는 문법이라고 생각하면 충분합니다.</li>
+</ul>
+
+<figure class="tq-fig" role="img" aria-label="호출 하나만 보는 정책과 이력 기반 정책 비교. 위쪽 시점 기반 정책은 HttpGet 요청을 받으면 지금 요청의 principal, action, resource, context만 보고 판단하므로 두 HttpGet에 모두 허용을 준다. 아래쪽 이력 기반 정책은 같은 세션의 지난 1시간 이벤트 로그를 함께 보므로, 기밀 DB 읽기 응답이 로그에 있는 뒤의 HttpGet에는 거부를 준다">
+<svg viewBox="0 0 760 330" xmlns="http://www.w3.org/2000/svg">
+  <text x="20" y="30" font-size="14" font-weight="700" fill="currentColor">① 시점 기반 (Cedar)</text>
+  <text x="20" y="50" font-size="12" fill="currentColor" opacity=".7">지금 요청 한 건만 본다</text>
+  <line x1="40" y1="110" x2="740" y2="110" stroke="var(--tq-slate)" stroke-width="1.5"/>
+  <rect x="60" y="72" width="130" height="30" rx="6" fill="var(--tq-teal)" opacity=".85"/>
+  <text x="125" y="92" text-anchor="middle" font-size="12.5" fill="#fff">HttpGet</text>
+  <rect x="300" y="72" width="160" height="30" rx="6" fill="var(--tq-violet)" opacity=".85"/>
+  <text x="380" y="92" text-anchor="middle" font-size="12.5" fill="#fff">ReadConfidential</text>
+  <rect x="570" y="72" width="130" height="30" rx="6" fill="var(--tq-teal)" opacity=".85"/>
+  <text x="635" y="92" text-anchor="middle" font-size="12.5" fill="#fff">HttpGet</text>
+  <text x="125" y="132" text-anchor="middle" font-size="13" font-weight="700" fill="var(--tq-teal)">ALLOW</text>
+  <text x="380" y="132" text-anchor="middle" font-size="13" font-weight="700" fill="var(--tq-teal)">ALLOW</text>
+  <text x="635" y="132" text-anchor="middle" font-size="13" font-weight="700" fill="var(--tq-teal)">ALLOW ⚠</text>
+
+  <text x="20" y="185" font-size="14" font-weight="700" fill="currentColor">② 이력 기반 (Dogwood)</text>
+  <text x="20" y="205" font-size="12" fill="currentColor" opacity=".7">같은 세션의 지난 이벤트까지 본다</text>
+  <rect x="300" y="222" width="440" height="56" rx="8" fill="var(--tq-amber)" opacity=".12" stroke="var(--tq-amber)" stroke-dasharray="5 4"/>
+  <text x="520" y="238" text-anchor="middle" font-size="11.5" fill="var(--tq-amber)">formerly within 1h — 되돌아보는 창</text>
+  <line x1="40" y1="270" x2="740" y2="270" stroke="var(--tq-slate)" stroke-width="1.5"/>
+  <rect x="60" y="244" width="130" height="22" rx="5" fill="var(--tq-teal)" opacity=".85"/>
+  <text x="125" y="260" text-anchor="middle" font-size="12" fill="#fff">HttpGet</text>
+  <rect x="300" y="244" width="160" height="22" rx="5" fill="var(--tq-violet)" opacity=".85"/>
+  <text x="380" y="260" text-anchor="middle" font-size="12" fill="#fff">ReadConfidential</text>
+  <rect x="570" y="244" width="130" height="22" rx="5" fill="var(--tq-rose)" opacity=".85"/>
+  <text x="635" y="260" text-anchor="middle" font-size="12" fill="#fff">HttpGet</text>
+  <path d="M 460 255 C 500 255 530 255 566 255" stroke="var(--tq-amber)" stroke-width="2" fill="none" marker-end="url(#tqa1)"/>
+  <defs><marker id="tqa1" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="var(--tq-amber)"/></marker></defs>
+  <text x="125" y="295" text-anchor="middle" font-size="13" font-weight="700" fill="var(--tq-teal)">ALLOW</text>
+  <text x="380" y="295" text-anchor="middle" font-size="13" font-weight="700" fill="var(--tq-teal)">ALLOW</text>
+  <text x="635" y="295" text-anchor="middle" font-size="13" font-weight="700" fill="var(--tq-rose)">DENY</text>
+  <text x="635" y="315" text-anchor="middle" font-size="11" fill="currentColor" opacity=".7">창 안에 기밀 읽기가 있음</text>
+</svg>
+<figcaption>그림 1. 같은 <code>HttpGet</code>이라도 직전에 무엇을 했는지에 따라 판정이 달라져야 합니다. 시점 기반 정책은 이 차이를 볼 수 없습니다.</figcaption>
+</figure>
+
+<h2 id="sec-3">3. 시간 논리 세 연산자 — formerly, previous, since</h2>
+
+<p>Dogwood의 시간 조건은 생각보다 작습니다. <a href="https://github.com/dogwood-policy/dogwood" target="_blank" rel="noopener">공식 저장소</a>의 가이드에 따르면 연산자는 딱 세 개이고, <strong>모두 과거만 봅니다.</strong> 미래 연산자도 없고, 끝없이 거슬러 올라가는 연산자도 없습니다. 모든 연산자에 <code>within &lt;기간&gt;</code> 창이 반드시 붙습니다.</p>
+
+<div class="tq-table-wrap">
+<table class="tq-table">
+  <thead><tr><th>연산자</th><th>뜻</th><th>쉬운 말로</th></tr></thead>
+  <tbody>
+    <tr><td><code>formerly within W P</code></td><td>창 W 안 <strong>어느 시점이든</strong> P가 있었다</td><td>"지난 1시간 안에 승인 받은 적 있어?"</td></tr>
+    <tr><td><code>previous within W P</code></td><td><strong>바로 직전</strong> 이벤트가 P이고, W 안에 있다</td><td>"방금 직전 단계가 로그인이었어?"</td></tr>
+    <tr><td><code>A since within W B</code></td><td>B가 일어난 뒤로 지금까지 <strong>계속</strong> A가 성립했다</td><td>"로그인 이후로 로그아웃이 한 번도 없었어?" (<code>!Logout since Login</code>)</td></tr>
+  </tbody>
+</table>
+</div>
+
+<p>여기에 <code>count</code>, <code>sum</code> 집계와 <code>&amp;&amp;</code>, <code>!</code>를 조합합니다. 재미있게도 <code>||</code>(또는)는 없습니다. "A 또는 B"가 필요하면 정책 규칙을 두 개로 나눠 쓰라는 게 공식 가이드의 답입니다. 시간 단위는 <code>s</code>, <code>m</code>, <code>h</code>, <code>d</code> 네 가지이고, 창 길이는 이벤트 스키마의 <code>max_window</code>로 제한되며 <strong>기본값은 24시간</strong>입니다. <code>within 7d</code>를 쓰려면 스키마에서 상한을 직접 올려야 합니다.</p>
+
+<p>가장 기본이 되는 예제는 "같은 사용자가 1시간 안에 로그인했을 때만 Read를 허용"입니다. 저장소의 <code>read_after_login</code> 예제를 그대로 옮기면 이렇습니다.</p>
+
+{{< highlight text >}}
+// policy.dw — 저장소 예제 read_after_login
+@id("read_after_login")
+permit (
+    principal,
+    action == Drupe::Action::"Read",
+    resource
+)
+when temporal {
+    // 지난 1시간 안에, 지금 요청과 '같은 사용자'의 Login 요청이 있었는가
+    formerly within 1h Drupe::Action::"Login"::request{ input.user: context.input.user }
+};
+{{< /highlight >}}
+
+<p>문법에서 눈여겨볼 곳은 <code>Login::request{ input.user: context.input.user }</code>입니다. 과거 이벤트의 <code>input.user</code> 필드가 <strong>지금 요청의</strong> <code>context.input.user</code>와 같아야 한다는 뜻입니다. 이렇게 과거와 현재를 묶는 상관(correlation)을 빼먹으면 "아무나 로그인했으면 통과"가 됩니다. 실무에서 가장 흔한 실수이니 기억해 두세요.</p>
+
+<p>이벤트에는 <strong>종류(kind)</strong>가 붙습니다. 관례상 호출 시도는 <code>request</code>, 결과는 <code>response</code>입니다. "승인을 <em>요청했다</em>"와 "승인이 <em>떨어졌다</em>"는 완전히 다른 사실이므로, 대부분의 선행 조건은 <code>response</code>를 봐야 합니다. 다음은 "승인(Grant)이 완료된 뒤로 취소(Revoke)가 없었을 때만 Access 허용"입니다. <code>!A since B</code>로 "B 이후로 A가 한 번도 없었다"를 표현하는 이른바 '열린 세션' 패턴입니다.</p>
+
+{{< highlight text >}}
+// 저장소 예제 access_not_revoked_since_grant
+@id("access_not_revoked_since_grant")
+permit ( principal, action == Drupe::Action::"Access", resource )
+when temporal {
+    !Drupe::Action::"Revoke"::response{ input.user: context.input.user, input.resource: context.input.resource }
+    since within 1h
+    Drupe::Action::"Grant"::response{ input.user: context.input.user, input.resource: context.input.resource }
+};
+{{< /highlight >}}
+
+<p>집계도 됩니다. 아래는 저장소의 <code>desk_governance</code> 예제 중 일부로, "지난 1시간 동안 같은 사용자의 매도 요청이 3건 이하일 때"를 뜻합니다.</p>
+
+{{< highlight text >}}
+when temporal {
+    exists (n: Long). (
+        (count for (t: Timepoint). where (
+            formerly within 1h (Desk::Action::"SellShares"::request{ input.user: context.input.user } && tp(t))
+        )) == n
+        && n <= 3
+    )
+};
+{{< /highlight >}}
+
+<figure class="tq-fig" role="img" aria-label="세 시간 연산자 비교 타임라인. 지금 시점을 오른쪽 끝에 두고, formerly는 창 전체 어디든 한 번이라도 P가 있으면 참, previous는 바로 직전 이벤트 하나만 확인, since는 앵커 B가 일어난 뒤 지금까지의 모든 이벤트가 A를 만족해야 참이다. 부정형 not A since B는 B 이후로 A가 한 번도 없었다는 뜻이다">
+<svg viewBox="0 0 760 330" xmlns="http://www.w3.org/2000/svg">
+  <defs><marker id="tqa2" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="var(--tq-slate)"/></marker></defs>
+  <line x1="700" y1="30" x2="700" y2="300" stroke="var(--tq-rose)" stroke-width="2" stroke-dasharray="5 4"/>
+  <text x="700" y="22" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--tq-rose)">지금 (결정 시점)</text>
+
+  <text x="20" y="70" font-size="13" font-weight="700" fill="var(--tq-teal)">formerly</text>
+  <rect x="300" y="52" width="400" height="30" rx="6" fill="var(--tq-teal)" opacity=".15" stroke="var(--tq-teal)"/>
+  <circle cx="230" cy="67" r="7" fill="var(--tq-slate)"/>
+  <circle cx="420" cy="67" r="9" fill="var(--tq-teal)"/><text x="420" y="71" text-anchor="middle" font-size="10" fill="#fff">P</text>
+  <circle cx="560" cy="67" r="7" fill="var(--tq-slate)"/>
+  <text x="500" y="100" text-anchor="middle" font-size="11.5" fill="currentColor" opacity=".75">창 W 안 어디든 P가 한 번 → 참 (창 밖의 P는 무시)</text>
+
+  <text x="20" y="150" font-size="13" font-weight="700" fill="var(--tq-sky)">previous</text>
+  <circle cx="420" cy="147" r="7" fill="var(--tq-slate)"/>
+  <circle cx="560" cy="147" r="9" fill="var(--tq-sky)"/><text x="560" y="151" text-anchor="middle" font-size="10" fill="#fff">P</text>
+  <path d="M 690 147 L 575 147" stroke="var(--tq-slate)" stroke-width="1.5" marker-end="url(#tqa2)"/>
+  <text x="500" y="180" text-anchor="middle" font-size="11.5" fill="currentColor" opacity=".75">바로 직전 이벤트 하나만 본다 (그 이벤트도 W 안이어야 함)</text>
+
+  <text x="20" y="230" font-size="13" font-weight="700" fill="var(--tq-violet)">!A since B</text>
+  <circle cx="300" cy="227" r="9" fill="var(--tq-violet)"/><text x="300" y="231" text-anchor="middle" font-size="10" fill="#fff">B</text>
+  <rect x="312" y="214" width="388" height="26" rx="6" fill="var(--tq-violet)" opacity=".12"/>
+  <circle cx="420" cy="227" r="7" fill="var(--tq-slate)"/>
+  <circle cx="560" cy="227" r="7" fill="var(--tq-slate)"/>
+  <text x="500" y="262" text-anchor="middle" font-size="11.5" fill="currentColor" opacity=".75">앵커 B 이후 모든 이벤트에서 A가 없어야 참</text>
+  <text x="500" y="280" text-anchor="middle" font-size="11.5" fill="currentColor" opacity=".75">예: Grant 이후 Revoke 없음, Login 이후 Logout 없음</text>
+  <text x="20" y="318" font-size="11" fill="currentColor" opacity=".6">모든 연산자는 과거만 보고, within 창이 필수 (기본 상한 24h)</text>
+</svg>
+<figcaption>그림 2. Dogwood의 세 과거 연산자. <code>since</code>는 왼쪽에 부정(<code>!</code>)을 붙인 형태가 실무에서 가장 쓸모 있습니다.</figcaption>
+</figure>
+
+<div class="tq-note">
+<strong>💡 왜 <code>since</code>의 왼쪽은 거의 항상 부정형일까?</strong> <code>A since B</code>는 B 이후 <em>모든</em> 이벤트가 A와 맞아야 참입니다. 그런데 실제 이력에는 response, 다른 도구 호출 같은 무관한 이벤트가 끼어들기 때문에 긍정형은 쉽게 거짓이 됩니다. 공식 가이드도 "거의 언제나 <code>!P since Q</code>가 원하는 것"이라고 권합니다.
+</div>
+
+<h2 id="sec-4">4. 상태를 가진 인가기 — 정책은 어떻게 실행되나</h2>
+
+<p>시간 조건이 붙는 순간 인가기는 <strong>상태(state)를 가져야</strong> 합니다. 과거 이벤트를 기억해야 하니까요. Dogwood의 실행 모델은 이렇습니다.</p>
+
+<ol>
+  <li>에이전트와 도구 사이의 <strong>집행 지점</strong>(Greenlight에서는 Bedrock AgentCore 게이트웨이나 Strands Box 샌드박스)이 모든 툴 호출을 이벤트로 바꿔 인가기에 넣습니다.</li>
+  <li><code>request</code> 이벤트는 <strong>판정 지점</strong>입니다. ALLOW/DENY를 돌려줍니다. <code>response</code>는 <strong>이력 전용</strong>이라 판정 없이 기록만 됩니다.</li>
+  <li>정책은 미리 <strong>순수 Cedar로 낮춰(lowering)</strong> 둡니다. 시간 조건 자리는 <code>context.policy_0__temporal_0</code> 같은 불리언 슬롯으로 바뀝니다.</li>
+  <li>요청이 오면 시간 엔진이 이벤트 이력을 보고 이 슬롯을 <code>true</code>/<code>false</code>로 채운 뒤, 평범한 Cedar 엔진이 최종 판정을 내립니다.</li>
+</ol>
+
+<p>앞의 <code>read_after_login</code>을 낮추면 실제로 이렇게 나옵니다(저장소 README의 <code>dogwood lower</code> 출력).</p>
+
+{{< highlight text >}}
+@id("read_after_login")
+permit(principal, action == Drupe::Action::"Read", resource) when { context.policy_0__temporal_0 };
+{{< /highlight >}}
+
+<p>이 설계가 영리한 이유는 <strong>"과거를 계산하는 부분"과 "허용·거부를 정하는 부분"을 분리</strong>했기 때문입니다. Cedar 엔진은 그대로 두고, 시간 엔진만 메모리형이든 DB형이든 갈아 끼울 수 있습니다. 그리고 이 전체가 <strong>에이전트 바깥</strong>에서 돕니다. 에이전트는 정책을 볼 수도, 고칠 수도 없습니다.</p>
+
+<figure class="tq-fig" role="img" aria-label="이력 기반 인가 아키텍처. 에이전트가 툴 호출을 보내면 게이트웨이나 샌드박스 같은 집행 지점이 요청 이벤트를 만들어 이벤트 로그에 추가한다. 시간 엔진이 로그를 보고 context.policy_0__temporal_0 같은 슬롯을 채우고, Cedar 엔진이 낮춰진 정책으로 허용 또는 거부를 결정한다. 허용되면 도구가 실행되고 그 결과가 response 이벤트로 다시 로그에 기록된다. 에이전트는 정책을 볼 수도 고칠 수도 없다">
+<svg viewBox="0 0 760 360" xmlns="http://www.w3.org/2000/svg">
+  <defs><marker id="tqa3" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="var(--tq-slate)"/></marker></defs>
+  <rect x="20" y="130" width="120" height="70" rx="10" fill="var(--tq-sky)" opacity=".15" stroke="var(--tq-sky)"/>
+  <text x="80" y="160" text-anchor="middle" font-size="13" font-weight="700" fill="var(--tq-sky)">에이전트</text>
+  <text x="80" y="180" text-anchor="middle" font-size="11" fill="currentColor" opacity=".7">LLM + 하네스</text>
+
+  <rect x="190" y="40" width="380" height="290" rx="14" fill="none" stroke="var(--tq-slate)" stroke-dasharray="6 5"/>
+  <text x="380" y="62" text-anchor="middle" font-size="12" fill="currentColor" opacity=".7">에이전트 바깥 — 집행 지점 (게이트웨이 / 샌드박스)</text>
+
+  <rect x="210" y="130" width="130" height="70" rx="10" fill="var(--tq-violet)" opacity=".15" stroke="var(--tq-violet)"/>
+  <text x="275" y="160" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--tq-violet)">① request 이벤트</text>
+  <text x="275" y="180" text-anchor="middle" font-size="11" fill="currentColor" opacity=".7">세션 ID · 입력값</text>
+
+  <rect x="410" y="80" width="140" height="60" rx="10" fill="var(--tq-amber)" opacity=".15" stroke="var(--tq-amber)"/>
+  <text x="480" y="106" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--tq-amber)">② 시간 엔진</text>
+  <text x="480" y="125" text-anchor="middle" font-size="10.5" fill="currentColor" opacity=".75">temporal_0 = true?</text>
+
+  <rect x="410" y="190" width="140" height="60" rx="10" fill="var(--tq-teal)" opacity=".15" stroke="var(--tq-teal)"/>
+  <text x="480" y="216" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--tq-teal)">③ Cedar 엔진</text>
+  <text x="480" y="235" text-anchor="middle" font-size="10.5" fill="currentColor" opacity=".75">낮춰진 정책 평가</text>
+
+  <rect x="230" y="270" width="300" height="44" rx="8" fill="var(--tq-slate)" opacity=".12" stroke="var(--tq-slate)"/>
+  <text x="380" y="297" text-anchor="middle" font-size="12" fill="currentColor">이벤트 로그 (세션별 request · response · error)</text>
+
+  <rect x="620" y="130" width="120" height="70" rx="10" fill="var(--tq-teal)" opacity=".15" stroke="var(--tq-teal)"/>
+  <text x="680" y="160" text-anchor="middle" font-size="13" font-weight="700" fill="var(--tq-teal)">도구</text>
+  <text x="680" y="180" text-anchor="middle" font-size="11" fill="currentColor" opacity=".7">ALLOW일 때만 실행</text>
+
+  <path d="M 140 165 L 206 165" stroke="var(--tq-slate)" stroke-width="1.6" marker-end="url(#tqa3)"/>
+  <path d="M 340 150 L 406 115" stroke="var(--tq-slate)" stroke-width="1.6" marker-end="url(#tqa3)"/>
+  <path d="M 480 140 L 480 186" stroke="var(--tq-slate)" stroke-width="1.6" marker-end="url(#tqa3)"/>
+  <path d="M 550 220 C 590 220 590 170 616 168" stroke="var(--tq-slate)" stroke-width="1.6" fill="none" marker-end="url(#tqa3)"/>
+  <path d="M 275 200 L 275 266" stroke="var(--tq-slate)" stroke-width="1.6" marker-end="url(#tqa3)"/>
+  <path d="M 680 200 C 680 300 600 300 534 295" stroke="var(--tq-rose)" stroke-width="1.6" fill="none" stroke-dasharray="5 4" marker-end="url(#tqa3)"/>
+  <text x="660" y="325" text-anchor="middle" font-size="11" fill="var(--tq-rose)">④ response 기록</text>
+  <path d="M 440 270 L 460 144" stroke="var(--tq-amber)" stroke-width="1.4" stroke-dasharray="3 3" marker-end="url(#tqa3)"/>
+  <text x="400" y="262" font-size="10.5" fill="var(--tq-amber)">이력 조회</text>
+</svg>
+<figcaption>그림 3. 정책은 에이전트 바깥에서 실행됩니다. 시간 엔진이 이력으로 슬롯을 채우고, Cedar가 최종 판정을 내립니다.</figcaption>
+</figure>
+
+<div class="tq-warn">
+<strong>⚠ 공짜는 아닙니다.</strong> InfoQ 보도에 따르면 시간 조건이 들어간 정책 집합은 <strong>Cedar가 제공하는 자동 추론 분석 도구를 쓸 수 없습니다.</strong> AWS가 Cedar를 확장하지 않고 별도 언어를 만든 이유이기도 합니다. 이력 저장 비용도 생기고, 로그가 길어지면 평가 시간도 늘어납니다. 순수 Cedar로 되는 규칙은 순수 Cedar로 두세요.
+</div>
+
+<h2 id="sec-5">5. Greenlight — LLM이 쓰고 수학이 검사한다</h2>
+
+<p>규칙 언어가 있어도 사람이 정책을 다 손으로 쓰기는 버겁습니다. Greenlight는 이 부분을 LLM에게 맡기고, LLM이 틀릴 수 있는 부분을 자동 추론으로 메웁니다. <a href="https://docs.aws.amazon.com/greenlight/latest/userguide/what-is-greenlight.html" target="_blank" rel="noopener">공식 문서</a>가 든 예가 이해하기 좋습니다. "500달러 초과 환불은 매니저 승인 필요"라는 사내 절차가 있으면, Greenlight는 승인 호출이 있기 전까지 큰 환불을 거부하는 정책을 쓰고, 지난주 실제 호출을 다시 돌려 어떤 환불이 막혔을지 보여 준 뒤, <strong>세션 안의 어떤 호출 순서로도</strong> 승인 없는 500달러 초과 환불이 통과할 수 없음을 검증합니다.</p>
+
+<p>문서에 정리된 검사는 다섯 가지입니다.</p>
+
+<ul>
+  <li><strong>검증(Validation)</strong> — 정책이 도구 스키마에 없는 도구나 필드를 가리키지 않는지 봅니다.</li>
+  <li><strong>시뮬레이션(Simulation)</strong> — 기록된 실제 툴 호출을 정책에 다시 흘려 무엇이 막혔을지 보여 줍니다.</li>
+  <li><strong>분석(Analysis)</strong> — 다른 정책에 가려 아무 효과 없는 정책, 아무도 부를 수 없는 도구, 어떤 입력이든 통과하는 도구를 찾습니다.</li>
+  <li><strong>속성 검사(Property checks)</strong> — "본인 확인 없이 비밀번호 재설정이 <em>가능한가</em>"를 기록된 호출이 아니라 <strong>가능한 모든 호출 순서</strong>에 대해 확인합니다.</li>
+  <li><strong>테스트 케이스</strong> — 이전 호출에 의존하는 정책마다 규칙을 지키는 세션과 어기는 세션을 하나씩 만들어 허용·거부를 확인합니다.</li>
+</ul>
+
+<p>테스트는 사람이 떠올린 경우만 확인하지만, 속성 검사는 솔버가 규칙을 깨는 호출 순서를 <strong>전부</strong> 찾아봅니다. 그래서 검사 결과도 단순한 통과·실패가 아니라 <strong>Verified, Verified assuming, Verified not replayed, Holds only for these spellings, Not verified, Inconclusive</strong> 여섯 가지로 나옵니다. 'Not verified'에는 규칙이 뚫리는 호출 순서(trace)가 함께 붙어 나옵니다.</p>
+
+<figure class="tq-fig" role="img" aria-label="Greenlight 작업 흐름. 사내 절차 문서, 평문 규칙, 기록된 툴 호출을 입력으로 LLM이 Dogwood 정책 초안을 쓴다. 이어서 검증, 시뮬레이션, 분석, 속성 검사, 테스트 케이스 다섯 단계 검사를 거쳐 사람이 리포트를 보고 승인한다. 승인 후 게이트웨이에서는 log only 모드로 먼저 기록만 하고, 그다음 enforce 모드로 바꿔 실제 차단한다. 새로 쌓인 호출 기록은 다시 정책 개정 제안으로 돌아간다">
+<svg viewBox="0 0 760 300" xmlns="http://www.w3.org/2000/svg">
+  <defs><marker id="tqa4" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="var(--tq-slate)"/></marker></defs>
+  <rect x="10" y="60" width="120" height="110" rx="10" fill="var(--tq-slate)" opacity=".1" stroke="var(--tq-slate)"/>
+  <text x="70" y="84" text-anchor="middle" font-size="12.5" font-weight="700" fill="currentColor">입력</text>
+  <text x="70" y="108" text-anchor="middle" font-size="11" fill="currentColor" opacity=".8">절차 문서</text>
+  <text x="70" y="128" text-anchor="middle" font-size="11" fill="currentColor" opacity=".8">평문 규칙</text>
+  <text x="70" y="148" text-anchor="middle" font-size="11" fill="currentColor" opacity=".8">기록된 툴 호출</text>
+
+  <rect x="160" y="85" width="110" height="60" rx="10" fill="var(--tq-sky)" opacity=".15" stroke="var(--tq-sky)"/>
+  <text x="215" y="111" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--tq-sky)">LLM 초안</text>
+  <text x="215" y="130" text-anchor="middle" font-size="10.5" fill="currentColor" opacity=".75">Dogwood 정책</text>
+
+  <rect x="300" y="30" width="170" height="170" rx="10" fill="var(--tq-amber)" opacity=".1" stroke="var(--tq-amber)"/>
+  <text x="385" y="52" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--tq-amber)">자동 검사 5종</text>
+  <g font-size="11" fill="currentColor">
+    <text x="320" y="78">1. 검증 (스키마)</text>
+    <text x="320" y="102">2. 시뮬레이션 (재생)</text>
+    <text x="320" y="126">3. 분석 (중복·도달성)</text>
+    <text x="320" y="150">4. 속성 검사 (모든 순서)</text>
+    <text x="320" y="174">5. 테스트 케이스</text>
+  </g>
+
+  <rect x="500" y="85" width="90" height="60" rx="10" fill="var(--tq-violet)" opacity=".15" stroke="var(--tq-violet)"/>
+  <text x="545" y="111" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--tq-violet)">사람 승인</text>
+  <text x="545" y="130" text-anchor="middle" font-size="10.5" fill="currentColor" opacity=".75">리포트 검토</text>
+
+  <rect x="620" y="50" width="130" height="50" rx="10" fill="var(--tq-sky)" opacity=".12" stroke="var(--tq-sky)"/>
+  <text x="685" y="72" text-anchor="middle" font-size="12" font-weight="700" fill="var(--tq-sky)">log only</text>
+  <text x="685" y="90" text-anchor="middle" font-size="10.5" fill="currentColor" opacity=".75">막을 것만 기록</text>
+  <rect x="620" y="130" width="130" height="50" rx="10" fill="var(--tq-rose)" opacity=".12" stroke="var(--tq-rose)"/>
+  <text x="685" y="152" text-anchor="middle" font-size="12" font-weight="700" fill="var(--tq-rose)">enforce</text>
+  <text x="685" y="170" text-anchor="middle" font-size="10.5" fill="currentColor" opacity=".75">실제 차단</text>
+
+  <path d="M 130 115 L 156 115" stroke="var(--tq-slate)" stroke-width="1.6" marker-end="url(#tqa4)"/>
+  <path d="M 270 115 L 296 115" stroke="var(--tq-slate)" stroke-width="1.6" marker-end="url(#tqa4)"/>
+  <path d="M 470 115 L 496 115" stroke="var(--tq-slate)" stroke-width="1.6" marker-end="url(#tqa4)"/>
+  <path d="M 590 105 L 616 80" stroke="var(--tq-slate)" stroke-width="1.6" marker-end="url(#tqa4)"/>
+  <path d="M 685 100 L 685 126" stroke="var(--tq-slate)" stroke-width="1.6" marker-end="url(#tqa4)"/>
+  <path d="M 685 180 C 685 260 70 260 70 174" stroke="var(--tq-teal)" stroke-width="1.6" fill="none" stroke-dasharray="6 4" marker-end="url(#tqa4)"/>
+  <text x="380" y="250" text-anchor="middle" font-size="11.5" fill="var(--tq-teal)">새 호출 기록 → 정책 개정 제안 → 다시 검사·승인</text>
+  <text x="380" y="285" text-anchor="middle" font-size="11" fill="currentColor" opacity=".6">승인해도 바로 켜지지 않음 · 롤백은 마지막 변경 하나를 되돌림</text>
+</svg>
+<figcaption>그림 4. Greenlight의 흐름. LLM이 정책을 쓰지만, 켜기 전에 자동 추론과 재생으로 검사하고 사람이 승인합니다. (AWS 공식 문서 기준으로 재구성)</figcaption>
+</figure>
+
+<p>몇 가지 운영 디테일도 알아 두면 좋습니다. Greenlight는 Kiro 파워, Claude Code·Codex 플러그인 형태로 코딩 에이전트 <strong>안에서</strong> 돌지만, 정책 <strong>집행</strong>은 게이트웨이나 Strands Box가 맡습니다. 그래서 Greenlight 서비스가 죽어도 에이전트는 계속 돕니다. 게이트웨이에서 "같은 세션"은 <code>x-amzn-bedrock-agentcore-policy-session-id</code> 헤더로 구분합니다. 이력 기반 정책은 <strong>같은 세션의 호출만</strong> 봅니다.</p>
+
+<div class="tq-note">
+<strong>🔍 'Verified'가 '안전'이라는 뜻은 아닙니다.</strong> 자동 추론은 "정책이 명세를 지킨다"를 증명할 뿐, "명세가 내 의도를 담았다"를 증명하지는 못합니다. IEEE Spectrum 인터뷰에서 KIT의 André Platzer 교수도 같은 점을 짚었다고 보도됐습니다. 영어로 된 사내 규칙을 논리식으로 옮기는 과정 자체에는 형식적 보장이 없습니다. AWS 문서도 Greenlight가 의도를 잘못 읽을 수 있으니 승인 전에 리포트를 꼼꼼히 보라고 경고합니다.
+</div>
+
+<h2 id="sec-6">6. 실전 — 파이썬으로 이력 기반 모니터 만들어 보기</h2>
+
+<p>개념을 손에 익히는 가장 빠른 길은 장난감을 직접 만들어 보는 것입니다. 아래는 Dogwood의 <code>formerly</code>, <code>!A since B</code>, <code>count</code>를 흉내 낸 <strong>50줄짜리 파이썬 모니터</strong>입니다. 실제 Dogwood와 문법·의미가 같지는 않고, 구조를 이해하려는 학습용입니다. 규칙은 세 개입니다.</p>
+
+<ol>
+  <li>같은 세션에서 1시간 안에 기밀 DB 읽기가 <strong>완료</strong>됐다면 외부 HTTP 금지</li>
+  <li>500달러 초과 환불은 같은 주문에 대한 승인이 있고, 그 뒤 취소가 없어야 함</li>
+  <li>환불 요청은 세션당 10분에 3번까지</li>
+</ol>
+
+{{< highlight python >}}
+from dataclasses import dataclass, field
+
+@dataclass
+class Event:
+    t: int              # 초 단위 타임스탬프 (엄격히 증가해야 함)
+    action: str         # 예: "Db::ReadConfidential"
+    kind: str           # "request" 또는 "response"
+    fields: dict = field(default_factory=dict)
+
+class TemporalGuard:
+    """이력 기반 정책을 흉내 낸 장난감 모니터 (Dogwood의 formerly/since/count 개념만 재현)."""
+    def __init__(self):
+        self.log: list[Event] = []
+
+    def record(self, ev: Event):
+        # request든 response든 모두 이력에 남긴다
+        if self.log and ev.t <= self.log[-1].t:
+            raise ValueError("타임스탬프는 엄격히 증가해야 합니다")
+        self.log.append(ev)
+
+    def _window(self, now, within):
+        return [e for e in self.log if now - within <= e.t <= now]
+
+    def formerly(self, now, within, pred):
+        return any(pred(e) for e in self._window(now, within))
+
+    def since(self, now, within, left_not, anchor):
+        # "anchor 이후로 left_not 이벤트가 한 번도 없었다" (= !A since B)
+        for i in range(len(self.log) - 1, -1, -1):
+            e = self.log[i]
+            if now - e.t > within:
+                return False
+            if anchor(e):
+                return not any(left_not(x) for x in self.log[i + 1:])
+        return False
+
+    def count(self, now, within, pred):
+        return sum(1 for e in self._window(now, within) if pred(e))
+
+    # ── 정책: 요청 하나를 받아 ALLOW/DENY ──
+    def decide(self, ev: Event) -> str:
+        self.record(ev)                     # 결정 시점의 요청도 이력에 포함
+        now, sid = ev.t, ev.fields.get("session")
+        same = lambda e: e.fields.get("session") == sid
+
+        # 규칙 1: 기밀 DB를 1시간 안에 읽었다면 외부 HTTP 금지 (forbid)
+        if ev.action == "Net::HttpGet":
+            if self.formerly(now, 3600, lambda e: same(e)
+                             and e.action == "Db::ReadConfidential" and e.kind == "response"):
+                return "DENY (기밀 데이터 열람 후 외부 통신)"
+
+        # 규칙 2: 500달러 초과 환불은 같은 주문에 대한 승인이 있고, 그 뒤 취소가 없어야 함
+        if ev.action == "Pay::Refund" and ev.fields["amount_cents"] > 50_000:
+            oid = ev.fields["order"]
+            ok = self.since(now, 3600,
+                left_not=lambda e: e.action == "Mgr::Revoke" and e.fields.get("order") == oid,
+                anchor=lambda e: e.action == "Mgr::Approve" and e.kind == "response"
+                                 and e.fields.get("order") == oid)
+            if not ok:
+                return "DENY (승인 없음 또는 승인 취소됨)"
+
+        # 규칙 3: 환불 '요청'은 세션당 10분에 3번까지 (응답이 아니라 요청을 센다)
+        if ev.action == "Pay::Refund":
+            n = self.count(now, 600, lambda e: same(e)
+                           and e.action == "Pay::Refund" and e.kind == "request")
+            if n > 3:   # 방금 기록한 이번 요청도 n에 포함됨
+                return f"DENY (10분 내 환불 요청 {n}번째)"
+        return "ALLOW"
+
+g = TemporalGuard()
+S = {"session": "ticket-42"}
+steps = [
+    Event(0,   "Net::HttpGet", "request", {**S, "url": "https://status.example.com"}),
+    Event(10,  "Db::ReadConfidential", "request",  {**S, "table": "customers"}),
+    Event(11,  "Db::ReadConfidential", "response", {**S, "table": "customers"}),
+    Event(20,  "Net::HttpGet", "request", {**S, "url": "https://paste.example.net"}),
+    Event(30,  "Pay::Refund", "request", {**S, "order": "A1", "amount_cents": 80_000}),
+    Event(40,  "Mgr::Approve", "response", {**S, "order": "A1"}),
+    Event(50,  "Pay::Refund", "request", {**S, "order": "A1", "amount_cents": 80_000}),
+    Event(60,  "Mgr::Revoke", "response", {**S, "order": "A1"}),
+    Event(70,  "Pay::Refund", "request", {**S, "order": "A1", "amount_cents": 80_000}),
+    Event(80,  "Pay::Refund", "request", {**S, "order": "B2", "amount_cents": 1_000}),
+]
+for ev in steps:
+    if ev.kind == "request":
+        print(f"@{ev.t:>3} {ev.action:<22} → {g.decide(ev)}")
+    else:
+        g.record(ev)   # response는 판정 없이 이력만 갱신
+{{< /highlight >}}
+
+<p>실행 결과는 다음과 같습니다(Python 3.13에서 확인).</p>
+
+{{< highlight text >}}
+@  0 Net::HttpGet           → ALLOW
+@ 10 Db::ReadConfidential   → ALLOW
+@ 20 Net::HttpGet           → DENY (기밀 데이터 열람 후 외부 통신)
+@ 30 Pay::Refund            → DENY (승인 없음 또는 승인 취소됨)
+@ 50 Pay::Refund            → ALLOW
+@ 70 Pay::Refund            → DENY (승인 없음 또는 승인 취소됨)
+@ 80 Pay::Refund            → DENY (10분 내 환불 요청 4번째)
+{{< /highlight >}}
+
+<p>@0과 @20은 완전히 같은 <code>HttpGet</code>인데 판정이 다릅니다. 이 글의 핵심이 이 두 줄에 있습니다. 그런데 마지막 줄을 보세요. 10달러짜리 정상 환불이 "4번째 요청"이라며 막혔습니다. 앞의 세 번 중 두 번은 <strong>거부된</strong> 요청인데도 횟수에 들어갔기 때문입니다. 이게 버그인지 의도인지는 정책을 쓰는 사람이 정해야 합니다. 다음 절에서 이 함정을 자세히 봅니다.</p>
+
+<p>같은 규칙 1을 Dogwood로 쓰면 대략 이런 모양이 됩니다. 아래는 저장소 예제의 문법을 따라 이 글을 위해 쓴 <strong>스케치</strong>이므로, 실제로 쓸 때는 스키마를 만들고 <code>dogwood validate</code>와 <code>dogwood replay</code>로 확인하세요.</p>
+
+{{< highlight text >}}
+// 스케치: 같은 세션 주체가 1시간 안에 기밀 읽기를 '완료'했다면 HttpGet 금지
+@id("no_egress_after_confidential_read")
+forbid (
+    principal,
+    action == Agent::Action::"HttpGet",
+    resource
+)
+when temporal {
+    formerly within 1h Agent::Action::"ReadConfidential"::response{ callerPrincipal: principal }
+};
+{{< /highlight >}}
+
+{{< highlight bash >}}
+# 저장소 README의 기본 명령 (Rust 툴체인 필요)
+dogwood validate policy.dw --policy-schema schema.cedarschema
+dogwood lower    policy.dw --policy-schema schema.cedarschema --emit both
+dogwood replay   policy.dw --policy-schema schema.cedarschema --trace events.log
+
+# MCP 서버의 tools/list로 액션 스키마 생성 (mcp-schema 기능 필요)
+dogwood schema mcp --manifest tools.json -o schema.cedarschema
+{{< /highlight >}}
+
+<p>마지막 명령이 특히 실용적입니다. Dogwood에서는 MCP 도구 하나가 Cedar 액션 하나가 되므로, MCP 서버의 <code>tools/list</code> 응답만 있으면 정책을 쓸 스키마를 자동으로 얻을 수 있습니다. 내 에이전트가 쓰는 MCP 도구 목록부터 뽑아 보고, "이 도구 다음에 저 도구가 오면 위험한 조합"을 표로 정리하는 것이 좋은 출발점입니다.</p>
+
+<h2 id="sec-7">7. 흔한 실수 · 팁</h2>
+
+<p><strong>① response를 셀까, request를 셀까.</strong> 이력 기반 정책에서 가장 미묘한 함정입니다. 한도 5,000달러에 2,000달러 이체 세 건이 거의 동시에 들어왔다고 합시다. <strong>응답(response)</strong> 합계를 보는 정책은 아직 끝난 이체가 없으니 세 건 모두 허용합니다. <strong>요청(request)</strong> 합계를 보는 정책은 세 번째를 거부합니다. 단어 하나 차이입니다(InfoQ가 소개한 AWS 예시). 반대로 요청을 세면 앞의 실습처럼 <strong>거부된 시도까지 한도를 갉아먹습니다.</strong> 저장소의 <code>cap_open_agent_prs_windowed</code> 예제가 일부러 response를 세는 이유입니다. 한도가 '돈'이면 request, '진행 중인 작업 수'면 response처럼 의미에 맞춰 고르고, 주석에 이유를 적어 두세요.</p>
+
+<p><strong>② 이벤트는 '도착한 순서'로만 보입니다.</strong> 공식 가이드에 이런 사례가 있습니다. 10:00에 권한이 취소됐지만 그 알림이 늦게 도착해서, 10:01 접근 요청이 ALLOW를 받습니다. 정책은 자기가 <em>본</em> 이벤트로만 판단하고, 나중에 알림이 와도 이미 내린 ALLOW는 되돌리지 않습니다. 취소·회수 같은 안전 이벤트일수록 전달이 빠르고 확실한 경로로 넣어야 합니다.</p>
+
+<p><strong>③ 이름이 조금만 달라도 조용히 뚫립니다.</strong> 이벤트에 <code>"Transfer"</code>라고 적고 정책에는 <code>Bank::Action::"Transfer"</code>라고 쓰면, 시간 조건은 아무것도 못 찾고 <strong>에러 없이</strong> 거짓이 됩니다. <code>forbid … when temporal</code>이라면 금지가 그냥 사라지는 셈입니다. 시간 조건과 Cedar 조건 양쪽에 필요한 필드는 두 곳 모두에 넣어야 한다는 경고도 README에 있습니다. 규칙마다 "통과해야 하는 trace"와 "막혀야 하는 trace"를 하나씩 만들어 <code>replay</code>로 돌리는 습관이 가장 싼 보험입니다.</p>
+
+<p><strong>④ 소수점은 반올림됩니다.</strong> AWS 문서에 따르면 AgentCore 게이트웨이는 판정 중인 호출의 금액을 소수점 넷째 자리로 반올림한 뒤 비교합니다. 그래서 "500.0 초과 금지"로 쓴 규칙은 500.00004를 통과시킵니다. Strands Box는 64비트 부동소수점으로 읽고 반올림하지 않습니다. 같은 정책이 집행 지점마다 다르게 동작할 수 있다는 뜻입니다. 돈은 <code>amount_cents</code> 같은 정수 필드로 다루세요.</p>
+
+<p><strong>⑤ 이력은 사라질 수 있습니다.</strong> Strands Box는 호출 이력을 약 1초마다 묶어서 저장합니다. 박스가 죽으면 마지막 몇 건이 사라지고, 이후 판정은 그 호출을 모른 채 내려집니다. 횟수 제한이 한 번 더 열릴 수 있다는 뜻입니다. 또 분석기는 "세션이 빈 이력으로 시작한다"고 가정하므로, 배포 전 호출이나 이전 버전 정책에서 생긴 이력은 고려하지 않습니다. Dogwood 참조 인터프리터의 메모리 이력도 크기 제한이 없고 재시작하면 날아갑니다. README가 직접 <strong>"프로덕션용이 아니다"</strong>라고 밝히고 있습니다.</p>
+
+<p><strong>⑥ 강제할 수 없는 규칙도 있습니다.</strong> SQL이나 셸 명령처럼 자유 텍스트로 된 입력은 구조가 없어서 Greenlight가 '강제 불가(Not enforceable)'로 표시합니다. 도구 이름도 입력값도 없는 HTTP 패스스루 요청은 아예 정책을 쓰지 않으며, enforce 모드에서는 직접 허용 정책을 넣지 않는 한 거부됩니다. 에이전트용 도구를 <strong>구조화된 입력을 받는 좁은 도구</strong>로 설계하면 정책도 쓰기 쉬워집니다. "만능 <code>run_sql</code> 하나보다 <code>get_order(order_id)</code> 여러 개"가 보안에도 유리합니다.</p>
+
+<p><strong>⑦ 처음부터 차단하지 마세요.</strong> 게이트웨이의 log only 모드로 먼저 돌려 "무엇을 막았을지"를 실제 트래픽에서 확인한 뒤 enforce로 올리세요. 정상 업무를 막는 규칙은 결국 누군가 통째로 꺼 버리게 만듭니다.</p>
+
+<h2 id="sec-8">8. 마무리 (TL;DR)</h2>
+
+<ul>
+  <li>위험은 종종 <strong>호출 하나가 아니라 호출의 순서</strong>에 있습니다. "기밀 데이터를 읽은 <em>뒤</em> 외부 통신"은 호출 하나만 보는 정책으로 막을 수 없습니다.</li>
+  <li>Dogwood는 Cedar에 <strong>과거만 보는 시간 조건</strong>을 더한 오픈소스 언어입니다. 연산자는 <code>formerly</code>·<code>previous</code>·<code>since</code> 셋, 집계는 <code>count</code>·<code>sum</code>, 창은 필수이며 기본 상한은 24시간입니다.</li>
+  <li>정책은 순수 Cedar로 낮춰지고, 시간 조건 자리는 런타임에 이력으로 채우는 <code>context.*</code> 슬롯이 됩니다. 인가기는 <strong>상태를 가지며</strong>, 에이전트 바깥에서 돕니다.</li>
+  <li>AWS Greenlight(12/1 프리뷰)는 LLM이 정책 초안을 쓰고 <strong>검증·시뮬레이션·분석·속성 검사·테스트</strong>로 확인한 뒤 사람이 승인하는 흐름입니다. 'Verified'는 명세를 지킨다는 뜻이지 명세가 옳다는 뜻은 아닙니다.</li>
+  <li>함정: <strong>request와 response 중 무엇을 셀지</strong>, 늦게 도착한 이벤트, 이름 불일치로 조용히 꺼지는 규칙, 금액 반올림, 사라지는 이력.</li>
+  <li>AWS를 안 쓰더라도 적용할 수 있습니다. 도구를 구조화하고, 모든 툴 호출을 세션별 이벤트로 남기고, 위험한 <strong>도구 조합</strong>을 목록으로 정리하는 데서 시작하세요.</li>
+</ul>
+
+<h2 id="sec-9">9. 참고 자료</h2>
+
+<ul>
+  <li><a href="https://docs.aws.amazon.com/greenlight/latest/userguide/what-is-greenlight.html" target="_blank" rel="noopener">What is AWS Greenlight for Agents? — AWS 공식 문서 (5종 검사, 집행 지점, 세션 헤더, 용어)</a></li>
+  <li><a href="https://docs.aws.amazon.com/greenlight/latest/userguide/limitations.html" target="_blank" rel="noopener">Limitations of AWS Greenlight for Agents — AWS 공식 문서 (검사 결과 6종, 반올림, Strands Box 이력 손실, 기록 가정)</a></li>
+  <li><a href="https://www.theregister.com/ai-and-ml/2026/12/01/aws-presents-a-new-way-to-rein-in-rogue-agents/5313531" target="_blank" rel="noopener">AWS presents a new way to rein in rogue agents — The Register (2026-12-01)</a></li>
+  <li><a href="https://geekwire.com/2026/with-greenlight-aws-is-using-math-to-keep-ai-agents-from-going-rogue" target="_blank" rel="noopener">With Greenlight, AWS is using math to keep AI agents from going rogue — GeekWire</a></li>
+  <li><a href="https://www.techtimes.com/articles/331996/20261202/ai-agent-guardrails-aws-warns-greenlight-rounds-dollar-limits-strands-box-crash-can-lose-calls.htm" target="_blank" rel="noopener">AWS Warns Greenlight Rounds Dollar Limits, Strands Box Crash Can Lose Calls — TechTimes (IEEE Spectrum 인터뷰 인용 포함)</a></li>
+  <li><a href="https://dev.to/damogallagher/aws-greenlight-preview-agent-rules-enforced-outside-the-agent-4kfg" target="_blank" rel="noopener">AWS Greenlight Preview: Agent Rules Enforced Outside the Agent — DEV Community</a></li>
+  <li><a href="https://github.com/dogwood-policy/dogwood" target="_blank" rel="noopener">dogwood-policy/dogwood — GitHub (README, 언어 가이드, 예제 정책·trace)</a></li>
+  <li><a href="https://www.infoq.com/news/2026/08/aws-dogwood-agent-policy/" target="_blank" rel="noopener">AWS Open-Sources Dogwood, Extending Cedar to Govern Sequences of Agent Tool Calls — InfoQ</a></li>
+  <li><a href="https://aws.amazon.com/blogs/opensource/introducing-dogwood-runtime-verification-for-ai-agents/" target="_blank" rel="noopener">Introducing Dogwood: runtime verification for AI agents — AWS Open Source Blog</a></li>
+  <li><a href="https://aws.amazon.com/blogs/opensource/introducing-the-dogwood-local-engine-temporal-governance-for-agent-actions/" target="_blank" rel="noopener">Introducing the Dogwood Local Engine: temporal governance for agent actions — AWS Open Source Blog</a></li>
+  <li><a href="https://www.cedarpolicy.com/" target="_blank" rel="noopener">Cedar 정책 언어 공식 사이트</a></li>
+  <li><a href="https://en.wikipedia.org/wiki/Runtime_verification" target="_blank" rel="noopener">Runtime verification — Wikipedia</a></li>
+  <li>🇰🇷 <a href="/posts/agent-guardrails-control-plane/">에이전트에게 실행 버튼을 맡기기 전에: 툴 호출을 통제하는 컨트롤 플레인 — 이 블로그의 이전 글</a></li>
+  <li>🇰🇷 <a href="/posts/prompt-injection-defense-agents/">믿을 수 없는 입력을 믿지 마라: 프롬프트 인젝션 방어 6가지 패턴 — 이 블로그의 이전 글</a></li>
+  <li>🇰🇷 <a href="/posts/workspace-mcp-server-side-approval/">Google Workspace MCP로 배우는 서버 주도 승인 — 이 블로그의 이전 글</a></li>
+</ul>

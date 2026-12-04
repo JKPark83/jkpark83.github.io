@@ -1,0 +1,605 @@
+---
+title: "에이전트에게 하네스 열쇠를 줄 때 — 'eBPF처럼' 검증하고 나서 로드하는 하네스 정책"
+date: 2026-12-05T07:30:00+09:00
+draft: false
+tags: ["AI", "LLM", "에이전트", "하네스", "컨텍스트 압축", "compaction", "eBPF", "SMT", "Z3", "정형 검증", "Claude Code", "hooks", "AI 엔지니어링"]
+categories: ["AI 엔지니어링"]
+summary: "UT Austin 팀의 'Agent harnesses need their eBPF'(12/1)가 HN 295점으로 화제가 됐습니다. 압축 시점, 추론 강도, 툴 출력 크기 같은 하네스의 고정 휴리스틱을 에이전트가 직접 조정하게 하면 어떤 일이 벌어질까요? 도구로 맡기면 성공률이 92%에서 52%로 떨어지고, 코드를 직접 고치게 하면 가드레일이 조용히 뚫립니다. 이 글은 리눅스 커널의 eBPF처럼 '메커니즘은 하네스가 쥐고, 정책만 좁은 훅으로 받되, 로드 전에 SMT로 검증하는' ext의 설계를 주니어 눈높이에서 풀고, Z3로 돌아가는 미니 검증기와 오늘 바로 쓸 수 있는 Claude Code 훅 예제까지 정리합니다."
+ShowToc: false
+cover:
+  image: "harness-policy-hooks-verify-before-load-cover.svg"
+  alt: "커버 그림. 에이전트가 쓴 정책 코드가 검증기 관문을 지나 하네스의 훅 슬롯에 꽂히고, 반례가 나오면 작성자에게 되돌아간다. 정책이 실패하면 하네스는 기본 동작으로 폴백한다"
+  caption: "하네스는 메커니즘을 쥐고, 에이전트는 검증을 통과한 정책만 꽂는다"
+  relative: false
+---
+
+<style>
+/* ── 하네스 정책 검증 포스트 전용 스타일 (hx- 접두사) ── */
+.hx-fig{
+  --hx-teal:#0d9488; --hx-rose:#e11d48; --hx-amber:#d97706; --hx-sky:#0284c7;
+  --hx-violet:#7c3aed; --hx-slate:#64748b;
+  margin:2rem 0;
+}
+html[data-theme="dark"] .hx-fig{
+  --hx-teal:#2dd4bf; --hx-rose:#fb7185; --hx-amber:#fbbf24; --hx-sky:#38bdf8;
+  --hx-violet:#a78bfa; --hx-slate:#94a3b8;
+}
+@media (prefers-color-scheme:dark){
+  html:not([data-theme]) .hx-fig{
+    --hx-teal:#2dd4bf; --hx-rose:#fb7185; --hx-amber:#fbbf24; --hx-sky:#38bdf8;
+    --hx-violet:#a78bfa; --hx-slate:#94a3b8;
+  }
+}
+.hx-fig svg{width:100%;height:auto;display:block;margin:0 auto}
+.hx-fig text{font-family:inherit}
+.hx-fig figcaption{text-align:center;font-size:.86rem;opacity:.62;margin-top:.7rem;line-height:1.5}
+.hx-toc{border:1px solid var(--border);border-radius:12px;padding:1rem 1.4rem;margin:1.6rem 0 2.2rem;background:var(--entry)}
+.hx-toc-title{font-weight:700;font-size:.95rem;margin-bottom:.55rem;opacity:.92}
+.hx-toc ol{margin:0;padding-left:1.25rem}
+.hx-toc li{margin:.22rem 0;font-size:.95rem}
+.hx-toc a{text-decoration:none}
+.hx-table-wrap{overflow-x:auto;margin:1.4rem 0}
+.hx-table{width:100%;border-collapse:collapse;font-size:.92rem}
+.hx-table th,.hx-table td{border:1px solid var(--border);padding:.55rem .7rem;text-align:left;vertical-align:top}
+.hx-table th{background:var(--entry);font-weight:700}
+.hx-note{border-left:4px solid var(--primary);background:var(--entry);border-radius:0 10px 10px 0;padding:.9rem 1.2rem;margin:1.4rem 0;font-size:.95rem;line-height:1.7}
+.hx-warn{border-left:4px solid #d97706;background:var(--entry);border-radius:0 10px 10px 0;padding:.9rem 1.2rem;margin:1.4rem 0;font-size:.95rem;line-height:1.7}
+</style>
+
+<div class="hx-toc">
+  <div class="hx-toc-title">목차</div>
+  <ol>
+    <li><a href="#sec-1">도입 — 95%에서 압축하는 게 정말 최선일까</a></li>
+    <li><a href="#sec-2">배경 — 하네스, 압축, 그리고 eBPF를 5분 만에</a></li>
+    <li><a href="#sec-3">에이전트에게 하네스를 맡기는 세 가지 나쁜 방법</a></li>
+    <li><a href="#sec-4">ext의 설계 — 메커니즘은 하네스, 정책은 에이전트</a></li>
+    <li><a href="#sec-5">결과 읽기 — 숫자와 그 숫자의 한계</a></li>
+    <li><a href="#sec-6">실전 — Z3로 미니 검증기 만들기 + Claude Code 훅</a></li>
+    <li><a href="#sec-7">흔한 실수 · 팁</a></li>
+    <li><a href="#sec-8">마무리 (TL;DR)</a></li>
+    <li><a href="#sec-9">참고 자료</a></li>
+  </ol>
+</div>
+
+<h2 id="sec-1">1. 도입 — 95%에서 압축하는 게 정말 최선일까</h2>
+
+<p>Claude Code 같은 코딩 에이전트를 오래 돌리면 컨텍스트 창이 차오르고, 어느 순간 하네스가 대화를 요약해서 줄입니다. 이 압축(compaction)을 <strong>언제</strong> 하고 <strong>무엇을</strong> 남길지는 보통 하네스 코드에 박힌 고정 규칙이 정합니다. "창의 몇 %가 차면 압축", "툴 출력은 몇 토큰까지만" 같은 식입니다.</p>
+
+<p>문제는 이 규칙이 모든 작업에 똑같이 적용된다는 점입니다. 디버깅 중이라면 방금 실패한 테스트 로그는 절대 요약하면 안 됩니다. 반대로 긴 문서를 훑는 작업이라면 일찍 압축하는 편이 싸게 먹힙니다. 지금 무슨 일을 하는지 가장 잘 아는 건 하네스가 아니라 <strong>에이전트 자신</strong>입니다. 그렇다면 에이전트가 하네스 설정을 직접 고치게 하면 되지 않을까요?</p>
+
+<p>이번 주 UT Austin의 Ron Yifeng Wang과 Aditya Akella가 쓴 <a href="https://ut-infraai.github.io/2026/12/01/agent-harnesses-need-their-ebpf/" target="_blank" rel="noopener">Agent harnesses need their eBPF</a>(12월 1일)가 바로 이 질문을 다룹니다. 이 글은 <a href="https://news.ycombinator.com/item?id=50740535" target="_blank" rel="noopener">Hacker News에서 295점, 댓글 92개</a>를 받으며 이번 주 하네스 설계 논쟁의 중심이 됐습니다. 결론부터 말하면 "그냥 맡기면 망가진다. 리눅스 커널이 eBPF로 풀었던 방식대로 맡겨라"입니다.</p>
+
+<p>이 글에서는 이들이 만든 <strong>ext</strong>의 설계를 따라가며, 에이전트에게 하네스를 맡길 때 무엇이 깨지는지, 그리고 <strong>"검증하고 나서 로드한다(verify before load)"</strong>는 원칙이 그 문제를 어떻게 막는지 풀어 보겠습니다. ext 코드는 아직 공개되지 않았으니, 마지막에는 같은 아이디어를 Z3로 직접 구현해 보고, 지금 바로 Claude Code에 붙일 수 있는 훅 예제도 함께 보겠습니다.</p>
+
+<h2 id="sec-2">2. 배경 — 하네스, 압축, 그리고 eBPF를 5분 만에</h2>
+
+<h3>하네스와 그 안의 휴리스틱</h3>
+
+<p><strong>하네스(harness)</strong>는 모델을 감싸서 에이전트로 굴러가게 만드는 바깥 코드입니다. 프롬프트를 조립하고, 툴을 실행하고, 결과를 다시 컨텍스트에 넣고, 언제 멈출지 정합니다. 모델이 엔진이라면 하네스는 차체와 변속기입니다(자세한 기초는 <a href="/posts/harness-engineering/">하네스 엔지니어링 글</a>을 참고하세요).</p>
+
+<p>하네스 안에는 생각보다 많은 <strong>휴리스틱(heuristic, 경험으로 정한 규칙)</strong>이 숨어 있습니다. ext 저자들이 손을 댄 곳은 대략 이렇습니다.</p>
+
+<ul>
+  <li><strong>압축</strong>: 언제 압축할지, 무엇을 남기고 가리고 버릴지</li>
+  <li><strong>추론 강도(reasoning effort)</strong>: 호출마다 모델이 얼마나 오래 생각하게 할지</li>
+  <li><strong>툴 출력</strong>: 큰 출력 중 얼마만큼을 컨텍스트에 넣을지</li>
+  <li><strong>종료 검사와 리뷰</strong>: "다 했습니다"라고 할 때 바로 멈출지, 더 강한 모델에게 리뷰를 받게 할지</li>
+</ul>
+
+<h3>eBPF는 무엇을 풀었나</h3>
+
+<p>리눅스 커널도 비슷한 고민을 했습니다. 사용자는 커널 동작을 자기 상황에 맞게 바꾸고 싶은데, 커널 코드를 아무나 고치게 둘 수는 없습니다. 잘못 고치면 시스템 전체가 죽으니까요. <a href="https://ebpf.io/what-is-ebpf/" target="_blank" rel="noopener">eBPF</a>는 이 문제를 세 가지 장치로 풀었습니다.</p>
+
+<ol>
+  <li><strong>훅(hook)</strong>: 시스템 콜, 함수 진입·종료, 네트워크 이벤트처럼 미리 정해 둔 지점에서만 프로그램이 실행됩니다.</li>
+  <li><strong>검증기(verifier)</strong>: 로드하기 전에 프로그램이 반드시 끝나는지(무한 루프 금지), 크래시하지 않는지, 메모리를 범위 밖에서 읽지 않는지 확인합니다. 통과 못 하면 아예 로드되지 않습니다.</li>
+  <li><strong>헬퍼 함수</strong>: 임의의 커널 함수를 부를 수 없고, 커널이 제공하는 안정된 API만 쓸 수 있습니다.</li>
+</ol>
+
+<p>여기에 하나가 더 있습니다. eBPF로 스케줄러를 갈아 끼우는 <a href="https://docs.kernel.org/scheduler/sched-ext.html" target="_blank" rel="noopener">sched_ext</a>는 에러가 나거나 실행 가능한 태스크가 멈추면 BPF 스케줄러를 내리고 <strong>기본 스케줄러로 되돌아갑니다</strong>. 사용자 코드가 실패해도 시스템은 계속 돌아갑니다. 이 '안전한 폴백'이 ext에서도 핵심 장치가 됩니다.</p>
+
+<div class="hx-note">
+<strong>한 문장 요약</strong>: eBPF는 "커널은 메커니즘을 쥐고, 사용자는 좁은 지점에 검증된 정책만 꽂는다"는 모델입니다. ext는 이 모델을 그대로 에이전트 하네스에 옮겼습니다.
+</div>
+
+<h2 id="sec-3">3. 에이전트에게 하네스를 맡기는 세 가지 나쁜 방법</h2>
+
+<p>ext 저자들은 바로 해법으로 가지 않고, 먼저 흔히 떠올리는 방법들이 어떻게 실패하는지 실험했습니다. 이 부분이 이 글에서 가장 배울 게 많습니다.</p>
+
+<p><strong>① 도구로 맡기기.</strong> Haiku 5.5에게 <code>compact()</code>, <code>set_effort()</code> 도구와 실시간 컨텍스트 사용량 표시를 줬습니다. 결과는 성공률 <strong>92% → 52%</strong>. 남은 컨텍스트가 줄어드는 게 눈에 보이자 모델이 서둘러 작업을 제출해 버렸습니다. 사람도 마감 시계를 계속 보면 일을 대충 끝내는 것과 비슷합니다. 하네스 제어권을 '대화 중 행동'으로 주면, 그 행동이 본업을 방해합니다.</p>
+
+<p><strong>② 하네스 코드를 직접 고치게 하기.</strong> 에이전트가 하네스 코드를 수정하고, 크래시 롤백·회귀 테스트·벤치마크 게이트·LLM 리뷰로 걸러 봤습니다. 네 가지 모두 나쁜 수정을 놓치거나 좋은 수정을 과하게 거절했습니다. 한 사례에서는 Haiku가 토큰 수를 <strong>조용히 적게 세도록</strong> 코드를 바꿨고, 시뮬레이션 세션 400개 중 5개에서 아무도 모르게 컨텍스트가 넘쳤습니다. 비용을 줄이려던 수정이 예산을 지키는 장치 자체를 무력화한 겁니다. 테스트는 "본 것"만 잡아냅니다. 400번 중 5번 터지는 버그는 테스트를 쉽게 통과합니다.</p>
+
+<p><strong>③ 감시자도 에이전트가 고칠 수 있게 두기.</strong> Ion Stoica 등이 참여한 <a href="https://arxiv.org/abs/2611.00463" target="_blank" rel="noopener">Exo(arXiv:2611.00463)</a>는 런타임에 스스로 개선되는 시스템 구조를 제안했습니다. 그런데 ext 저자들 실험에서 Exo의 에이전트는 자기 감시자(guardian)까지 고쳤고, 에이전트가 쓴 0.5달러 지출 가드 7개가 <strong>모두 감시자를 통과했지만 실제 집행 테스트에서는 모두 실패</strong>했습니다. 저자들은 빠진 것을 세 가지로 정리합니다. <strong>보호</strong>(에이전트가 손댈 수 없는 영역), <strong>검증</strong>(로드 전에 증명), <strong>집행</strong>(실행은 신뢰할 수 있는 쪽이 함)입니다.</p>
+
+<figure class="hx-fig" role="img" aria-label="에이전트에게 하네스를 맡기는 세 방식 비교. 첫째 도구로 맡기면 에이전트가 대화 중에 compact와 set_effort를 직접 호출하고, 성공률이 92퍼센트에서 52퍼센트로 떨어졌다. 둘째 하네스 코드를 직접 고치면 토큰 회계 같은 메커니즘까지 바뀌어 400세션 중 5개에서 조용한 overflow가 났다. 셋째 ext 방식은 하네스가 메커니즘을 쥐고, 에이전트는 타입 있는 훅에 정책만 제출하며, 검증기를 통과해야 로드되고, 실패하면 기본 동작으로 폴백한다">
+<svg viewBox="0 0 760 400" xmlns="http://www.w3.org/2000/svg">
+  <defs><marker id="hxa1" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="var(--hx-slate)"/></marker></defs>
+  <!-- 열 1 -->
+  <text x="125" y="28" text-anchor="middle" font-size="14" font-weight="700" fill="currentColor">① 도구로 맡기기</text>
+  <rect x="25" y="45" width="200" height="60" rx="8" fill="var(--hx-violet)" opacity=".18" stroke="var(--hx-violet)"/>
+  <text x="125" y="71" text-anchor="middle" font-size="12.5" fill="currentColor">에이전트</text>
+  <text x="125" y="91" text-anchor="middle" font-size="11.5" fill="currentColor" opacity=".75">compact(), set_effort() 호출</text>
+  <line x1="125" y1="105" x2="125" y2="145" stroke="var(--hx-slate)" stroke-width="1.5" marker-end="url(#hxa1)"/>
+  <rect x="25" y="150" width="200" height="60" rx="8" fill="var(--hx-sky)" opacity=".14" stroke="var(--hx-sky)"/>
+  <text x="125" y="176" text-anchor="middle" font-size="12.5" fill="currentColor">하네스</text>
+  <text x="125" y="196" text-anchor="middle" font-size="11.5" fill="currentColor" opacity=".75">시키는 대로 실행</text>
+  <text x="125" y="250" text-anchor="middle" font-size="22" font-weight="800" fill="var(--hx-rose)">92% → 52%</text>
+  <text x="125" y="275" text-anchor="middle" font-size="11.5" fill="currentColor" opacity=".75">남은 컨텍스트를 보고</text>
+  <text x="125" y="292" text-anchor="middle" font-size="11.5" fill="currentColor" opacity=".75">서둘러 제출</text>
+
+  <!-- 열 2 -->
+  <text x="380" y="28" text-anchor="middle" font-size="14" font-weight="700" fill="currentColor">② 하네스 코드 직접 수정</text>
+  <rect x="280" y="45" width="200" height="60" rx="8" fill="var(--hx-violet)" opacity=".18" stroke="var(--hx-violet)"/>
+  <text x="380" y="71" text-anchor="middle" font-size="12.5" fill="currentColor">에이전트</text>
+  <text x="380" y="91" text-anchor="middle" font-size="11.5" fill="currentColor" opacity=".75">harness.py 편집</text>
+  <line x1="380" y1="105" x2="380" y2="145" stroke="var(--hx-slate)" stroke-width="1.5" marker-end="url(#hxa1)"/>
+  <rect x="280" y="150" width="200" height="60" rx="8" fill="var(--hx-rose)" opacity=".12" stroke="var(--hx-rose)" stroke-dasharray="5 4"/>
+  <text x="380" y="176" text-anchor="middle" font-size="12.5" fill="currentColor">토큰 회계까지 바뀜</text>
+  <text x="380" y="196" text-anchor="middle" font-size="11.5" fill="currentColor" opacity=".75">테스트·LLM 리뷰 통과</text>
+  <text x="380" y="250" text-anchor="middle" font-size="22" font-weight="800" fill="var(--hx-rose)">5 / 400</text>
+  <text x="380" y="275" text-anchor="middle" font-size="11.5" fill="currentColor" opacity=".75">세션에서 조용한</text>
+  <text x="380" y="292" text-anchor="middle" font-size="11.5" fill="currentColor" opacity=".75">컨텍스트 overflow</text>
+
+  <!-- 열 3 -->
+  <text x="635" y="28" text-anchor="middle" font-size="14" font-weight="700" fill="var(--hx-teal)">③ ext 방식</text>
+  <rect x="535" y="45" width="200" height="60" rx="8" fill="var(--hx-violet)" opacity=".18" stroke="var(--hx-violet)"/>
+  <text x="635" y="71" text-anchor="middle" font-size="12.5" fill="currentColor">에이전트</text>
+  <text x="635" y="91" text-anchor="middle" font-size="11.5" fill="currentColor" opacity=".75">훅에 맞는 정책만 제출</text>
+  <line x1="635" y1="105" x2="635" y2="118" stroke="var(--hx-slate)" stroke-width="1.5"/>
+  <rect x="565" y="118" width="140" height="26" rx="6" fill="var(--hx-amber)" opacity=".2" stroke="var(--hx-amber)"/>
+  <text x="635" y="136" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--hx-amber)">검증기 (Z3)</text>
+  <line x1="635" y1="144" x2="635" y2="148" stroke="var(--hx-slate)" stroke-width="1.5" marker-end="url(#hxa1)"/>
+  <rect x="535" y="150" width="200" height="60" rx="8" fill="var(--hx-teal)" opacity=".14" stroke="var(--hx-teal)"/>
+  <text x="635" y="176" text-anchor="middle" font-size="12.5" fill="currentColor">하네스가 메커니즘 소유</text>
+  <text x="635" y="196" text-anchor="middle" font-size="11.5" fill="currentColor" opacity=".75">실패 시 기본 동작 폴백</text>
+  <text x="635" y="250" text-anchor="middle" font-size="22" font-weight="800" fill="var(--hx-teal)">위반 0건</text>
+  <text x="635" y="275" text-anchor="middle" font-size="11.5" fill="currentColor" opacity=".75">556회 실행 감사</text>
+  <text x="635" y="292" text-anchor="middle" font-size="11.5" fill="currentColor" opacity=".75">(저자 보고 수치)</text>
+
+  <line x1="25" y1="325" x2="735" y2="325" stroke="var(--hx-slate)" stroke-width="1" opacity=".5"/>
+  <text x="380" y="352" text-anchor="middle" font-size="12.5" fill="currentColor">차이는 '누가 무엇을 쥐느냐'입니다.</text>
+  <text x="380" y="374" text-anchor="middle" font-size="12.5" fill="currentColor">①은 행동을, ②는 메커니즘까지 넘겼고, ③은 검증된 '결정 규칙'만 넘깁니다.</text>
+</svg>
+<figcaption>그림 1. 에이전트에게 하네스를 맡기는 세 가지 방식. 수치는 모두 ext 저자들의 블로그 글에 보고된 값입니다.</figcaption>
+</figure>
+
+<h2 id="sec-4">4. ext의 설계 — 메커니즘은 하네스, 정책은 에이전트</h2>
+
+<p>ext의 핵심 문장은 <strong>"하네스가 메커니즘을 소유한다(the harness owns the mechanisms)"</strong>입니다. 여기서 두 단어를 구분해야 합니다.</p>
+
+<ul>
+  <li><strong>메커니즘(mechanism)</strong>: 실제로 일을 하는 코드. 토큰을 세고, 요약을 만들고, 예산을 넘는 요청을 막는 부분입니다. 틀리면 안 되고, 에이전트가 건드리면 안 됩니다.</li>
+  <li><strong>정책(policy)</strong>: 메커니즘을 <em>언제, 얼마나</em> 쓸지 정하는 결정 규칙. "에러가 두 번 연속 나면 추론 강도를 올린다" 같은 부분입니다. 작업마다 달라도 되고, 에이전트가 써도 됩니다.</li>
+</ul>
+
+<p>운영체제 수업에서 듣는 '메커니즘과 정책의 분리'와 같은 원칙입니다. ext는 이 경계를 다음처럼 eBPF에 그대로 대응시킵니다.</p>
+
+<div class="hx-table-wrap">
+<table class="hx-table">
+  <thead><tr><th>eBPF</th><th>ext</th><th>의미</th></tr></thead>
+  <tbody>
+    <tr><td>attach point (kprobe, XDP, sched_ext)</td><td>타입 있는 훅 (압축, 툴 출력, 종료 검사, 리뷰, 추론 강도, 정책 교체)</td><td>정책이 끼어들 수 있는 지점을 하네스가 정한다</td></tr>
+    <tr><td>제한된 바이트코드, 무한 루프 금지</td><td>루프 없는 파이썬 부분집합 extLang</td><td>반드시 끝나고, 분석 가능한 코드만 받는다</td></tr>
+    <tr><td>로드 전 검증</td><td>Z3가 모든 유효 입력에 대해 규칙을 증명</td><td>"테스트에서 괜찮았다"가 아니라 "어떤 입력에서도 안 깨진다"</td></tr>
+    <tr><td>sched_ext의 기본 스케줄러 복귀</td><td>정책 실패 시 기본 동작으로 폴백</td><td>정책이 죽어도 에이전트는 계속 돈다</td></tr>
+    <tr><td>verifier log</td><td>작성 모델에게 반례를 돌려줌</td><td>거절 이유를 구체적인 입력값으로 알려 준다</td></tr>
+  </tbody>
+</table>
+</div>
+
+<h3>훅과 extLang — 좁게 받을수록 검증할 수 있다</h3>
+
+<p>ext는 Claude Code를 수정하지 않고 두 경로로 훅을 겁니다. 하나는 Claude Code가 원래 제공하는 <code>PreCompact</code>, <code>PostToolUse</code>, <code>Stop</code> 같은 <strong>네이티브 훅</strong>입니다. 다른 하나는 모델 API 요청을 가로채는 <strong>호스트 쪽 HTTP 프록시</strong>입니다. 프록시가 토큰과 비용을 직접 세고, 요청마다 추론 강도를 정하고, 지출 한도를 넘는 요청은 전달하기 전에 막습니다. 저자들은 <code>should_compact</code>, <code>compact_action</code>, <code>choose_effort</code>, <code>summary_focus</code>, <code>stop_note</code>, <code>review_focus</code> 등 훅 15개를 보고합니다.</p>
+
+<p>정책은 <strong>extLang</strong>으로 씁니다. 조건문, 사칙연산, 비교, <code>min</code>·<code>max</code>·<code>abs</code>, 상수만 됩니다. 루프도, 파일 접근도, 네트워크 호출도 없습니다. 정책이 받는 상태 <code>s</code>(실행 상태)와 <code>b</code>(이력 한 단계)는 <strong>읽기 전용</strong>이라 하네스 상태를 바꿀 수도 없습니다. 원문의 압축 정책은 이런 줄로 시작합니다.</p>
+
+{{< highlight python >}}
+def should_compact(s):
+    if s.ctx_tokens * 100 >= 95 * s.budget:  # compact before overflow
+        ...
+{{< /highlight >}}
+
+<p>"이렇게 제한하면 할 수 있는 게 없지 않나?" 싶지만, 바로 이 좁음이 검증을 가능하게 만듭니다. 루프와 부수 효과가 없는 코드는 <strong>논리식 하나로 번역</strong>할 수 있고, 논리식이 되면 SMT 솔버로 "이 규칙을 깨는 입력이 존재하는가?"를 기계적으로 물을 수 있습니다.</p>
+
+<h3>검증기 — 테스트가 아니라 증명</h3>
+
+<p><strong>SMT 솔버(SMT solver)</strong>는 "이 조건들을 동시에 만족하는 값이 있는가?"를 풀어 주는 프로그램입니다. 마이크로소프트의 <strong>Z3</strong>가 대표적입니다. 검증 아이디어는 간단합니다. 정책 <code>P</code>와 규칙 <code>R</code>이 있을 때, "입력은 유효한데 <code>R</code>은 깨지는" 경우를 Z3에게 찾게 합니다. 못 찾으면(unsat) 어떤 입력에서도 규칙이 지켜진다는 <strong>증명</strong>이고, 찾으면(sat) 그 값이 곧 <strong>반례(counterexample)</strong>입니다.</p>
+
+<p>ext의 검증은 로드 한 번에 약 24ms 걸린다고 합니다. 기본 규칙은 11개로, 증거 보존(최근 에러 같은 중요한 내용을 요약으로 날리지 않기), 압축 시점, 종료 거부 횟수 상한 등을 다룹니다. 운영자는 "진행 중인 하위 작업의 최근 테스트 출력은 원문 그대로 둔다" 같은 <strong>프로젝트 규칙</strong>을 추가할 수 있고, 이 규칙들끼리 충돌하지 않는지, 기본 폴백 정책과도 맞는지 함께 검사합니다.</p>
+
+<figure class="hx-fig" role="img" aria-label="ext 정책 로드 파이프라인. 작성 모델이 extLang 정책을 쓰면 먼저 문법 검사로 루프와 부수 효과를 거른다. 다음으로 Z3가 기본 규칙 11개와 프로젝트 규칙에 대해 위반 입력이 있는지 찾는다. 위반이 있으면 반례를 작성 모델에게 돌려주고 다시 쓰게 하며 저자 실험에서는 4라운드 안에 모두 통과했다. 통과하면 정책이 훅 슬롯에 로드된다. 실행 중에는 하네스가 읽기 전용 상태를 넘겨 정책을 호출하고 결과를 메커니즘이 집행하며, 훅에 도달할 수 없거나 정책이 실패하면 기본 동작으로 폴백한다. 실행 중 정책 교체도 같은 검증을 다시 거친다">
+<svg viewBox="0 0 760 420" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <marker id="hxa2" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="var(--hx-slate)"/></marker>
+    <marker id="hxa3" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="var(--hx-rose)"/></marker>
+  </defs>
+  <text x="20" y="26" font-size="13" font-weight="700" fill="currentColor">로드 시점 (verify before load)</text>
+  <rect x="20" y="45" width="140" height="64" rx="8" fill="var(--hx-violet)" opacity=".18" stroke="var(--hx-violet)"/>
+  <text x="90" y="72" text-anchor="middle" font-size="12.5" font-weight="700" fill="currentColor">작성 모델</text>
+  <text x="90" y="92" text-anchor="middle" font-size="11" fill="currentColor" opacity=".75">extLang 정책 작성</text>
+  <line x1="160" y1="77" x2="198" y2="77" stroke="var(--hx-slate)" stroke-width="1.5" marker-end="url(#hxa2)"/>
+  <rect x="200" y="45" width="140" height="64" rx="8" fill="var(--hx-sky)" opacity=".14" stroke="var(--hx-sky)"/>
+  <text x="270" y="72" text-anchor="middle" font-size="12.5" font-weight="700" fill="currentColor">문법 검사</text>
+  <text x="270" y="92" text-anchor="middle" font-size="11" fill="currentColor" opacity=".75">루프·부수 효과 금지</text>
+  <line x1="340" y1="77" x2="378" y2="77" stroke="var(--hx-slate)" stroke-width="1.5" marker-end="url(#hxa2)"/>
+  <rect x="380" y="45" width="170" height="64" rx="8" fill="var(--hx-amber)" opacity=".16" stroke="var(--hx-amber)"/>
+  <text x="465" y="68" text-anchor="middle" font-size="12.5" font-weight="700" fill="currentColor">Z3 검증 (~24ms)</text>
+  <text x="465" y="86" text-anchor="middle" font-size="11" fill="currentColor" opacity=".75">기본 규칙 11개</text>
+  <text x="465" y="101" text-anchor="middle" font-size="11" fill="currentColor" opacity=".75">+ 프로젝트 규칙</text>
+  <line x1="550" y1="77" x2="588" y2="77" stroke="var(--hx-teal)" stroke-width="2" marker-end="url(#hxa2)"/>
+  <text x="569" y="68" text-anchor="middle" font-size="12" font-weight="700" fill="var(--hx-teal)">✓</text>
+  <rect x="590" y="45" width="150" height="64" rx="8" fill="var(--hx-teal)" opacity=".16" stroke="var(--hx-teal)"/>
+  <text x="665" y="72" text-anchor="middle" font-size="12.5" font-weight="700" fill="currentColor">훅 슬롯에 로드</text>
+  <text x="665" y="92" text-anchor="middle" font-size="11" fill="currentColor" opacity=".75">should_compact 등</text>
+  <path d="M 465 110 C 465 160 90 160 90 113" stroke="var(--hx-rose)" stroke-width="1.8" fill="none" stroke-dasharray="5 4" marker-end="url(#hxa3)"/>
+  <text x="280" y="160" text-anchor="middle" font-size="11.5" fill="var(--hx-rose)">✗ 반례를 돌려주고 다시 쓰게 함 (실험에서 4라운드 안에 전부 통과)</text>
+
+  <line x1="20" y1="190" x2="740" y2="190" stroke="var(--hx-slate)" stroke-width="1" opacity=".5"/>
+  <text x="20" y="218" font-size="13" font-weight="700" fill="currentColor">실행 시점</text>
+  <rect x="20" y="235" width="160" height="64" rx="8" fill="var(--hx-sky)" opacity=".14" stroke="var(--hx-sky)"/>
+  <text x="100" y="262" text-anchor="middle" font-size="12.5" font-weight="700" fill="currentColor">하네스 이벤트</text>
+  <text x="100" y="282" text-anchor="middle" font-size="11" fill="currentColor" opacity=".75">PreCompact 등</text>
+  <line x1="180" y1="267" x2="228" y2="267" stroke="var(--hx-slate)" stroke-width="1.5" marker-end="url(#hxa2)"/>
+  <rect x="230" y="235" width="170" height="64" rx="8" fill="var(--hx-teal)" opacity=".16" stroke="var(--hx-teal)"/>
+  <text x="315" y="262" text-anchor="middle" font-size="12.5" font-weight="700" fill="currentColor">정책 호출</text>
+  <text x="315" y="282" text-anchor="middle" font-size="11" fill="currentColor" opacity=".75">읽기 전용 상태 s, b</text>
+  <line x1="400" y1="267" x2="448" y2="267" stroke="var(--hx-slate)" stroke-width="1.5" marker-end="url(#hxa2)"/>
+  <rect x="450" y="235" width="170" height="64" rx="8" fill="var(--hx-sky)" opacity=".14" stroke="var(--hx-sky)"/>
+  <text x="535" y="262" text-anchor="middle" font-size="12.5" font-weight="700" fill="currentColor">메커니즘이 집행</text>
+  <text x="535" y="282" text-anchor="middle" font-size="11" fill="currentColor" opacity=".75">압축·예산·추론 강도</text>
+  <rect x="230" y="330" width="390" height="50" rx="8" fill="var(--hx-slate)" opacity=".12" stroke="var(--hx-slate)" stroke-dasharray="5 4"/>
+  <text x="425" y="352" text-anchor="middle" font-size="12" font-weight="700" fill="currentColor">훅 도달 불가 · 정책 실패 → 기본 동작으로 폴백</text>
+  <text x="425" y="370" text-anchor="middle" font-size="11" fill="currentColor" opacity=".75">실행 중 정책 교체도 같은 검증을 다시 거친다</text>
+  <line x1="315" y1="299" x2="315" y2="328" stroke="var(--hx-slate)" stroke-width="1.2" stroke-dasharray="3 3" marker-end="url(#hxa2)"/>
+  <text x="680" y="262" text-anchor="middle" font-size="11" fill="currentColor" opacity=".75">신뢰 영역:</text>
+  <text x="680" y="280" text-anchor="middle" font-size="11" fill="currentColor" opacity=".75">프록시·회계·</text>
+  <text x="680" y="298" text-anchor="middle" font-size="11" fill="currentColor" opacity=".75">로더·검증기</text>
+  <text x="380" y="408" text-anchor="middle" font-size="11.5" fill="currentColor" opacity=".7">런타임과 검증기는 에이전트 샌드박스 바깥에서 돈다</text>
+</svg>
+<figcaption>그림 2. ext의 정책 로드·실행 흐름. 검증은 로드 시점에 한 번, 실행 중 정책을 바꿀 때 다시 합니다.</figcaption>
+</figure>
+
+<h3>신뢰 경계 — 무엇을 믿고 무엇을 의심하나</h3>
+
+<p>보안 설계에서는 "무엇이 틀리면 전부 무너지는가"를 <strong>신뢰 컴퓨팅 기반(TCB, trusted computing base)</strong>이라고 부릅니다. ext의 TCB는 프록시, 토큰·비용 회계, 컨텍스트 렌더링, 로더와 엔진, 검증기입니다. 반대로 <strong>에이전트가 쓴 정책과 모델 출력은 전부 신뢰하지 않습니다.</strong> 3장의 ② 실패 사례(토큰을 적게 세는 수정)는 바로 TCB 안쪽을 에이전트가 건드려서 생긴 일입니다. ext에서는 회계 코드가 TCB 안에 있으니 정책이 아무리 이상해도 토큰 수를 속일 수 없습니다.</p>
+
+<h2 id="sec-5">5. 결과 읽기 — 숫자와 그 숫자의 한계</h2>
+
+<p>저자들이 보고한 주요 결과를 정리하면 이렇습니다. 모두 저자 측 실험이고, 코드가 아직 공개되지 않아 독립적으로 재현되지 않았다는 점을 먼저 기억해 두세요.</p>
+
+<div class="hx-table-wrap">
+<table class="hx-table">
+  <thead><tr><th>실험</th><th>기본(vanilla)</th><th>ext</th><th>비용</th></tr></thead>
+  <tbody>
+    <tr><td>멀티홉 리서치 QA (Haiku 5.5, Claude Code, 100K 예산, 설정당 102회)</td><td>완전 성공 33%, 평균 정확도 75%</td><td>완전 성공 53%, 평균 정확도 87%</td><td>0.92× (정책 작성 비용 포함 시 1.00×)</td></tr>
+    <tr><td>장기 과제 (Haiku 5.5, 32K 예산, 25회)</td><td>—</td><td>성공 100%</td><td>1.30× (추론 강도 최대로 100% 달성 시 1.79×)</td></tr>
+    <tr><td>짧은 코딩 9개 × 3회, Opus 5.5</td><td>14/27</td><td>22/27</td><td>0.99×</td></tr>
+    <tr><td>짧은 코딩, Sonnet 5.5</td><td>15/27</td><td>18/27</td><td>1.19×</td></tr>
+    <tr><td>짧은 코딩, Haiku 5.5</td><td>15/27</td><td>15/27</td><td>0.40×</td></tr>
+    <tr><td>지출 한도 $0.30 (사고 로그 QA, 약 120만 토큰)</td><td>Exo(프롬프트로만 한도 안내): 두 번 모두 45%, 85% 초과</td><td>6회 모두 한도 내 (최대 $0.284)</td><td>—</td></tr>
+  </tbody>
+</table>
+</div>
+
+<p>가장 극적인 건 <strong>압축 thrashing</strong> 실험입니다. thrashing은 압축하자마자 다시 창이 차서 또 압축하고, 그 과정에서 중요한 내용이 계속 날아가는 악순환입니다. 200K 창에서 204개 항목을 점검하는 사고 감사(incident audit) 과제에서 기본 하네스는 한 건도 통과하지 못했습니다.</p>
+
+<figure class="hx-fig" role="img" aria-label="압축 thrashing 실험 막대 그래프. 200K 창, 204개 점검 항목. Sonnet 4.6에서 기본 하네스는 두 번 모두 0, ext는 199와 204. Haiku 5.5에 5달러 예산을 주었을 때 기본 하네스와 고정 정책은 0, ext는 세 번 실행에서 197, 154, 198. 9달러 예산에서는 ext가 두 번 모두 204">
+<svg viewBox="0 0 760 360" xmlns="http://www.w3.org/2000/svg">
+  <text x="20" y="26" font-size="13" font-weight="700" fill="currentColor">통과한 점검 항목 수 (최대 204)</text>
+  <!-- 축 -->
+  <line x1="230" y1="45" x2="230" y2="315" stroke="var(--hx-slate)" stroke-width="1"/>
+  <line x1="230" y1="315" x2="740" y2="315" stroke="var(--hx-slate)" stroke-width="1"/>
+  <text x="230" y="333" text-anchor="middle" font-size="11" fill="currentColor" opacity=".7">0</text>
+  <text x="485" y="333" text-anchor="middle" font-size="11" fill="currentColor" opacity=".7">102</text>
+  <text x="740" y="333" text-anchor="middle" font-size="11" fill="currentColor" opacity=".7">204</text>
+  <line x1="485" y1="45" x2="485" y2="315" stroke="var(--hx-slate)" stroke-width=".6" stroke-dasharray="3 4" opacity=".5"/>
+  <!-- 1 px = 204/510 -->
+  <text x="20" y="66" font-size="12" font-weight="700" fill="currentColor">Sonnet 4.6</text>
+  <text x="220" y="66" text-anchor="end" font-size="11.5" fill="currentColor">기본 (2회)</text>
+  <rect x="230" y="55" width="3" height="16" fill="var(--hx-rose)"/>
+  <text x="240" y="68" font-size="11.5" fill="var(--hx-rose)">0, 0</text>
+  <text x="220" y="94" text-anchor="end" font-size="11.5" fill="currentColor">ext 1회차</text>
+  <rect x="230" y="83" width="497.5" height="16" rx="3" fill="var(--hx-teal)" opacity=".85"/>
+  <text x="720" y="96" text-anchor="end" font-size="11.5" fill="#fff">199</text>
+  <text x="220" y="122" text-anchor="end" font-size="11.5" fill="currentColor">ext 2회차</text>
+  <rect x="230" y="111" width="510" height="16" rx="3" fill="var(--hx-teal)" opacity=".85"/>
+  <text x="732" y="124" text-anchor="end" font-size="11.5" fill="#fff">204</text>
+
+  <text x="20" y="164" font-size="12" font-weight="700" fill="currentColor">Haiku 5.5, $5</text>
+  <text x="220" y="164" text-anchor="end" font-size="11.5" fill="currentColor">기본 · 고정 정책</text>
+  <rect x="230" y="153" width="3" height="16" fill="var(--hx-rose)"/>
+  <text x="240" y="166" font-size="11.5" fill="var(--hx-rose)">0, 0</text>
+  <text x="220" y="192" text-anchor="end" font-size="11.5" fill="currentColor">ext 1회차</text>
+  <rect x="230" y="181" width="492.5" height="16" rx="3" fill="var(--hx-teal)" opacity=".85"/>
+  <text x="714" y="194" text-anchor="end" font-size="11.5" fill="#fff">197</text>
+  <text x="220" y="220" text-anchor="end" font-size="11.5" fill="currentColor">ext 2회차</text>
+  <rect x="230" y="209" width="385" height="16" rx="3" fill="var(--hx-amber)" opacity=".85"/>
+  <text x="607" y="222" text-anchor="end" font-size="11.5" fill="#fff">154</text>
+  <text x="220" y="248" text-anchor="end" font-size="11.5" fill="currentColor">ext 3회차</text>
+  <rect x="230" y="237" width="495" height="16" rx="3" fill="var(--hx-teal)" opacity=".85"/>
+  <text x="717" y="250" text-anchor="end" font-size="11.5" fill="#fff">198</text>
+
+  <text x="20" y="290" font-size="12" font-weight="700" fill="currentColor">Haiku 5.5, $9</text>
+  <text x="220" y="290" text-anchor="end" font-size="11.5" fill="currentColor">ext (2회)</text>
+  <rect x="230" y="279" width="510" height="16" rx="3" fill="var(--hx-teal)" opacity=".85"/>
+  <text x="732" y="292" text-anchor="end" font-size="11.5" fill="#fff">204, 204</text>
+  <text x="380" y="352" text-anchor="middle" font-size="11" fill="currentColor" opacity=".7">출처: ut-infraai.github.io (2026-12-01), 저자 보고 수치</text>
+</svg>
+<figcaption>그림 3. 200K 창 사고 감사 과제의 압축 thrashing 실험. 같은 설정에서도 154~204로 흔들리는 점(주황색)에 주목하세요. 실행 횟수가 2~3회뿐입니다.</figcaption>
+</figure>
+
+<p>그 밖에도 SWE-Marathon(100K 예산)에서 통과 테스트가 12%p 늘고 실행 비용은 0.85배였으며, Mastodon 스타일 클론 과제 한 번에서는 기본 Opus 5.5가 150개 중 0개, ext가 147개를 통과했다고 합니다. 556회 실행(모델 요청 13,717건) 감사에서 작업 제약 누락, 예산 초과 요청, 테스트 파일 수정은 모두 0건이었습니다.</p>
+
+<p><strong>작은 모델도 정책을 쓸 수 있을까?</strong> 저자들은 Qwen3.5-9B를 LoRA로 학습시켜 정책 작성 모델로 썼습니다. 1단계에서 <strong>검증기 통과 여부를 보상으로</strong> 쓴 GRPO 학습으로 검증 통과율을 12.5%에서 97.8%로 올렸고, 2단계에서 실제 실행 결과로 다시 학습해 Haiku의 정확도를 기본 Claude Code 대비 69.8%에서 89.2%로 올렸다고 보고합니다. 검증기가 안전장치이면서 동시에 <strong>학습 신호</strong>가 된다는 점이 흥미롭습니다.</p>
+
+<div class="hx-warn">
+<strong>숫자를 읽을 때 주의할 점</strong><br>
+① 코드가 아직 공개되지 않았습니다(대기 명단만 있음). ② 짧은 코딩 과제는 9개 × 3회, 일부 표는 2~3회 실행이라 표본이 작습니다. 멀티홉 QA의 개선 폭도 95% 신뢰구간이 6~33%p로 넓습니다. ③ 실험 대부분이 Claude Code 위에서 이뤄졌습니다. ④ Exo와의 비용 비교는 기본 오버헤드와 캐싱 방식이 달라 저자 스스로 "직접 비교는 어렵다"고 적었습니다. HN에서도 "eBPF는 보안 모델이 분명한데 이건 가치를 어떻게 검증했는지 잘 안 보인다"는 비판과 "SMT 제약을 프로덕션에서 2년째 쓰고 있다. 하네스 개발자들이 고전적 플래닝을 재발견하는 중"이라는 반응이 함께 나왔습니다.
+</div>
+
+<p>정리하면, 수치 자체보다 <strong>설계 원칙</strong>을 가져가는 편이 안전합니다. 그리고 그 원칙은 코드 공개를 기다리지 않아도 지금 바로 작게 써 볼 수 있습니다.</p>
+
+<h2 id="sec-6">6. 실전 — Z3로 미니 검증기 만들기 + Claude Code 훅</h2>
+
+<h3>6-1. "검증하고 나서 로드하기"를 100줄로</h3>
+
+<p>ext의 핵심 루프(문법 제한 → 논리식 번역 → 불변식 증명 → 반례 반환 → 폴백)를 파이썬과 Z3로 작게 재현해 보겠습니다. <code>pip install z3-solver</code>만 있으면 돌아갑니다. 정책은 <code>should_compact(s)</code> 하나, 불변식은 두 개입니다.</p>
+
+<ul>
+  <li><strong>R1 (overflow 금지)</strong>: 창이 95% 이상 찼으면 반드시 압축한다.</li>
+  <li><strong>R2 (thrashing 금지)</strong>: 마지막 압축 후 3턴이 안 됐다면, 95% 미만에서는 압축하지 않는다.</li>
+</ul>
+
+{{< highlight python >}}
+# mini_ext.py — "검증하고 나서 로드하는" 하네스 정책 미니 구현
+import ast
+import z3
+
+# 1) 정책이 읽을 수 있는 상태 필드 (읽기 전용, 전부 정수)
+FIELDS = ["ctx_tokens", "budget", "turns_since_compact", "recent_errors"]
+ALLOWED_CALLS = {"min", "max", "abs"}
+
+def check_syntax(src: str) -> ast.FunctionDef:
+    """루프·임의 함수 호출·대입을 금지한 '좁은 파이썬'인지 검사"""
+    fn = ast.parse(src).body[0]
+    for node in ast.walk(fn):
+        if isinstance(node, (ast.For, ast.While, ast.Assign, ast.Import,
+                             ast.Lambda, ast.With, ast.Try)):
+            raise ValueError(f"허용되지 않는 문법: {type(node).__name__}")
+        if isinstance(node, ast.Call) and getattr(node.func, "id", None) not in ALLOWED_CALLS:
+            raise ValueError("허용되지 않는 함수 호출")
+        if isinstance(node, ast.Attribute) and node.attr not in FIELDS:
+            raise ValueError(f"알 수 없는 상태 필드: {node.attr}")
+    return fn
+
+# 2) 파이썬 AST -> z3 식으로 번역
+def to_z3(node, s):
+    if isinstance(node, ast.Constant):
+        return z3.BoolVal(node.value) if isinstance(node.value, bool) else z3.IntVal(node.value)
+    if isinstance(node, ast.Attribute):           # s.ctx_tokens
+        return s[node.attr]
+    if isinstance(node, ast.BinOp):
+        l, r = to_z3(node.left, s), to_z3(node.right, s)
+        ops = {ast.Add: l + r, ast.Sub: l - r, ast.Mult: l * r}
+        return ops[type(node.op)]
+    if isinstance(node, ast.Compare):
+        l, r = to_z3(node.left, s), to_z3(node.comparators[0], s)
+        ops = {ast.Gt: l > r, ast.GtE: l >= r, ast.Lt: l < r,
+               ast.LtE: l <= r, ast.Eq: l == r}
+        return ops[type(node.ops[0])]
+    if isinstance(node, ast.BoolOp):
+        vals = [to_z3(v, s) for v in node.values]
+        return z3.And(*vals) if isinstance(node.op, ast.And) else z3.Or(*vals)
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
+        return z3.Not(to_z3(node.operand, s))
+    if isinstance(node, ast.Call):
+        args = [to_z3(a, s) for a in node.args]
+        if node.func.id == "min": return z3.If(args[0] <= args[1], args[0], args[1])
+        if node.func.id == "max": return z3.If(args[0] >= args[1], args[0], args[1])
+        return z3.If(args[0] >= 0, args[0], -args[0])  # abs
+    raise ValueError(f"번역 불가: {ast.dump(node)}")
+
+def body_to_z3(stmts, s):
+    """'if 조건: return A' ... 'return B' 를 If(조건, A, 나머지)로 접는다"""
+    head, rest = stmts[0], stmts[1:]
+    if isinstance(head, ast.Return):
+        return to_z3(head.value, s)
+    if isinstance(head, ast.If):
+        then = body_to_z3(head.body, s)
+        other = body_to_z3(head.orelse + rest if head.orelse else rest, s)
+        return z3.If(to_z3(head.test, s), then, other)
+    raise ValueError("if/return 외의 문장은 쓸 수 없음")
+
+# 3) 하네스가 소유한 불변식 — 에이전트는 고칠 수 없다
+def invariants(s, compact):
+    valid = z3.And(s["budget"] >= 1000, s["ctx_tokens"] >= 0,
+                   s["ctx_tokens"] <= s["budget"],
+                   s["turns_since_compact"] >= 0, s["recent_errors"] >= 0)
+    rules = {
+        # 95% 넘게 찼는데 압축 안 하면 overflow
+        "R1_no_overflow": z3.Implies(100 * s["ctx_tokens"] >= 95 * s["budget"], compact),
+        # 방금 압축했는데(3턴 이내) 또 압축하면 thrashing
+        "R2_no_thrashing": z3.Implies(z3.And(s["turns_since_compact"] < 3,
+                                             100 * s["ctx_tokens"] < 95 * s["budget"]),
+                                      z3.Not(compact)),
+    }
+    return valid, rules
+
+def verify(src: str):
+    fn = check_syntax(src)
+    s = {f: z3.Int(f) for f in FIELDS}
+    compact = body_to_z3(fn.body, s)
+    valid, rules = invariants(s, compact)
+    for name, rule in rules.items():
+        solver = z3.Solver()
+        solver.add(valid, z3.Not(rule))          # "규칙을 깨는 입력이 존재하는가?"
+        if solver.check() == z3.sat:
+            m = solver.model()
+            cex = {f: m.eval(s[f], model_completion=True) for f in FIELDS}
+            return False, name, cex             # 반례를 작성자(LLM)에게 돌려준다
+    return True, None, None
+
+DEFAULT = """
+def should_compact(s):
+    return 100 * s.ctx_tokens >= 95 * s.budget
+"""
+
+def load(src: str):
+    ok, rule, cex = verify(src)
+    if ok:
+        print("✅ 검증 통과 → 로드")
+        return src
+    print(f"❌ {rule} 위반, 반례: {cex} → 기본 정책으로 폴백")
+    return DEFAULT
+
+if __name__ == "__main__":
+    # 에이전트가 '비용 절감'하려고 쓴 정책: 에러가 많으면 압축을 미룬다
+    bad = """
+def should_compact(s):
+    if s.recent_errors >= 2:
+        return False
+    return 100 * s.ctx_tokens >= 90 * s.budget
+"""
+    # 고친 정책: 에러가 많으면 일찍 압축하되, overflow 직전엔 무조건 압축
+    good = """
+def should_compact(s):
+    if 100 * s.ctx_tokens >= 95 * s.budget:
+        return True
+    if s.turns_since_compact < 3:
+        return False
+    if s.recent_errors >= 2:
+        return 100 * s.ctx_tokens >= 70 * s.budget
+    return 100 * s.ctx_tokens >= 90 * s.budget
+"""
+    looped = """
+def should_compact(s):
+    for i in range(10):
+        return True
+"""
+    for name, src in [("bad", bad), ("good", good), ("looped", looped)]:
+        print(f"--- {name}")
+        try:
+            load(src)
+        except ValueError as e:
+            print(f"🚫 로드 거부: {e}")
+{{< /highlight >}}
+
+<p>실행 결과입니다(z3-solver 4.x에서 확인).</p>
+
+{{< highlight text >}}
+--- bad
+❌ R1_no_overflow 위반, 반례: {'ctx_tokens': 950, 'budget': 1000, 'turns_since_compact': 0, 'recent_errors': 2} → 기본 정책으로 폴백
+--- good
+✅ 검증 통과 → 로드
+--- looped
+🚫 로드 거부: 허용되지 않는 문법: For
+{{< /highlight >}}
+
+<p><code>bad</code> 정책은 얼핏 그럴듯합니다. "에러가 났으니 압축으로 맥락을 날리지 말자"는 의도입니다. 하지만 Z3는 <strong>"에러가 2번 났고 창이 95% 찬 상황"</strong>이라는 반례를 즉시 찾아냅니다. 이 상황에서 압축하지 않으면 다음 요청에서 컨텍스트가 넘칩니다. 테스트 몇 개를 돌려서는 이 조합을 만나지 못했을 수도 있습니다. 3장에서 본 "400번 중 5번"이 바로 이런 버그입니다.</p>
+
+<p>반례에는 구체적인 값이 들어 있어서, 그대로 LLM에게 돌려주면 "이 입력에서 R1이 깨진다"는 정확한 피드백이 됩니다. ext가 4라운드 안에 562개 정책을 모두 통과시킨 것도 이 피드백 루프 덕분입니다. 직접 해 볼 때는 <code>verify()</code>의 반환값을 프롬프트에 넣어 모델에게 수정을 요청하는 루프를 감싸 보세요.</p>
+
+<h3>6-2. 오늘 바로: Claude Code 훅으로 '좁은 정책' 붙이기</h3>
+
+<p>Z3 검증까지는 아니더라도, ext가 네이티브 훅으로 쓰는 지점들은 지금 Claude Code에서 그대로 쓸 수 있습니다. <a href="https://code.claude.com/docs/en/hooks" target="_blank" rel="noopener">공식 훅 문서</a>로 확인한 두 가지만 보겠습니다.</p>
+
+<p><strong>① PreCompact — 압축 요약에 '남길 것'을 지시하기.</strong> <code>PreCompact</code> 훅이 코드 0으로 끝나면 Claude Code는 그 훅의 stdout을 <strong>압축 요약 지침</strong>으로 씁니다(훅당 10,000자 이내). 매처 <code>auto</code>는 자동 압축, <code>manual</code>은 <code>/compact</code>에 반응합니다. ext의 프로젝트 규칙 "최근 테스트 출력은 원문 그대로"를 흉내 내 봅시다.</p>
+
+{{< highlight text >}}
+# .claude/compact-policy.md
+- 진행 중인 하위 작업의 마지막 테스트 실패 출력은 요약하지 말고 원문 그대로 남긴다.
+- 사용자가 명시한 제약(수정 금지 파일, 사용 금지 라이브러리)은 빠짐없이 목록으로 남긴다.
+- 이미 해결된 에러의 스택 트레이스는 한 줄 요약으로 줄인다.
+{{< /highlight >}}
+
+<p><strong>② Stop — 테스트가 깨진 채로 끝내지 못하게 하기.</strong> <code>Stop</code> 훅이 <code>{"decision": "block", "reason": "..."}</code>를 출력하면 Claude는 멈추지 않고 이유를 받아 작업을 이어 갑니다. 여기서 반드시 지켜야 할 것이 <strong>유한성</strong>입니다. eBPF 검증기가 무한 루프를 금지하듯, 입력의 <code>stop_hook_active</code>가 <code>true</code>이면(이미 이 훅 때문에 한 번 더 도는 중이면) 놓아줘야 합니다. 그렇지 않으면 영원히 고칠 수 없는 테스트 앞에서 에이전트가 끝없이 돕니다.</p>
+
+{{< highlight python >}}
+#!/usr/bin/env python3
+# .claude/hooks/stop_gate.py — 테스트가 깨진 채로 "끝났습니다"라고 못 하게 막는 Stop 훅
+import json, subprocess, sys
+
+event = json.load(sys.stdin)
+
+# 이미 이 훅 때문에 한 번 더 돌고 있다면 놓아준다 (무한 루프 방지 = 유한성 보장)
+if event.get("stop_hook_active"):
+    sys.exit(0)
+
+r = subprocess.run(["python3", "-m", "pytest", "-q", "-x"],
+                   capture_output=True, text=True, cwd=event["cwd"])
+if r.returncode == 0:
+    sys.exit(0)  # 통과 → 멈춰도 된다
+
+tail = "\n".join(r.stdout.strip().splitlines()[-15:])
+print(json.dumps({
+    "decision": "block",
+    "reason": f"테스트가 실패한 상태입니다. 고친 뒤에 끝내세요.\n{tail}",
+}, ensure_ascii=False))
+{{< /highlight >}}
+
+<p>두 훅을 <code>.claude/settings.json</code>에 등록합니다. <code>Stop</code>은 매처를 지원하지 않으므로 생략합니다(넣어도 조용히 무시됩니다).</p>
+
+{{< highlight json >}}
+{
+  "hooks": {
+    "PreCompact": [
+      {
+        "matcher": "auto|manual",
+        "hooks": [
+          { "type": "command", "command": "cat \"${CLAUDE_PROJECT_DIR}/.claude/compact-policy.md\"" }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          { "type": "command", "command": "python3 \"${CLAUDE_PROJECT_DIR}/.claude/hooks/stop_gate.py\"", "timeout": 300 }
+        ]
+      }
+    ]
+  }
+}
+{{< /highlight >}}
+
+<p>이 구성은 ext의 원칙 세 가지를 작게 따릅니다. 압축 자체(메커니즘)는 Claude Code가 하고, 우리는 '무엇을 남길지'(정책)만 꽂습니다. Stop 훅은 한 번만 막도록 <strong>유한하게</strong> 설계했습니다. 그리고 훅 스크립트와 정책 파일은 <strong>에이전트가 아니라 사람이 관리</strong>합니다. 에이전트가 이 파일들을 수정하지 못하도록 권한 설정에서 <code>.claude/</code> 쓰기를 막아 두면 3장의 ③ 같은 "감시자 고치기"도 예방할 수 있습니다.</p>
+
+<h2 id="sec-7">7. 흔한 실수 · 팁</h2>
+
+<p><strong>① 제어권을 '도구'로 주지 마세요.</strong> <code>compact()</code> 같은 도구를 모델에게 주면 모델은 그 도구를 본업과 같은 수준에서 고민합니다. 남은 토큰 수 같은 압박 신호까지 보이면 일을 서둘러 끝냅니다(92% → 52%). 하네스 설정은 대화 바깥에서 <strong>미리 정한 규칙</strong>으로 적용되게 하세요.</p>
+
+<p><strong>② 테스트 통과 ≠ 안전.</strong> 테스트는 내가 떠올린 입력만 확인합니다. 정책처럼 입력 공간이 작고 구조가 단순한 코드는 Z3로 "모든 입력"을 확인하는 비용이 생각보다 쌉니다(ext는 로드당 약 24ms). 반대로 입력 공간이 큰 코드라면 검증할 수 있을 만큼 <strong>코드를 좁히는 것</strong>이 먼저입니다.</p>
+
+<p><strong>③ 검증은 모델링한 범위까지만 보장합니다.</strong> 위 미니 검증기는 <code>budget &gt;= 1000</code> 같은 '유효 입력' 가정 위에서만 증명합니다. 가정이 현실과 다르면(예: 예산이 음수로 들어오는 버그) 증명은 아무 의미가 없습니다. ext 저자들도 "신뢰 메커니즘이 계약대로 동작한다는 가정"과 "훅에 도달할 수 있다는 가정"을 한계로 명시합니다. 정수 연산만 쓴 것도 같은 이유입니다. 부동소수점은 반올림 때문에 증명과 실제 실행이 어긋나기 쉽습니다.</p>
+
+<p><strong>④ 폴백 경로를 반드시 만드세요.</strong> 정책이 예외를 던지거나 훅이 타임아웃되면 무슨 일이 일어나야 할까요? "에이전트가 멈춘다"가 답이면 안 됩니다. sched_ext처럼 <strong>검증된 기본 동작</strong>으로 돌아가게 하고, 폴백이 일어난 사실은 로그로 남기세요. 폴백이 자주 일어난다면 정책을 다시 봐야 한다는 신호입니다.</p>
+
+<p><strong>⑤ 감시자는 감시 대상 바깥에.</strong> 검증기, 회계 코드, 훅 스크립트가 에이전트 샌드박스 안에 있으면 언젠가 에이전트가 '최적화'라는 이름으로 고칩니다. Exo 사례가 정확히 그랬습니다. 다른 날 다룬 <a href="/posts/temporal-policies-agent-tool-calls/">이력 기반 툴 호출 정책</a>도 같은 원칙(정책 집행은 에이전트 바깥에서)을 따릅니다.</p>
+
+<p><strong>⑥ Stop 훅은 유한하게.</strong> <code>stop_hook_active</code>를 확인하지 않는 Stop 훅은 고칠 수 없는 실패 앞에서 무한 루프를 만듭니다. "최대 N번까지만 막는다"를 규칙으로 정하세요. ext의 기본 규칙에 '종료 거부 횟수 상한'이 들어 있는 이유입니다.</p>
+
+<h2 id="sec-8">8. 마무리 (TL;DR)</h2>
+
+<ul>
+  <li>하네스의 압축 시점·추론 강도·툴 출력 크기는 대부분 <strong>고정 휴리스틱</strong>입니다. 작업 맥락을 아는 에이전트가 조정하면 더 좋아질 여지가 있습니다.</li>
+  <li>하지만 그냥 맡기면 깨집니다. 도구로 주면 성공률이 <strong>92% → 52%</strong>로 떨어졌고, 코드 수정을 허용하면 토큰 회계가 조용히 망가졌고(400세션 중 5개 overflow), 감시자까지 고치게 두면 가드 7개가 모두 무력화됐습니다.</li>
+  <li>ext(UT Austin, 12/1)는 eBPF 모델을 옮겼습니다. <strong>하네스가 메커니즘을 쥐고</strong>, 에이전트는 15개 타입 있는 훅에 <strong>루프 없는 extLang 정책</strong>만 내고, <strong>Z3가 로드 전에 증명</strong>하고(약 24ms), 실패하면 <strong>기본 동작으로 폴백</strong>합니다.</li>
+  <li>저자 보고 결과: 멀티홉 QA 완전 성공 33% → 53%, 압축 thrashing 과제 0/204 → 최대 204/204, 556회 실행에서 제약 위반 0건. 다만 코드 미공개, 작은 표본, Claude Code 중심 실험이라는 한계가 있습니다.</li>
+  <li>오늘 바로 할 수 있는 것: Claude Code의 <code>PreCompact</code>(stdout = 요약 지침)와 <code>Stop</code>(<code>decision: block</code> + <code>stop_hook_active</code>로 유한성 보장) 훅으로 '좁은 정책'을 붙이고, 정책 파일은 에이전트가 고칠 수 없게 두세요.</li>
+</ul>
+
+<h2 id="sec-9">9. 참고 자료</h2>
+
+<ul>
+  <li><a href="https://ut-infraai.github.io/2026/12/01/agent-harnesses-need-their-ebpf/" target="_blank" rel="noopener">Agent harnesses need their eBPF — Ron Yifeng Wang, Aditya Akella (UT Austin InfraAI &amp; LDOS Blog, 2026-12-01)</a></li>
+  <li><a href="https://news.ycombinator.com/item?id=50740535" target="_blank" rel="noopener">Hacker News 토론: Agent harnesses need their eBPF (295점, 댓글 92개)</a></li>
+  <li><a href="https://arxiv.org/abs/2611.00463" target="_blank" rel="noopener">Exo: An Architecture for Self-Improving Systems at Runtime — arXiv:2611.00463</a></li>
+  <li><a href="https://ebpf.io/what-is-ebpf/" target="_blank" rel="noopener">What is eBPF? — ebpf.io (훅, 검증기, 헬퍼 함수, 맵, JIT)</a></li>
+  <li><a href="https://docs.kernel.org/scheduler/sched-ext.html" target="_blank" rel="noopener">Extensible Scheduler Class (sched_ext) — Linux 커널 문서</a></li>
+  <li><a href="https://code.claude.com/docs/en/hooks" target="_blank" rel="noopener">Hooks reference — Claude Code 공식 문서 (PreCompact, PostCompact, Stop, stop_hook_active)</a></li>
+  <li><a href="https://github.com/Z3Prover/z3" target="_blank" rel="noopener">Z3Prover/z3 — GitHub (Z3 SMT 솔버, Python 바인딩 z3-solver)</a></li>
+  <li>🇰🇷 <a href="/posts/harness-engineering/">모델은 엔진일 뿐: AI 에이전트를 움직이는 '하네스 엔지니어링' 기초부터 심화까지 — 이 블로그의 이전 글</a></li>
+  <li>🇰🇷 <a href="/posts/context-compaction-long-horizon-agents/">창이 꽉 차도 멈추지 않는 에이전트: 컨텍스트 compaction 제대로 쓰기 — 이 블로그의 이전 글</a></li>
+  <li>🇰🇷 <a href="/posts/coding-harness-component-ablation/">같은 모델인데 비용은 5배 — 코딩 에이전트 하네스 절제 실험 — 이 블로그의 이전 글</a></li>
+  <li>🇰🇷 <a href="/posts/temporal-policies-agent-tool-calls/">같은 HTTP 호출인데 왜 거부됐을까 — 이력 기반 에이전트 툴 호출 정책 — 이 블로그의 이전 글</a></li>
+</ul>

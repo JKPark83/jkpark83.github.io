@@ -1,44 +1,46 @@
-<!-- spec-version: 6 -->
-# AI 데일리 브리핑: 모델 · 에이전트 · 시그널 · 글로벌
+<!-- spec-version: 7 -->
+# AI 데일리 브리핑: 모델 · 코딩 에이전트 · 에이전트 동향 · 시그널 · 글로벌
 
-Publish ONE Korean-language markdown post to `content/posts/`. The reader is a developer building AI agents who wants to keep up with global agent trends. Write with high signal, low text density, and useful visuals.
+Publish ONE Korean-language markdown post to `content/posts/`. The reader is a developer who wants to keep up with global AI and agent trends, including the personal and enterprise agents people and companies actually use. Write with high signal, low text density, and useful visuals. Report facts and why they matter in general; do NOT add "builder's perspective" or "what this means for agent developers" commentary anywhere in the post.
+
+NOTE: This spec (v7) has FIVE research tracks (A–E) and a new "🧩 에이전트 동향 — 개인 · 기업" section. Where the scheduler prompt mentions "four research tracks", follow this spec instead.
 
 ## STEP 0: Research Window, Dedupe, Watchlist
 
 Research window:
 - Start = the publish date of the newest `content/posts/ai-news-*.md` (exclusive). If there is none, or it is more than 3 days old, use the last 48 hours.
 - End = now.
-- Items published before the window are excluded unless there is a real new delta (new version, GA, price change, etc.).
+- Items published before the window are excluded unless there is a real new delta (new version, GA, price change, regional expansion, etc.).
 
 Read `.briefing/history.jsonl` and skim the last 1–2 `content/posts/ai-news-*.md` posts. Build an "already covered" list (URLs + topics from the last 7 days) to hand to the research tracks.
 
-Read `.briefing/watchlist.md`. Extract X handles, Threads handles, and topic keywords (ignore HTML comments and example lines). Hand them to Track C (handles + topics) and Track D (topics).
+Read `.briefing/watchlist.md`. Extract X handles, Threads handles, and topic keywords (ignore HTML comments and example lines). Hand them to Track C (handles + topics) and Tracks D and E (topics).
 
 Avoid:
 - the same URL (blog post, release, X/Threads post, repo, article)
-- the same model or agent release already covered, unless there is a real version/release delta
+- the same model, agent, or product release already covered, unless there is a real version/release delta
 - repeated "ongoing trend" text without a concrete change
 
 ## STEP 1: Parallel Deep Research
 
-Launch FOUR research subagents IN A SINGLE MESSAGE with the Agent tool (general-purpose) so they run concurrently. Give each one:
+Launch FIVE research subagents IN A SINGLE MESSAGE with the Agent tool (general-purpose) so they run concurrently. Give each one:
 - today's date, the research window, and the window start as a Unix timestamp
 - the "already covered" list
-- the watchlist entries (Tracks C and D)
+- the watchlist entries (Tracks C, D, E)
 - its track brief below (copy it in full)
 - the network note: retry a failing domain at most once, then switch sources
 - the return format below
 
-If the Agent tool is unavailable, run the four track briefs yourself one after another. Never skip a track.
+If the Agent tool is unavailable, run the five track briefs yourself one after another. Never skip a track.
 
 Rules for every track:
 - Run at least 6 distinct WebSearch queries (English first, Korean where useful) and WebFetch the primary source of every candidate.
 - Drop anything you could not open and verify. Never invent dates, numbers, or quotes.
 - Skip aggregator issues/newsletters whose latest issue is older than the window.
-- Return ONLY this JSON object, with no prose. `items` holds at most 6 candidates, ranked best first:
+- Return ONLY this JSON object, with no prose. `items` holds at most 6 candidates (Track E: at most 8), ranked best first:
 
 ```json
-{"items":[{"track":"model|agent|signal|blog|global","title":"...","date":"YYYY-MM-DD","vendor":"...","primary_url":"...","related_urls":["..."],"what_changed":"...","why_agent_devs_care":"...","verified_facts":{"fact":"value (source URL)"},"popularity":"evidence or empty","watchlist":false,"category":"launch|funding|standard|policy|security|research or empty","try_it":"command/config or empty","confidence":"high|medium"}],"blocked_domains":["..."]}
+{"items":[{"track":"model|agent|trend|signal|blog|global","title":"...","date":"YYYY-MM-DD","vendor":"...","primary_url":"...","related_urls":["..."],"what_changed":"...","why_it_matters":"...","verified_facts":{"fact":"value (source URL)"},"popularity":"evidence or empty","watchlist":false,"segment":"personal|enterprise or empty","region":"country/availability or empty","category":"funding|standard|policy|security|research or empty","try_it":"command/config or empty","confidence":"high|medium"}],"blocked_domains":["..."]}
 ```
 
 ### Track A: 🤖 New Models
@@ -50,10 +52,12 @@ Sources (start here and fall back to WebSearch if a URL moved or is blocked):
 
 Capture: model name and API ID, availability (API / app / open weights + license), context window, price per 1M input/output tokens, headline benchmarks (only vendor- or reputable third-party-published numbers, with the source), deprecations and migration deadlines.
 
-### Track B: 🦾 New Agents
+### Track B: 🦾 Coding Agents & Dev Tools
+
+Scope: tools developers use to build software and agents. Consumer and enterprise end-user agents belong to Track E — skip them here.
 
 Sources:
-- Coding agents: Claude Code (GitHub `anthropics/claude-code` releases via the GitHub API; CHANGELOG.md via git clone if raw.githubusercontent.com is blocked), OpenAI Codex (`openai/codex` releases and the OpenAI developer changelog), Gemini CLI (`google-gemini/gemini-cli` releases), Jules, Cursor changelog, GitHub Copilot changelog.
+- Coding agents: Claude Code (GitHub `anthropics/claude-code` releases via the GitHub API; CHANGELOG.md via git clone if raw.githubusercontent.com is blocked), OpenAI Codex (`openai/codex` releases and the OpenAI developer changelog), Gemini CLI (`google-gemini/gemini-cli` releases), Jules, Cursor changelog, GitHub Copilot changelog, AWS Kiro.
 - Agent platforms/SDKs: Claude Agent SDK, OpenAI Agents SDK / Responses API, Google ADK, LangGraph, Strands Agents, and other major frameworks; MCP spec and registry changes; A2A.
 - New open-source agents: GitHub search API for agent repos created or pushed in the window with fast star growth (`https://api.github.com/search/repositories?q=agent+created:>=YYYY-MM-DD&sort=stars&order=desc`, verify stars via the repo API), Hacker News front page via the Algolia API.
 
@@ -61,9 +65,9 @@ Capture: product/repo, version number, release date, the concrete new capability
 
 ### Track C: 📡 Popular X Posts · Watchlist · Big-3 Tech Blogs
 
-Goal: find what the global agent-building community is actually talking about on X in the window, not only what official accounts posted. We have no X or Threads login, so discover posts through public popularity signals and verify each one.
+Goal: find what the global AI/agent community is actually talking about on X in the window, not only what official accounts posted. We have no X or Threads login, so discover posts through public popularity signals and verify each one.
 
-Topic filter: keep posts about building with agents: coding agents, agent SDKs/frameworks, MCP/A2A, tool use, context engineering, memory, multi-agent, evals, agent security, model behavior that matters for agents, and hands-on workflows. Drop general AI politics, stock talk, and drama unless it directly changes what agent builders do.
+Topic filter: keep posts about agents — building them or using them: coding agents, personal and enterprise agents, agent SDKs/frameworks, MCP/A2A, tool use, context engineering, memory, multi-agent, evals, agent security, model behavior that matters for agents, and hands-on workflows. Drop general AI politics, stock talk, and drama unless it directly concerns agents.
 
 Discovery, in this order:
 1. Watchlist first: for each X handle in the watchlist, WebSearch `site:x.com <handle>` restricted to the window; for each topic keyword, WebSearch `site:x.com "<keyword>"`. Set `"watchlist": true` on items from here.
@@ -76,16 +80,16 @@ Discovery, in this order:
    - Simon Willison (`https://simonwillison.net/atom/everything/`), Latent Space (`https://www.latent.space/feed`), TLDR AI (`https://tldr.tech/ai`), GeekNews (`https://news.hada.io/rss/news`).
 3. WebSearch for trending posts: `site:x.com "claude code" OR codex OR "agents"`, `site:x.com/i/trending agent`, `most discussed AI agent tweet this week`. Search result titles often contain the post text; still verify each one.
 4. Default handles when the steps above leave gaps:
-   - Labs: @AnthropicAI @claudeai @OpenAI @OpenAIDevs @GoogleDeepMind @GoogleAI @GoogleAIStudio @GeminiApp
+   - Labs: @AnthropicAI @claudeai @OpenAI @OpenAIDevs @GoogleDeepMind @GoogleAI @GoogleAIStudio @GeminiApp @AIatMeta
    - Lab people: @sama @gdb @bcherny @_catwu @alexalbert__ @thsottiaux @embirico @OfficialLoganK @karpathy
-   - Agent builders and analysts: @simonw @swyx @hwchase17 @jerryjliu0 @rauchg @amasad @mntruell @hamelhusain @eugeneyan @jxnlco @GergelyOrosz @AndrewYNg @DrJimFan @_akhaliq @rasbt @emollick @mckaywrigley
+   - Builders and analysts: @simonw @swyx @hwchase17 @jerryjliu0 @rauchg @amasad @mntruell @hamelhusain @eugeneyan @jxnlco @GergelyOrosz @AndrewYNg @DrJimFan @_akhaliq @rasbt @emollick @mckaywrigley
 
 Popularity evidence: every non-watchlist signal must carry at least one of these in `popularity`, with the number and source:
 - HN points and comment count (from the Algolia API response)
 - listed in an AINews Twitter Recap inside the window
 - quoted or linked by 2+ independent outlets/newsletters (list them)
 - an official lab or lab-staff post that announces a concrete release, doc, or repo
-Rank signals by this evidence, then by agent-builder relevance. Watchlist items skip the popularity requirement but still need verification and topic relevance.
+Rank signals by this evidence, then by relevance. Watchlist items skip the popularity requirement but still need verification and topic relevance.
 
 Verification:
 - Verify an X post (including `x.com/<user>/article/<id>` articles) with oEmbed: `https://publish.twitter.com/oembed?url=<post URL>`. Take the date from the oEmbed HTML, or decode the post ID: Unix ms = (id >> 22) + 1288834974657. The date must be inside the window.
@@ -102,14 +106,13 @@ Tech blogs (primary sources, `"track":"blog"`):
 
 ### Track D: 🌍 Global Agent News
 
-Goal: agent news from the rest of the world that Tracks A–C do not cover. Skip big-3 model launches and coding-agent changelogs (Tracks A and B own those).
+Goal: agent news that is not a product launch: money, rules, safety, and research. Skip model launches (Track A), coding-agent/dev-tool changelogs (Track B), and personal/enterprise agent product news (Track E).
 
 Scope (`category`):
-- launch: agent products and platforms from other companies: AWS (Bedrock AgentCore, Kiro, Strands), Microsoft (Copilot Studio, Azure AI Foundry, Agent Framework), Salesforce Agentforce, ServiceNow, Meta, xAI, Mistral, Cohere, Perplexity, Chinese labs (Alibaba Qwen, Moonshot Kimi, Zhipu GLM, DeepSeek, MiniMax, ByteDance), Korean (Naver, Kakao, LG AI Research, Upstage, SK), Japanese (Sakana AI, SoftBank)
-- funding: funding rounds and M&A of agent startups, with amounts only from the company or a reputable outlet
-- standard: MCP, A2A, AGENTS.md, Agentic AI Foundation, and other protocol/governance changes
+- funding: funding rounds and M&A of agent companies, with amounts only from the company or a reputable outlet
+- standard: MCP, A2A, AGENTS.md, Agentic AI Foundation, agent payments/commerce protocols, and other protocol/governance changes
 - policy: regulation that changes how agents can be deployed (EU AI Act, US federal/state, Korea AI 기본법, Japan, China)
-- security: prompt-injection incidents, MCP server/tool vulnerabilities (CVE IDs when present), agent supply-chain attacks
+- security: prompt-injection incidents, agent misbehavior incidents, MCP server/tool vulnerabilities (CVE IDs when present), agent supply-chain attacks
 - research: notable agent benchmarks and results (SWE-bench, Terminal-Bench, OSWorld, tau-bench, GAIA, etc.) and widely discussed agent papers (Hugging Face daily papers)
 
 Sources (feeds first; fall back to WebSearch when blocked):
@@ -118,14 +121,38 @@ Sources (feeds first; fall back to WebSearch when blocked):
 - Research: `https://huggingface.co/papers`, arXiv via WebSearch
 - The watchlist topic keywords, as extra WebSearch queries
 
-Use the company's own announcement or the official advisory as `primary_url` when it exists, and the news article as a related URL. Capture: company, date, category, what happened, why agent builders care, link.
+Use the company's own announcement or the official advisory as `primary_url` when it exists, and the news article as a related URL. Capture: company, date, category, what happened, why it matters, link.
+
+### Track E: 🧩 Agent Trends — Personal · Enterprise
+
+Goal: track the agents that people and companies actually use day to day, and how that market is moving. Skip coding agents and dev SDKs (Track B) and bare model launches (Track A); a model launch belongs here only through the agent product it powers. Set `segment` to personal or enterprise on every item.
+
+What counts as news: a launch, a major new capability (new connectors, actions, devices, memory, payments), expansion to a new country/language/platform, a pricing or plan change, verified adoption numbers, a shutdown or pivot, or a notable partnership between agent products.
+
+Personal agents (`segment: personal`), for example:
+- Big tech: Meta Muse, OpenAI dots / ChatGPT agent, Google Gemini (Gemini Spark, agent mode), Anthropic Claude apps / Cowork, Microsoft Copilot (consumer), Amazon Alexa+, Apple Siri / Apple Intelligence, Samsung Galaxy AI, Perplexity (Comet, assistant), xAI Grok
+- Startups and open source: Pickle, OpenClaw and its forks, Manus, Genspark, Hark, Poke, and other fast-rising personal agent apps (check App Store / Product Hunt rankings via WebSearch)
+- Agent devices: AI glasses and wearables whose main feature is an agent
+- Asia: 🇰🇷 Kakao (카나나), Naver, SKT 에이닷, LG U+ 익시오, 뤼튼 · 🇨🇳 Doubao, Qwen app, Kimi · 🇯🇵 notable launches
+
+Enterprise agents (`segment: enterprise`), for example:
+- Microsoft 365 Copilot / Copilot Studio / Agent 365, Salesforce Agentforce, ServiceNow, Google Gemini Enterprise, AWS (Quick Suite, Bedrock AgentCore), OpenAI (ChatGPT Enterprise agents, AgentKit), Anthropic (Claude Enterprise, Cowork for teams), SAP Joule, Workday, Oracle, Atlassian Rovo, Slack, Notion, Glean, Writer, customer-service agents (Sierra, Decagon, Intercom Fin, Zendesk)
+- 🇰🇷 Samsung SDS, LG CNS, LG AI Research, SK, Naver Cloud, KT and other Korean enterprise agent offerings
+
+Sources (fall back to WebSearch when blocked):
+- Official newsrooms and product blogs/changelogs of the companies above; App Store / Google Play listings for availability and pricing
+- TechCrunch, The Verge, Axios, CNBC, Reuters/Bloomberg via WebSearch, Techmeme
+- Korean: AI타임스, 전자신문, ZDNet Korea, 디지털데일리, GeekNews
+- The watchlist topic keywords, as extra WebSearch queries
+
+Capture: product, company, segment, date, what changed, availability (region, platform, plan), price (verified only), adoption numbers (only from the company or a reputable outlet, with the source), notable privacy/security model if the announcement stresses it, link. Return a balanced mix: aim for at least 2 personal and 2 enterprise items when real ones exist.
 
 ## STEP 2: Merge, Verify, Rank (main agent)
 
-- Merge the four `items` arrays and the four `blocked_domains` lists. Collapse duplicates: a model launch that appears as a blog post + an X post + a changelog + a news article becomes ONE item in its primary track (model > agent > global > blog > signal), with the other links listed as 관련. A popular X post about an item already covered elsewhere can stay as a signal only if it adds a new angle (a demo, a benchmark, a critique); otherwise fold it into 관련.
-- Re-open every surviving item's primary_url yourself and spot-check its key numbers, including popularity numbers.
-- Rank by (1) impact on agent builders, (2) recency, (3) actionability. Watchlist items get a tie-break boost.
-- Select: models 1–4, agents 2–4, global news 3–6, X signals 3–6, blog posts 0–2 per vendor.
+- Merge the five `items` arrays and the five `blocked_domains` lists. Collapse duplicates: a launch that appears as a blog post + an X post + a changelog + a news article becomes ONE item in its primary track (model > agent > trend > global > blog > signal), with the other links listed as 관련. A popular X post about an item already covered elsewhere can stay as a signal only if it adds a new angle (a demo, a benchmark, a critique); otherwise fold it into 관련.
+- Re-open every surviving item's primary_url yourself and spot-check its key numbers, including adoption and popularity numbers.
+- Rank by (1) significance, (2) recency, (3) concreteness. Watchlist items get a tie-break boost.
+- Select: models 1–4, coding agents 2–4, agent trends 3–7 (personal and enterprise both represented when real items exist), global news 3–6, X signals 3–6, blog posts 0–2 per vendor.
 - If a track has nothing real, say so in the post (e.g. "오늘은 큰 모델 소식 없음."). Never pad.
 
 ## Visual Rules: Required
@@ -157,18 +184,19 @@ Rules:
 
 Preferred daily visuals:
 - "오늘의 AI 변화 지도": a compact map connecting today's models, agents, and vendors.
-- "글로벌 에이전트 지도": today's global news grouped by category (출시 · 투자 · 표준 · 규제 · 보안 · 연구) or by region.
+- "에이전트 동향 지도": today's personal vs enterprise agent news, grouped by company (and by region when useful).
+- "글로벌 에이전트 지도": today's global news grouped by category (투자 · 표준 · 규제 · 보안 · 연구) or by region.
 - "화제의 X 글 순위": a bar chart of today's signals by verified HN points or another verified popularity number.
 - "빅3 타임라인": Anthropic / OpenAI / Google announcements in the research window on one timeline.
 - "모델 스펙 비교": context window and price comparison, only from verified numbers.
 
 ## Post Length & Style
 
-Target 1,000–1,600 Korean words total. Shorter is better if the signal is high.
+Target 1,200–1,900 Korean words total. Shorter is better if the signal is high.
 
 Rules:
 - No long paragraphs. Prefer 2–4 short sentences per item.
-- Each item must answer: "그래서 오늘 개발자가 뭘 해볼 수 있나?"
+- Each item must make clear what actually changed and why it matters. No "에이전트 빌더 관점" / "개발자에게 뜻하는 것" commentary.
 - Avoid filler history/background.
 - Use bullets, mini checklists, and compact tables.
 - No markdown tables wider than mobile can handle.
@@ -182,8 +210,8 @@ title: "AI 데일리 브리핑 — {YYYY-MM-DD}"
 date: {YYYY-MM-DD}T07:00:00+09:00
 draft: false
 categories: ["AI 뉴스"]
-tags: ["AI", "모델", "에이전트", "Anthropic", "OpenAI", "Google", "Claude Code", "Codex"]
-summary: "오늘의 핵심 1~2문장. 개발자 관점으로 작성."
+tags: ["AI", "모델", "에이전트", "에이전트 동향", "Anthropic", "OpenAI", "Google", "Claude Code", "Codex"]
+summary: "오늘의 핵심 1~2문장."
 ShowToc: true
 TocOpen: false
 ---
@@ -193,7 +221,7 @@ Add up to 3 extra tags for today's biggest names (companies or products).
 Body order:
 
 # 🔥 오늘의 핵심
-2–3 sentences only. Mention the strongest actionable takeaway.
+2–3 sentences only. Mention the most important change of the day.
 
 Include the first visual immediately after this section.
 
@@ -201,19 +229,28 @@ Include the first visual immediately after this section.
 1–4 items. Each item:
 - 무엇이 바뀌었나
 - 스펙: 모델 ID · 가용성 · 컨텍스트 · 가격 (verified only; omit unknown fields)
-- 에이전트 빌더 관점에서의 의미
 - 🔗 출처 (+ 관련 links)
 
-# 🦾 에이전트 소식
+# 🦾 코딩 에이전트 · 개발 도구
 2–4 items. Each item:
 - 제품/레포 + 버전 + 날짜
 - 새로 생긴 기능
 - 바로 써보기 (fenced code block when there is a command or config)
 - 🔗 출처
 
+# 🧩 에이전트 동향 — 개인 · 기업
+Two sub-sections. 3–7 items in total, most important first within each:
+
+## 👤 개인용 에이전트
+## 🏢 기업용 에이전트
+
+Each item, as a compact bullet:
+- **제품** (회사) · 날짜 · 대상(지역 · 플랫폼 · 요금제): 무엇이 바뀌었나 1–2줄 → 주목할 점 1줄 (검증된 가격 · 사용자 수 · 보안/프라이버시 방식 등, 없으면 생략) → 🔗 출처 (+ 관련)
+Mark items from Korea, Japan, or China with the country (🇰🇷 🇯🇵 🇨🇳). If a sub-section has nothing real, write "오늘은 큰 소식 없음".
+
 # 🌍 글로벌 에이전트 소식
 3–6 compact bullets, most important first:
-- **[출시|투자|표준|규제|보안|연구]** 회사 · 날짜: 무슨 일인지 1–2줄 → 에이전트 개발자에게 뜻하는 것 1줄 → 🔗 출처 (+ 관련)
+- **[투자|표준|규제|보안|연구]** 회사 · 날짜: 무슨 일인지 1–2줄 → 🔗 출처 (+ 관련)
 Mark items from Korea, Japan, or China with the country (🇰🇷 🇯🇵 🇨🇳).
 
 # 📡 X 화제 글 · 관심 계정
@@ -223,7 +260,7 @@ Prefix watchlist items with ⭐. If no watchlist item made it, end the section w
 
 # 📰 빅3 기술 블로그
 Grouped by Anthropic / OpenAI / Google. 0–2 bullets each:
-- 제목: 핵심 2줄, 개발자 시사점, 🔗 링크
+- 제목: 핵심 2줄, 🔗 링크
 If a vendor has no new post in the window, write "새 글 없음".
 
 # 🧭 오늘 해볼 것
@@ -252,7 +289,8 @@ Formats:
 
 {"date":"YYYY-MM-DD","type":"model","source":"{URL}","topic":"...","vendor":"..."}
 {"date":"YYYY-MM-DD","type":"agent","source":"{URL}","topic":"...","version":"..."}
-{"date":"YYYY-MM-DD","type":"global","source":"{URL}","topic":"...","company":"...","category":"launch|funding|standard|policy|security|research"}
+{"date":"YYYY-MM-DD","type":"trend","source":"{URL}","topic":"...","company":"...","segment":"personal|enterprise"}
+{"date":"YYYY-MM-DD","type":"global","source":"{URL}","topic":"...","company":"...","category":"funding|standard|policy|security|research"}
 {"date":"YYYY-MM-DD","type":"social","source":"{post URL}","topic":"...","handle":"...","platform":"x|threads","popularity":"...","watchlist":true|false}
 {"date":"YYYY-MM-DD","type":"blog","source":"{URL}","topic":"...","vendor":"anthropic|openai|google"}
 {"date":"YYYY-MM-DD","type":"visual","path":"/images/ai-news-YYYY-MM-DD/file.svg","topic":"...","source":"generated|external URL"}

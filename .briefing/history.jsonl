@@ -2037,3 +2037,15 @@
 {"date":"2026-12-05","type":"visual","path":"/images/ai-news-2026-12-05/change-map.svg","topic":"오늘의 AI 변화 지도","source":"generated"}
 {"date":"2026-12-05","type":"visual","path":"/images/ai-news-2026-12-05/sico-androidworld.svg","topic":"sico-gui androidworld base vs tuned","source":"generated"}
 {"date":"2026-12-05","type":"visual","path":"/images/ai-news-2026-12-05/hf-papers-upvotes.svg","topic":"hf daily papers 12/04 agent paper upvotes","source":"generated"}
+{"date":"2026-12-06","type":"agent","source":"https://github.com/openai/codex/pull/65909","topic":"codex config_tools codex_settings__update propose reasoning effort + max subagents user approval session/default match-settings-to-the-task skill","version":"rust-v0.176.0-alpha.21"}
+{"date":"2026-12-06","type":"agent","source":"https://github.com/sst/opencode/releases/tag/v2.4.5","topic":"opencode code mode resume after restart remote shell paired machines tui math","version":"v2.4.5"}
+{"date":"2026-12-06","type":"agent","source":"https://github.com/All-Hands-AI/OpenHands/releases/tag/v1.49.0","topic":"openhands automations multiple trigger events","version":"1.49.0"}
+{"date":"2026-12-06","type":"trend","source":"https://news.ycombinator.com/item?id=50768834","topic":"chatgpt dots proactive discovery unprompted hn 789 gdb skominers off-task complaints","company":"OpenAI","segment":"personal"}
+{"date":"2026-12-06","type":"global","source":"https://www.anthropic.com/news/joint-statement-cryptography","topic":"anthropic openai joint statement unreleased models cryptography weaknesses pqc migration h1 2027","company":"Anthropic / OpenAI","category":"security"}
+{"date":"2026-12-06","type":"global","source":"https://status.perplexity.com/incidents/01M915PACNW98P5015NZ4NTQHE","topic":"pipedream breach static api keys perplexity computer connectors disabled slack keys","company":"Pipedream / Perplexity","category":"security"}
+{"date":"2026-12-06","type":"social","source":"https://x.com/andonlabs/status/2129017340528660765","topic":"make me a million-bench $15k 3 days claude 11 of 12 sales profit ranking","handle":"@andonlabs","platform":"x","popularity":"HN 261 points / 184 comments","watchlist":false}
+{"date":"2026-12-06","type":"blog","source":"https://www.anthropic.com/news/joint-statement-cryptography","topic":"joint statement cryptography","vendor":"anthropic"}
+{"date":"2026-12-06","type":"blog","source":"https://openai.com/index/joint-statement-recent-advances-cryptography/","topic":"joint statement cryptography","vendor":"openai"}
+{"date":"2026-12-06","type":"visual","path":"/images/ai-news-2026-12-06/change-map.svg","topic":"오늘의 AI 변화 지도","source":"generated"}
+{"date":"2026-12-06","type":"visual","path":"/images/ai-news-2026-12-06/hn-ranking.svg","topic":"HN 화제 순위","source":"generated"}
+{"date":"2026-12-06","type":"visual","path":"/images/ai-news-2026-12-06/codex-settings-flow.svg","topic":"Codex 설정 제안 흐름","source":"generated"}

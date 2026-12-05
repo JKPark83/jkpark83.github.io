@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" role="img" aria-label="커버 그림. 왼쪽의 프로덕션 트레이스 더미가 가운데 정제 단계(태스크 추출, 홀드아웃 분리, 채점기 검증)를 거쳐 오른쪽의 작은 오픈 모델로 들어간다. 아래에는 비용이 큰 프런티어 모델과 작은 전문 모델의 턴당 비용 비교가 있다">
+  <defs>
+    <linearGradient id="ptbg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0f172a"/>
+      <stop offset="1" stop-color="#1e293b"/>
+    </linearGradient>
+    <marker id="ptc1" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#2dd4bf"/></marker>
+  </defs>
+  <rect width="1200" height="630" fill="url(#ptbg)"/>
+  <g font-family="sans-serif">
+    <text x="600" y="80" text-anchor="middle" fill="#f1f5f9" font-size="44" font-weight="800">트레이스를 모델로 정제하기</text>
+    <text x="600" y="122" text-anchor="middle" fill="#94a3b8" font-size="22">프로덕션 에이전트 트레이스로 작은 오픈 모델을 post-training하는 파이프라인</text>
+
+    <!-- 트레이스 더미 -->
+    <g>
+      <rect x="80" y="210" width="240" height="40" rx="8" fill="#38bdf8" opacity=".18" stroke="#38bdf8"/>
+      <rect x="95" y="260" width="240" height="40" rx="8" fill="#38bdf8" opacity=".18" stroke="#38bdf8"/>
+      <rect x="80" y="310" width="240" height="40" rx="8" fill="#38bdf8" opacity=".18" stroke="#38bdf8"/>
+      <rect x="95" y="360" width="240" height="40" rx="8" fill="#38bdf8" opacity=".18" stroke="#38bdf8"/>
+      <text x="200" y="236" text-anchor="middle" fill="#e2e8f0" font-size="17">span: llm · tool · llm</text>
+      <text x="215" y="286" text-anchor="middle" fill="#e2e8f0" font-size="17">span: llm · tool · tool</text>
+      <text x="200" y="336" text-anchor="middle" fill="#e2e8f0" font-size="17">span: llm · llm</text>
+      <text x="215" y="386" text-anchor="middle" fill="#e2e8f0" font-size="17">span: llm · tool · llm</text>
+      <text x="208" y="440" text-anchor="middle" fill="#38bdf8" font-size="20" font-weight="700">프로덕션 트레이스</text>
+    </g>
+
+    <line x1="350" y1="305" x2="440" y2="305" stroke="#2dd4bf" stroke-width="3" marker-end="url(#ptc1)"/>
+
+    <!-- 정제 -->
+    <rect x="450" y="200" width="300" height="210" rx="16" fill="#fbbf24" opacity=".12" stroke="#fbbf24"/>
+    <text x="600" y="240" text-anchor="middle" fill="#fbbf24" font-size="22" font-weight="800">정제</text>
+    <text x="600" y="282" text-anchor="middle" fill="#e2e8f0" font-size="18">① 태스크·예제 추출</text>
+    <text x="600" y="318" text-anchor="middle" fill="#e2e8f0" font-size="18">② 세션 단위 홀드아웃</text>
+    <text x="600" y="354" text-anchor="middle" fill="#e2e8f0" font-size="18">③ 채점기를 사람과 대조</text>
+    <text x="600" y="390" text-anchor="middle" fill="#e2e8f0" font-size="18">④ SFT · DPO · GRPO</text>
+
+    <line x1="760" y1="305" x2="850" y2="305" stroke="#2dd4bf" stroke-width="3" marker-end="url(#ptc1)"/>
+
+    <!-- 작은 모델 -->
+    <circle cx="975" cy="305" r="105" fill="#2dd4bf" opacity=".15" stroke="#2dd4bf" stroke-width="2"/>
+    <text x="975" y="295" text-anchor="middle" fill="#f1f5f9" font-size="24" font-weight="800">작은 오픈 모델</text>
+    <text x="975" y="328" text-anchor="middle" fill="#94a3b8" font-size="18">한 가지 일의 전문가</text>
+
+    <!-- 비용 비교 -->
+    <text x="600" y="490" text-anchor="middle" fill="#cbd5e1" font-size="20">Arize 사례 · 턴당 비용</text>
+    <rect x="330" y="510" width="420" height="30" rx="6" fill="#fb7185" opacity=".55"/>
+    <text x="320" y="532" text-anchor="end" fill="#e2e8f0" font-size="17">Sonnet 5</text>
+    <text x="760" y="532" fill="#fb7185" font-size="18" font-weight="700">$0.030</text>
+    <rect x="330" y="552" width="28" height="30" rx="6" fill="#2dd4bf" opacity=".8"/>
+    <text x="320" y="574" text-anchor="end" fill="#e2e8f0" font-size="17">Qwen3.5-9B SFT</text>
+    <text x="368" y="574" fill="#2dd4bf" font-size="18" font-weight="700">$0.002</text>
+  </g>
+</svg>

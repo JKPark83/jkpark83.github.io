@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 384" width="760" height="384" role="img" aria-label="HN 화제 글 순위" font-family="Pretendard, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', sans-serif">
+<rect width="760" height="384" rx="14" fill="#ffffff"/>
+<text x="24" y="38" font-size="20" fill="#1f2937" font-weight="700">오늘의 HN 화제 순위 (에이전트 관련)</text>
+<text x="24" y="60" font-size="13" fill="#6b7280">HN 점수 · 댓글 수 (Algolia API, 12/07 07:20 KST 조회)</text>
+<text x="260" y="100" font-size="12.5" fill="#1f2937" text-anchor="end">Tencent HyMath (오픈 모델 수학 연구)</text>
+<rect x="270" y="80" width="360.5" height="30" rx="4" fill="#d97706" fill-opacity="0.95"/>
+<text x="638.5" y="100" font-size="12.5" fill="#374151" font-weight="700">664점 · 댓글 260</text>
+<text x="260" y="144" font-size="12.5" fill="#1f2937" text-anchor="end">에이전트 메모리의 bitter lesson</text>
+<rect x="270" y="124" width="281.7" height="30" rx="4" fill="#d97706" fill-opacity="0.95"/>
+<text x="559.7" y="144" font-size="12.5" fill="#374151" font-weight="700">519점 · 댓글 164</text>
+<text x="260" y="188" font-size="12.5" fill="#1f2937" text-anchor="end">로컬 모델이면 이제 충분하다</text>
+<rect x="270" y="168" width="245.4" height="30" rx="4" fill="#d97706" fill-opacity="0.95"/>
+<text x="523.4" y="188" font-size="12.5" fill="#374151" font-weight="700">452점 · 댓글 379</text>
+<text x="260" y="232" font-size="12.5" fill="#1f2937" text-anchor="end">Claude Coke (에이전트 범죄 자동화)</text>
+<rect x="270" y="212" width="67.3" height="30" rx="4" fill="#d97706" fill-opacity="0.55"/>
+<text x="345.3" y="232" font-size="12.5" fill="#374151" font-weight="700">124점 · 댓글 82</text>
+<text x="260" y="276" font-size="12.5" fill="#1f2937" text-anchor="end">NSA, AI 암호 연구 제한 검토</text>
+<rect x="270" y="256" width="21.7" height="30" rx="4" fill="#d97706" fill-opacity="0.55"/>
+<text x="299.7" y="276" font-size="12.5" fill="#374151" font-weight="700">40점 · 댓글 36</text>
+<text x="260" y="320" font-size="12.5" fill="#1f2937" text-anchor="end">Antigravity 주간 500만</text>
+<rect x="270" y="300" width="20.1" height="30" rx="4" fill="#d97706" fill-opacity="0.55"/>
+<text x="298.1" y="320" font-size="12.5" fill="#374151" font-weight="700">37점 · 댓글 32</text>
+</svg>

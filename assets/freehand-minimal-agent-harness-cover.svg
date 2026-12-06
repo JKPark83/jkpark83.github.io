@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" role="img" aria-label="커버 그림. 왼쪽은 규칙 문서, 20개가 넘는 도구, 고정 타임아웃, 자동 압축으로 모델을 둘러싼 무거운 하네스이고, 오른쪽은 bash 하나, 직접 편집하는 transcript.json, 턴마다 보이는 계량기만 남긴 Freehand 하네스다">
+  <defs>
+    <linearGradient id="fhbg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0f172a"/>
+      <stop offset="1" stop-color="#1e293b"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="630" fill="url(#fhbg)"/>
+  <g font-family="sans-serif">
+    <text x="600" y="78" text-anchor="middle" fill="#f1f5f9" font-size="44" font-weight="800">덜 정하는 하네스가 이긴다</text>
+    <text x="600" y="120" text-anchor="middle" fill="#94a3b8" font-size="22">셸 하나, 스스로 고치는 기억, 계량기 — Freehand로 보는 하네스의 bitter lesson</text>
+
+    <!-- 왼쪽: 무거운 하네스 -->
+    <text x="300" y="190" text-anchor="middle" fill="#fb7185" font-size="22" font-weight="700">기존 하네스 — 미리 정한다</text>
+    <rect x="110" y="215" width="380" height="330" rx="18" fill="#fb7185" opacity=".08" stroke="#fb7185" stroke-dasharray="8 6"/>
+    <rect x="135" y="235" width="160" height="44" rx="8" fill="#334155"/><text x="215" y="263" text-anchor="middle" fill="#e2e8f0" font-size="16">규칙 3,000+ 단어</text>
+    <rect x="305" y="235" width="160" height="44" rx="8" fill="#334155"/><text x="385" y="263" text-anchor="middle" fill="#e2e8f0" font-size="16">도구 20+개</text>
+    <rect x="135" y="480" width="160" height="44" rx="8" fill="#334155"/><text x="215" y="508" text-anchor="middle" fill="#e2e8f0" font-size="16">타임아웃 고정</text>
+    <rect x="305" y="480" width="160" height="44" rx="8" fill="#334155"/><text x="385" y="508" text-anchor="middle" fill="#e2e8f0" font-size="16">90%에서 자동 압축</text>
+    <rect x="235" y="330" width="130" height="110" rx="55" fill="#a78bfa" opacity=".25" stroke="#a78bfa" stroke-width="2"/>
+    <text x="300" y="392" text-anchor="middle" fill="#f1f5f9" font-size="22" font-weight="700">모델</text>
+
+    <!-- 화살표 -->
+    <path d="M540 380 L650 380" stroke="#94a3b8" stroke-width="4"/>
+    <path d="M650 366 L676 380 L650 394 z" fill="#94a3b8"/>
+
+    <!-- 오른쪽: Freehand -->
+    <text x="910" y="190" text-anchor="middle" fill="#2dd4bf" font-size="22" font-weight="700">Freehand — 모델이 정한다</text>
+    <rect x="720" y="215" width="380" height="330" rx="18" fill="#2dd4bf" opacity=".08" stroke="#2dd4bf"/>
+    <rect x="845" y="300" width="130" height="110" rx="55" fill="#a78bfa" opacity=".25" stroke="#a78bfa" stroke-width="2"/>
+    <text x="910" y="362" text-anchor="middle" fill="#f1f5f9" font-size="22" font-weight="700">모델</text>
+    <rect x="745" y="440" width="105" height="70" rx="8" fill="#0d9488" opacity=".45"/>
+    <text x="797" y="472" text-anchor="middle" fill="#f1f5f9" font-size="17" font-weight="700">$ bash</text>
+    <text x="797" y="494" text-anchor="middle" fill="#ccfbf1" font-size="13">timeout_s 직접</text>
+    <rect x="858" y="440" width="105" height="70" rx="8" fill="#0284c7" opacity=".45"/>
+    <text x="910" y="472" text-anchor="middle" fill="#f1f5f9" font-size="15" font-weight="700">transcript</text>
+    <text x="910" y="494" text-anchor="middle" fill="#e0f2fe" font-size="13">기억 직접 편집</text>
+    <rect x="971" y="440" width="105" height="70" rx="8" fill="#d97706" opacity=".45"/>
+    <text x="1023" y="472" text-anchor="middle" fill="#f1f5f9" font-size="17" font-weight="700">계량기</text>
+    <text x="1023" y="494" text-anchor="middle" fill="#fef3c7" font-size="13">토큰·$·시간</text>
+    <text x="910" y="262" text-anchor="middle" fill="#cbd5e1" font-size="16">프롬프트 약 200단어 · 규칙 없음</text>
+
+    <text x="600" y="595" text-anchor="middle" fill="#cbd5e1" font-size="19">프런티어 모델 11개 설정 전부에서 1st-party 하네스보다 평균 +5.1점, 비용 −49% (저자 보고)</text>
+  </g>
+</svg>

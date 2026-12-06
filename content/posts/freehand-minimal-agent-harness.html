@@ -1,0 +1,585 @@
+---
+title: "하네스가 덜 정할수록 에이전트는 잘한다 — Microsoft Freehand로 보는 '하네스의 bitter lesson'"
+date: 2026-12-07T07:30:00+09:00
+draft: false
+tags: ["AI", "LLM", "에이전트", "하네스", "Freehand", "bitter lesson", "컨텍스트 관리", "compaction", "bash", "Claude Code", "Codex", "AI 엔지니어링"]
+categories: ["AI 엔지니어링"]
+summary: "Microsoft Research의 Freehand 논문(arXiv:2612.02442, 12/1)이 Hugging Face Daily Papers 1위에 오르며 이번 주 하네스 논쟁에 불을 붙였습니다. 규칙 가득한 시스템 프롬프트, 20개가 넘는 도구, 고정 타임아웃, 자동 압축을 다 걷어내고 '셸 하나, 모델이 직접 고치는 기억, 계량기'만 남겼더니 프런티어 모델에서는 Codex·Claude Code·Gemini CLI보다 점수는 높고 비용은 절반이었습니다. 반면 약한 모델에서는 결과가 뒤집혔습니다. 왜 그런지, 직접 만들어 보려면 무엇이 필요한지 주니어 눈높이에서 풀고, 100줄짜리 미니 Freehand까지 구현해 봅니다."
+ShowToc: false
+cover:
+  image: "freehand-minimal-agent-harness-cover.svg"
+  alt: "커버 그림. 왼쪽은 규칙 문서, 20개가 넘는 도구, 고정 타임아웃, 자동 압축으로 모델을 둘러싼 무거운 하네스이고, 오른쪽은 bash 하나, 직접 편집하는 transcript.json, 턴마다 보이는 계량기만 남긴 Freehand 하네스다"
+  caption: "기존 하네스는 미리 정하고, Freehand는 모델에게 맡긴다"
+  relative: false
+---
+
+<style>
+/* ── Freehand 포스트 전용 스타일 (fh- 접두사) ── */
+.fh-fig{
+  --fh-teal:#0d9488; --fh-rose:#e11d48; --fh-amber:#d97706; --fh-sky:#0284c7;
+  --fh-violet:#7c3aed; --fh-slate:#64748b;
+  margin:2rem 0;
+}
+html[data-theme="dark"] .fh-fig{
+  --fh-teal:#2dd4bf; --fh-rose:#fb7185; --fh-amber:#fbbf24; --fh-sky:#38bdf8;
+  --fh-violet:#a78bfa; --fh-slate:#94a3b8;
+}
+@media (prefers-color-scheme:dark){
+  html:not([data-theme]) .fh-fig{
+    --fh-teal:#2dd4bf; --fh-rose:#fb7185; --fh-amber:#fbbf24; --fh-sky:#38bdf8;
+    --fh-violet:#a78bfa; --fh-slate:#94a3b8;
+  }
+}
+.fh-fig svg{width:100%;height:auto;display:block;margin:0 auto}
+.fh-fig text{font-family:inherit}
+.fh-fig figcaption{text-align:center;font-size:.86rem;opacity:.62;margin-top:.7rem;line-height:1.5}
+.fh-toc{border:1px solid var(--border);border-radius:12px;padding:1rem 1.4rem;margin:1.6rem 0 2.2rem;background:var(--entry)}
+.fh-toc-title{font-weight:700;font-size:.95rem;margin-bottom:.55rem;opacity:.92}
+.fh-toc ol{margin:0;padding-left:1.25rem}
+.fh-toc li{margin:.22rem 0;font-size:.95rem}
+.fh-toc a{text-decoration:none}
+.fh-table-wrap{overflow-x:auto;margin:1.4rem 0}
+.fh-table{width:100%;border-collapse:collapse;font-size:.92rem}
+.fh-table th,.fh-table td{border:1px solid var(--border);padding:.55rem .7rem;text-align:left;vertical-align:top}
+.fh-table th{background:var(--entry);font-weight:700}
+.fh-table td.fh-win{font-weight:700}
+.fh-note{border-left:4px solid var(--primary);background:var(--entry);border-radius:0 10px 10px 0;padding:.9rem 1.2rem;margin:1.4rem 0;font-size:.95rem;line-height:1.7}
+.fh-warn{border-left:4px solid #d97706;background:var(--entry);border-radius:0 10px 10px 0;padding:.9rem 1.2rem;margin:1.4rem 0;font-size:.95rem;line-height:1.7}
+</style>
+
+<div class="fh-toc">
+  <div class="fh-toc-title">목차</div>
+  <ol>
+    <li><a href="#sec-1">도입 — 30초 타임아웃이 70달러를 태운 이야기</a></li>
+    <li><a href="#sec-2">배경 — 하네스와 bitter lesson</a></li>
+    <li><a href="#sec-3">기존 하네스는 무엇을 '미리' 정하고 있나</a></li>
+    <li><a href="#sec-4">Freehand의 한 줄 규칙 — 셸, 기억, 계량기</a></li>
+    <li><a href="#sec-5">결과 읽기 — 목발이 우리가 되는 지점</a></li>
+    <li><a href="#sec-6">어디서 이득이 나왔나 — 절제 실험과 궤적</a></li>
+    <li><a href="#sec-7">실전 — 100줄짜리 미니 Freehand 만들기</a></li>
+    <li><a href="#sec-8">흔한 실수 · 팁</a></li>
+    <li><a href="#sec-9">마무리 (TL;DR)</a></li>
+    <li><a href="#sec-10">참고 자료</a></li>
+  </ol>
+</div>
+
+<h2 id="sec-1">1. 도입 — 30초 타임아웃이 70달러를 태운 이야기</h2>
+
+<p>에이전트에게 "광고 캠페인 데이터로 모델을 최적화해 줘"라고 시켰다고 해 봅시다. 학습 스크립트 한 번이 20분 넘게 걸리는 작업입니다. 그런데 하네스(harness)에는 "명령 하나는 30초까지만 실행한다"는 규칙이 박혀 있습니다. 에이전트는 어쩔 수 없이 작업을 백그라운드로 돌리고, 30초마다 로그를 확인합니다. 한 번, 두 번, … 334번.</p>
+
+<p>이건 지어낸 이야기가 아닙니다. Microsoft Research 팀이 12월 1일 공개한 논문 <a href="https://arxiv.org/abs/2612.02442" target="_blank" rel="noopener">Freehand: The Bitter Lesson Comes to Agent Harnesses</a>에 실린 실제 궤적입니다. Terminal-Bench 4의 <code>ctr-optimization</code> 과제에서 30초 타임아웃이 고정된 bash 전용 하네스(mini-swe-agent)는 403번 호출하며 <strong>$70.77</strong>를 썼습니다. 같은 모델에게 "타임아웃은 네가 정해"라고 맡긴 Freehand는 한 번에 24분을 기다린 뒤 결과를 확인했고, 42번 호출에 <strong>$2.28</strong>로 끝냈습니다. 예산은 같았고, 다른 건 <strong>"이 명령을 얼마나 기다릴지 누가 정하느냐"</strong>뿐이었습니다.</p>
+
+<p>이 논문은 공개 직후 <a href="https://huggingface.co/papers/2612.02442" target="_blank" rel="noopener">Hugging Face Daily Papers</a>에서 12월 2일과 3일 연속 1위를 했고, Hacker News에도 일주일 사이 여러 번 따로 올라왔습니다. 하필 같은 주에 "에이전트가 하네스 설정을 고치게 하려면 eBPF처럼 검증부터 해야 한다"는 글(<a href="/posts/harness-policy-hooks-verify-before-load/">이 블로그의 12/5 글</a>)도 화제였습니다. 한쪽은 "하네스를 더 정교하게 통제하자", 다른 쪽은 "하네스가 덜 정할수록 좋다"고 말한 셈입니다. 오늘은 후자인 Freehand를 뜯어보면서, <strong>내 에이전트에는 하네스가 얼마나 필요한가</strong>라는 질문에 답하는 법을 정리합니다.</p>
+
+<h2 id="sec-2">2. 배경 — 하네스와 bitter lesson</h2>
+
+<h3>하네스는 모델 바깥의 모든 것</h3>
+
+<p><strong>하네스</strong>는 모델을 감싸서 에이전트로 굴러가게 만드는 바깥 코드입니다. 대화를 모아 모델에 보내고, 모델이 부른 도구를 실행하고, 결과를 다시 대화에 붙이는 루프가 핵심입니다. 이 관찰→추론→행동 루프를 흔히 <strong>ReAct 루프</strong>라고 부릅니다. Claude Code, Codex, Gemini CLI는 모두 이 루프 위에 각자의 장치를 덧붙인 하네스입니다(기초는 <a href="/posts/harness-engineering/">하네스 엔지니어링 글</a>을 참고하세요).</p>
+
+<p>Freehand 논문은 하네스가 하는 일을 매 턴마다 답해야 하는 세 가지 질문으로 정리합니다.</p>
+
+<ul>
+  <li><strong>전략(A1)</strong> — 다음에 무엇을 할까? (예: "먼저 조사하고, 계획하고, 실행하라")</li>
+  <li><strong>실행(A2)</strong> — 어떻게 행동하고, 얼마나 기다릴까? (예: 도구 목록, 명령 타임아웃)</li>
+  <li><strong>기억(A3)</strong> — 다음 턴에 어떤 증거를 들고 갈까? (예: 창의 90%가 차면 자동 요약)</li>
+</ul>
+
+<h3>bitter lesson이란</h3>
+
+<p>강화학습의 대가 Richard Sutton이 2019년에 쓴 짧은 글 <a href="http://www.incompleteideas.net/IncIdeas/BitterLesson.html" target="_blank" rel="noopener">The Bitter Lesson</a>의 요지는 이렇습니다. 사람이 아는 지식을 AI 시스템에 심어 두면 처음에는 도움이 되지만, 결국 계산량을 늘려 스스로 배우는 일반적 방법에 따라잡힌다는 것입니다. 체스와 바둑, 음성 인식, 컴퓨터 비전에서 모두 그랬습니다. "쓴" 교훈인 이유는 사람이 공들여 만든 지식이 결국 버려지기 때문입니다.</p>
+
+<p>Freehand의 주장은 이 교훈이 <strong>이제 하네스 차례</strong>라는 것입니다. 하네스에 박힌 규칙, 도구, 타임아웃, 압축 임계값은 모두 "모델이 과제를 보기도 전에 사람이 내려 둔 결정"입니다. 모델이 약할 때는 이 결정들이 실수를 막아 주는 <strong>목발(crutch)</strong>이지만, 모델이 충분히 강해지면 더 나은 판단을 가로막는 <strong>우리(cage)</strong>가 된다는 겁니다.</p>
+
+<div class="fh-note">
+<strong>비유 하나.</strong> 운전 연수생에게는 "교차로에서는 무조건 시속 20km"라는 규칙이 도움이 됩니다. 하지만 숙련된 운전자에게 같은 규칙을 강제하면 텅 빈 교차로에서도 기어가야 합니다. 규칙이 나쁜 게 아니라, <strong>규칙이 현장 상황을 보기 전에 정해졌다는 점</strong>이 문제입니다. 모델은 과제를 진행하며 에러 메시지, 테스트 결과, 남은 시간 같은 증거를 얻지만, 미리 정한 규칙은 그 증거를 볼 수 없습니다.
+</div>
+
+<h2 id="sec-3">3. 기존 하네스는 무엇을 '미리' 정하고 있나</h2>
+
+<p>저자들은 Codex, Gemini CLI, Claude Code, DeepSeek Harness, OpenCode, Pi 등을 소스 코드와 실제 API 요청으로 감사했습니다. 아래 표는 논문 Table 1을 옮긴 것입니다. <strong>정적 프리픽스(static prefix)</strong>는 과제가 시작되기 전에 이미 깔리는 시스템 프롬프트와 도구 스키마의 토큰 수입니다. 이 프리픽스는 매 턴 다시 전송됩니다.</p>
+
+<div class="fh-table-wrap">
+<table class="fh-table">
+  <thead><tr><th>하네스</th><th>정적 프리픽스</th><th>기본 도구 수</th><th>기본 컨텍스트 관리</th></tr></thead>
+  <tbody>
+    <tr><td>Codex CLI</td><td>~15.1K</td><td>23</td><td>창의 90%에서 자동 요약</td></tr>
+    <tr><td>Gemini CLI</td><td>~9.5K</td><td>16</td><td>임계값 압축 + 출력 마스킹</td></tr>
+    <tr><td>Claude Code</td><td>~8.5K</td><td>22</td><td>자동 요약 + 이전 도구 출력 비우기</td></tr>
+    <tr><td>DeepSeek Harness</td><td>~6.5K</td><td>34</td><td>8,192자 출력 잘라내기 + 80%에서 요약</td></tr>
+    <tr><td>OpenCode</td><td>~5.2K</td><td>10</td><td>넘치면 요약 + 최근 꼬리 유지</td></tr>
+    <tr><td>Pi</td><td>~1.2K</td><td>4</td><td>창 한도 근처에서 자동 요약</td></tr>
+    <tr><td><strong>Freehand</strong></td><td><strong>~0.35K</strong></td><td><strong>1 (bash)</strong></td><td><strong>모델이 직접 관리</strong></td></tr>
+  </tbody>
+</table>
+</div>
+
+<p>전략(A1) 쪽 규칙도 구체적입니다. 논문에 따르면 Gemini CLI의 약 3.9K 단어 프롬프트는 "조사 → 전략 → 실행" 생애 주기를 지시하고, Codex의 약 3.3K 단어 프롬프트는 <code>rg</code> 우선 검색, 병렬 읽기, 테스트 규칙을 정해 둡니다. Claude Code는 "편집 전에 먼저 읽어라", "bash보다 전용 도구를 써라" 같은 규칙과 함께 실행 중 <code>&lt;system-reminder&gt;</code> 블록을 반복해서 끼워 넣습니다. 가장 가벼운 Pi조차 "파일은 <code>cat</code> 말고 <code>read</code> 도구로 읽어라"라고 지시합니다.</p>
+
+<p>저자들은 이 설계들이 실수가 아니라고 분명히 말합니다. 긴 계획을 못 세우고, 도구를 스스로 만들지 못하고, 컨텍스트를 정리하지 못하던 모델에게서 어렵게 얻은 교훈이라는 겁니다. 문제는 하네스가 모델이 좋아져도 <strong>가벼워지지 않았다</strong>는 점입니다. 논문이 인용한 다른 연구(arXiv:2610.37332)는 코딩 에이전트의 숨은 지시문, 특히 도구 정의가 릴리스를 거듭할수록 크게 불어났다고 보고합니다.</p>
+
+<h2 id="sec-4">4. Freehand의 한 줄 규칙 — 셸, 기억, 계량기</h2>
+
+<p>Freehand의 설계는 한 문장으로 요약됩니다. <strong>"모델에게 셸 하나, 자기 기억, 계량기를 주고 나머지는 전부 모델이 정하게 하라."</strong> 여기서 중요한 건 단순히 장치를 빼는 게 아니라는 점입니다. 저자들은 "결정을 돌려주려면 그 결정을 실행할 <strong>레버</strong>도 같이 줘야 한다"고 강조합니다. 셸만 주고 타임아웃은 고정하고, 기록은 계속 쌓이기만 하고, 얼마 썼는지도 안 보여 준다면 모델은 여전히 아무것도 결정할 수 없습니다.</p>
+
+<figure class="fh-fig" role="img" aria-label="기존 하네스와 Freehand 구조 비교. 기존 하네스는 전략 축에 수천 단어의 규칙과 워크플로, 런타임 리마인더를 두고, 실행 축에 20개가 넘는 미리 만든 도구와 고정 타임아웃을 두고, 기억 축에서 고정 임계값에 도달하면 이력을 자동 요약한다. Freehand는 전략 축에 규칙 없는 약 200단어의 런타임 설명만 두고, 실행 축에 모델이 타임아웃을 정하는 bash 도구 하나를 두고, 기억 축에서는 모델이 transcript.json을 bash로 직접 편집한다. 매 턴 끝에는 컨텍스트 크기, 토큰, 비용, 경과 시간을 보여 주는 계량기 한 줄이 붙는다">
+<svg viewBox="0 0 760 420" xmlns="http://www.w3.org/2000/svg">
+  <text x="190" y="28" text-anchor="middle" font-size="15" font-weight="700" fill="var(--fh-rose)">기존 하네스</text>
+  <text x="570" y="28" text-anchor="middle" font-size="15" font-weight="700" fill="var(--fh-teal)">Freehand</text>
+  <line x1="380" y1="15" x2="380" y2="400" stroke="var(--fh-slate)" stroke-width="1" stroke-dasharray="4 4" opacity=".6"/>
+
+  <!-- 행 라벨 -->
+  <text x="380" y="78" text-anchor="middle" font-size="11.5" font-weight="700" fill="currentColor" opacity=".55">A1 전략</text>
+  <text x="380" y="178" text-anchor="middle" font-size="11.5" font-weight="700" fill="currentColor" opacity=".55">A2 실행</text>
+  <text x="380" y="278" text-anchor="middle" font-size="11.5" font-weight="700" fill="currentColor" opacity=".55">A3 기억</text>
+
+  <!-- 왼쪽 -->
+  <rect x="30" y="45" width="320" height="70" rx="8" fill="var(--fh-rose)" opacity=".12" stroke="var(--fh-rose)"/>
+  <text x="190" y="73" text-anchor="middle" font-size="13" fill="currentColor">수천 단어 규칙 · 워크플로</text>
+  <text x="190" y="95" text-anchor="middle" font-size="11.5" fill="currentColor" opacity=".75">"조사→전략→실행", 실행 중 리마인더 주입</text>
+  <rect x="30" y="145" width="320" height="70" rx="8" fill="var(--fh-rose)" opacity=".12" stroke="var(--fh-rose)"/>
+  <text x="190" y="173" text-anchor="middle" font-size="13" fill="currentColor">미리 만든 도구 10~34개</text>
+  <text x="190" y="195" text-anchor="middle" font-size="11.5" fill="currentColor" opacity=".75">read · edit · apply_patch · GUI MCP … 타임아웃 고정</text>
+  <rect x="30" y="245" width="320" height="70" rx="8" fill="var(--fh-rose)" opacity=".12" stroke="var(--fh-rose)"/>
+  <text x="190" y="273" text-anchor="middle" font-size="13" fill="currentColor">임계값 자동 압축</text>
+  <text x="190" y="295" text-anchor="middle" font-size="11.5" fill="currentColor" opacity=".75">창의 80~90%가 차면 하네스가 요약</text>
+
+  <!-- 오른쪽 -->
+  <rect x="410" y="45" width="320" height="70" rx="8" fill="var(--fh-teal)" opacity=".12" stroke="var(--fh-teal)"/>
+  <text x="570" y="73" text-anchor="middle" font-size="13" fill="currentColor">약 200단어 런타임 설명</text>
+  <text x="570" y="95" text-anchor="middle" font-size="11.5" fill="currentColor" opacity=".75">"Nothing else is decided for you." 규칙 없음</text>
+  <rect x="410" y="145" width="320" height="70" rx="8" fill="var(--fh-teal)" opacity=".12" stroke="var(--fh-teal)"/>
+  <text x="570" y="173" text-anchor="middle" font-size="13" fill="currentColor">bash(command, timeout_s?) 하나</text>
+  <text x="570" y="195" text-anchor="middle" font-size="11.5" fill="currentColor" opacity=".75">기본 120초, 모델이 1초~86,400초 지정</text>
+  <rect x="410" y="245" width="320" height="70" rx="8" fill="var(--fh-sky)" opacity=".12" stroke="var(--fh-sky)"/>
+  <text x="570" y="273" text-anchor="middle" font-size="13" fill="currentColor">transcript.json 직접 편집</text>
+  <text x="570" y="295" text-anchor="middle" font-size="11.5" fill="currentColor" opacity=".75">지우기 · 줄이기 · 스크린샷 넣었다 빼기</text>
+
+  <!-- 계량기 -->
+  <rect x="410" y="340" width="320" height="56" rx="8" fill="var(--fh-amber)" opacity=".14" stroke="var(--fh-amber)"/>
+  <text x="570" y="363" text-anchor="middle" font-size="12.5" font-weight="700" fill="currentColor">매 턴 계량기 한 줄</text>
+  <text x="570" y="384" text-anchor="middle" font-size="10.5" fill="currentColor" opacity=".8" font-family="monospace">[harness] turn 7 | context 31K | $0.84 | 6 min</text>
+  <rect x="30" y="340" width="320" height="56" rx="8" fill="var(--fh-slate)" opacity=".1" stroke="var(--fh-slate)" stroke-dasharray="4 4"/>
+  <text x="190" y="373" text-anchor="middle" font-size="12" fill="currentColor" opacity=".75">비용·시간은 모델에게 잘 안 보임</text>
+</svg>
+<figcaption>그림 1. 같은 세 가지 결정(A1~A3)을 기존 하네스는 미리 정하고, Freehand는 레버와 함께 모델에게 돌려준다. 논문 Figure 2와 Table 1을 바탕으로 다시 그렸다.</figcaption>
+</figure>
+
+<h3>① 셸 — 시간까지 모델이 쥔다</h3>
+
+<p>도구는 <code>bash(command, timeout_s?)</code> 딱 하나입니다. 명령은 <code>bash -lc</code>로 실행되고 stdout/stderr와 종료 코드가 돌아옵니다. <code>timeout_s</code>를 생략하면 120초, 모델이 원하면 1초부터 86,400초(하루)까지 지정할 수 있습니다. 도구를 부르지 않고 그냥 답하면 루프가 끝납니다.</p>
+
+<p>파일 읽기 도구도, 패치 도구도, 이미지 뷰어도 없습니다. 필요하면 모델이 <code>sed</code>, <code>grep</code>, Python 스크립트로 그때그때 만들어 씁니다. 모델이 이미 유창하게 쓰는 언어(셸과 Python)로 과제에 맞는 추상화를 직접 짓게 하자는 발상입니다.</p>
+
+<h3>② 기억 — 대화 기록이 '편집 가능한 파일'이 된다</h3>
+
+<p>가장 독특한 부분입니다. Freehand는 매 턴이 끝나면 현재 대화 배열을 프로바이더의 <strong>네이티브 메시지 형식 그대로</strong> <code>transcript.json</code> 파일로 씁니다. 모델은 bash로 이 파일을 열어 오래된 로그를 지우거나, 끝난 하위 작업을 한 줄로 줄이거나, 결과를 디스크에 저장하고 대화에서는 빼 버릴 수 있습니다. 다음 턴을 실행한 뒤 하네스는 파일이 바뀌었는지 확인하고, 바뀌었으면 <strong>모델이 고친 버전을 다음 요청에 보냅니다</strong>. 형식이 깨졌거나 API가 거부하면 자동으로 되돌리고 에러를 알려 줍니다.</p>
+
+<p>형식이 네이티브라서 생기는 덤도 있습니다. 모델이 스크린샷을 base64로 인코딩해 이미지 블록으로 <code>transcript.json</code>에 끼워 넣으면, 다음 턴에 그 이미지를 <strong>볼 수 있습니다</strong>. 이미지 뷰어 도구 없이 시각 능력을 얻는 셈이고, 다 본 이미지는 다시 지우면 됩니다.</p>
+
+<h3>③ 계량기 — 규칙 대신 숫자를 보여 준다</h3>
+
+<p>매 턴 도구 출력 뒤에 이런 한 줄이 붙습니다.</p>
+
+{{< highlight text >}}
+[harness] turn <t> | context <c> tokens | total in <i> (cached <k>) out <o> | $<d> | <m> min elapsed
+{{< /highlight >}}
+
+<p>"컨텍스트가 50K를 넘으면 정리하라" 같은 지시는 없습니다. 지금 어디에 서 있는지만 알려 주고, 무엇을 할지는 모델이 정합니다. 실제 시스템 프롬프트(논문 부록 B에 전문이 있습니다)도 이 런타임이 어떻게 돌아가는지만 설명합니다. 핵심 문장은 이것입니다. <em>"Nothing else is decided for you. How you approach the task, how you use your context, and so on are all yours to manage."</em></p>
+
+<div class="fh-note">
+<strong>무엇이 하네스에 남나?</strong> 저자들은 "어떻게 풀지"는 모델에게, "무엇까지 해도 되는지"는 환경에 맡기라고 정리합니다. 권한, 샌드박스, 총예산 같은 <strong>경계</strong>는 여전히 호스트 쪽 몫입니다. 실제로 모든 실험은 격리된 Docker 컨테이너나 QEMU/KVM VM 안에서 돌았습니다.
+</div>
+
+<h2 id="sec-5">5. 결과 읽기 — 목발이 우리가 되는 지점</h2>
+
+<p>실험은 다섯 개 벤치마크(Terminal-Bench 4, Terminal-Bench Science, Agents' Last Exam, OSWorld 2.1, AutomationBench)에서 GPT-6-astra와 Claude Opus 5.5를, Terminal-Bench 4에서는 Gemini 4 Carbon까지 돌린 11개 설정입니다. 모두 reasoning effort high, 같은 컨테이너와 공식 채점기를 썼고 설정마다 2~5라운드를 반복했습니다. 아래는 각 모델의 1st-party 하네스와 비교한 결과입니다(논문 Table 2, 과제당 비용 기준).</p>
+
+<div class="fh-table-wrap">
+<table class="fh-table">
+  <thead><tr><th>벤치마크</th><th>모델</th><th>1st-party (점수 · 비용)</th><th>Freehand (점수 · 비용)</th></tr></thead>
+  <tbody>
+    <tr><td rowspan="3">Terminal-Bench 4</td><td>GPT-6-astra</td><td>Codex 54.6% · $5.88</td><td class="fh-win">57.1% · $3.12</td></tr>
+    <tr><td>Claude Opus 5.5</td><td>Claude Code 54.9% · $4.91</td><td class="fh-win">61.9% · $3.38</td></tr>
+    <tr><td>Gemini 4 Carbon</td><td>Gemini CLI 49.5% · $13.72</td><td class="fh-win">57.1% · $8.76</td></tr>
+    <tr><td rowspan="2">Terminal-Bench Science</td><td>GPT-6-astra</td><td>Codex 58.1% · $12.99</td><td class="fh-win">63.8% · $7.71</td></tr>
+    <tr><td>Claude Opus 5.5</td><td>Claude Code 54.3% · $12.86</td><td class="fh-win">55.2% · $8.16</td></tr>
+    <tr><td rowspan="2">Agents' Last Exam</td><td>GPT-6-astra</td><td>Codex 63.6% · $4.45</td><td class="fh-win">67.5% · $1.92</td></tr>
+    <tr><td>Claude Opus 5.5</td><td>Claude Code 62.2% · $2.29</td><td class="fh-win">66.5% · $1.16</td></tr>
+    <tr><td rowspan="2">OSWorld 2.1</td><td>GPT-6-astra</td><td>Codex 68.3% · $14.94</td><td class="fh-win">76.2% · $3.96</td></tr>
+    <tr><td>Claude Opus 5.5</td><td>Claude Code 74.9% · $7.49</td><td class="fh-win">80.1% · $2.09</td></tr>
+    <tr><td rowspan="2">AutomationBench</td><td>GPT-6-astra</td><td>Codex 44.8% · $0.89</td><td class="fh-win">49.5% · $0.56</td></tr>
+    <tr><td>Claude Opus 5.5</td><td>Claude Code 47.9% · $0.27</td><td class="fh-win">54.4% · $0.19</td></tr>
+  </tbody>
+</table>
+</div>
+
+<p>11개 설정 모두에서 Freehand가 점수는 높고 비용은 낮았습니다. 평균으로 보면 <strong>+5.1점, 비용 −49%</strong>($3.73 vs $7.34)입니다. 같은 머신, 같은 API 엔드포인트에서 나란히 다시 돌린 통제 실험에서는 다른 하네스들이 17~62% 더 오래 걸렸습니다. OpenCode, Pi, DeepSeek Harness와 비교해도 모든 설정에서 앞섰습니다.</p>
+
+<p>하지만 이 논문에서 가장 중요한 그림은 표가 아니라 아래 그래프입니다. 같은 Terminal-Bench 4에서 <strong>더 약한 모델</strong>로 바꾸자 순위가 완전히 뒤집혔습니다.</p>
+
+<figure class="fh-fig" role="img" aria-label="Terminal-Bench 4 점수 막대 그래프. 하위 티어 모델 세 개에서는 1st-party 하네스가 이긴다. DeepSeek V4.1 Flash는 DeepSeek Harness 28.9퍼센트 대 Freehand 23.8퍼센트, GPT-6 Sol은 Codex 34.9 대 29.2, Claude Sonnet 5.5는 Claude Code 41.6 대 34.9. 프런티어 모델 세 개에서는 Freehand가 이긴다. Gemini 4 Carbon은 Gemini CLI 49.5 대 57.1, GPT-6-astra는 Codex 54.6 대 57.1, Claude Opus 5.5는 Claude Code 54.9 대 61.9">
+<svg viewBox="0 0 760 390" xmlns="http://www.w3.org/2000/svg">
+  <text x="20" y="24" font-size="13" font-weight="700" fill="currentColor">Terminal-Bench 4 점수 (%, 5라운드 평균)</text>
+  <rect x="440" y="12" width="12" height="12" fill="var(--fh-slate)" opacity=".7"/>
+  <text x="457" y="23" font-size="11.5" fill="currentColor">1st-party 하네스</text>
+  <rect x="580" y="12" width="12" height="12" fill="var(--fh-teal)"/>
+  <text x="597" y="23" font-size="11.5" fill="currentColor">Freehand</text>
+
+  <!-- 배경 구역 -->
+  <rect x="85" y="50" width="335" height="250" fill="var(--fh-amber)" opacity=".06"/>
+  <rect x="420" y="50" width="330" height="250" fill="var(--fh-teal)" opacity=".06"/>
+  <text x="252" y="68" text-anchor="middle" font-size="12" font-weight="700" fill="var(--fh-amber)">하위 티어 — 하네스가 목발</text>
+  <text x="585" y="68" text-anchor="middle" font-size="12" font-weight="700" fill="var(--fh-teal)">프런티어 — 하네스가 우리</text>
+
+  <!-- 축/그리드: 0%=y300, 1%=3.4286px -->
+  <line x1="80" y1="300" x2="750" y2="300" stroke="var(--fh-slate)" stroke-width="1"/>
+  <line x1="80" y1="231.4" x2="750" y2="231.4" stroke="var(--fh-slate)" stroke-width=".6" stroke-dasharray="3 4" opacity=".5"/>
+  <line x1="80" y1="162.9" x2="750" y2="162.9" stroke="var(--fh-slate)" stroke-width=".6" stroke-dasharray="3 4" opacity=".5"/>
+  <line x1="80" y1="94.3" x2="750" y2="94.3" stroke="var(--fh-slate)" stroke-width=".6" stroke-dasharray="3 4" opacity=".5"/>
+  <text x="74" y="304" text-anchor="end" font-size="10.5" fill="currentColor" opacity=".7">0</text>
+  <text x="74" y="235" text-anchor="end" font-size="10.5" fill="currentColor" opacity=".7">20</text>
+  <text x="74" y="167" text-anchor="end" font-size="10.5" fill="currentColor" opacity=".7">40</text>
+  <text x="74" y="98" text-anchor="end" font-size="10.5" fill="currentColor" opacity=".7">60</text>
+
+  <!-- DeepSeek V4.1 Flash c=145 -->
+  <rect x="107" y="200.9" width="36" height="99.1" fill="var(--fh-slate)" opacity=".7"/>
+  <rect x="147" y="218.4" width="36" height="81.6" fill="var(--fh-teal)"/>
+  <text x="125" y="195" text-anchor="middle" font-size="10.5" fill="currentColor">28.9</text>
+  <text x="165" y="213" text-anchor="middle" font-size="10.5" fill="currentColor">23.8</text>
+  <!-- GPT-6 Sol c=255 -->
+  <rect x="217" y="180.3" width="36" height="119.7" fill="var(--fh-slate)" opacity=".7"/>
+  <rect x="257" y="199.9" width="36" height="100.1" fill="var(--fh-teal)"/>
+  <text x="235" y="175" text-anchor="middle" font-size="10.5" fill="currentColor">34.9</text>
+  <text x="275" y="194" text-anchor="middle" font-size="10.5" fill="currentColor">29.2</text>
+  <!-- Sonnet 5.5 c=365 -->
+  <rect x="327" y="157.4" width="36" height="142.6" fill="var(--fh-slate)" opacity=".7"/>
+  <rect x="367" y="180.3" width="36" height="119.7" fill="var(--fh-teal)"/>
+  <text x="345" y="152" text-anchor="middle" font-size="10.5" fill="currentColor">41.6</text>
+  <text x="385" y="175" text-anchor="middle" font-size="10.5" fill="currentColor">34.9</text>
+  <!-- Gemini 4 Carbon c=475 -->
+  <rect x="437" y="130.3" width="36" height="169.7" fill="var(--fh-slate)" opacity=".7"/>
+  <rect x="477" y="104.2" width="36" height="195.8" fill="var(--fh-teal)"/>
+  <text x="455" y="125" text-anchor="middle" font-size="10.5" fill="currentColor">49.5</text>
+  <text x="495" y="99" text-anchor="middle" font-size="10.5" fill="currentColor">57.1</text>
+  <!-- GPT-6-astra c=585 -->
+  <rect x="547" y="112.8" width="36" height="187.2" fill="var(--fh-slate)" opacity=".7"/>
+  <rect x="587" y="104.2" width="36" height="195.8" fill="var(--fh-teal)"/>
+  <text x="565" y="107" text-anchor="middle" font-size="10.5" fill="currentColor">54.6</text>
+  <text x="605" y="99" text-anchor="middle" font-size="10.5" fill="currentColor">57.1</text>
+  <!-- Opus 5.5 c=695 -->
+  <rect x="657" y="111.8" width="36" height="188.2" fill="var(--fh-slate)" opacity=".7"/>
+  <rect x="697" y="87.8" width="36" height="212.2" fill="var(--fh-teal)"/>
+  <text x="675" y="106" text-anchor="middle" font-size="10.5" fill="currentColor">54.9</text>
+  <text x="715" y="82" text-anchor="middle" font-size="10.5" fill="currentColor">61.9</text>
+
+  <!-- x 라벨 -->
+  <text x="145" y="318" text-anchor="middle" font-size="11" fill="currentColor">DeepSeek V4.1</text>
+  <text x="145" y="332" text-anchor="middle" font-size="11" fill="currentColor">Flash</text>
+  <text x="255" y="318" text-anchor="middle" font-size="11" fill="currentColor">GPT-6 Sol</text>
+  <text x="365" y="318" text-anchor="middle" font-size="11" fill="currentColor">Claude</text>
+  <text x="365" y="332" text-anchor="middle" font-size="11" fill="currentColor">Sonnet 5.5</text>
+  <text x="475" y="318" text-anchor="middle" font-size="11" fill="currentColor">Gemini 4</text>
+  <text x="475" y="332" text-anchor="middle" font-size="11" fill="currentColor">Carbon</text>
+  <text x="585" y="318" text-anchor="middle" font-size="11" fill="currentColor">GPT-6-astra</text>
+  <text x="695" y="318" text-anchor="middle" font-size="11" fill="currentColor">Claude</text>
+  <text x="695" y="332" text-anchor="middle" font-size="11" fill="currentColor">Opus 5.5</text>
+  <text x="145" y="352" text-anchor="middle" font-size="12" font-weight="700" fill="var(--fh-rose)">−5.1</text>
+  <text x="255" y="352" text-anchor="middle" font-size="12" font-weight="700" fill="var(--fh-rose)">−5.7</text>
+  <text x="365" y="352" text-anchor="middle" font-size="12" font-weight="700" fill="var(--fh-rose)">−6.7</text>
+  <text x="475" y="352" text-anchor="middle" font-size="12" font-weight="700" fill="var(--fh-teal)">+7.6</text>
+  <text x="585" y="352" text-anchor="middle" font-size="12" font-weight="700" fill="var(--fh-teal)">+2.5</text>
+  <text x="695" y="352" text-anchor="middle" font-size="12" font-weight="700" fill="var(--fh-teal)">+7.0</text>
+  <text x="415" y="378" text-anchor="middle" font-size="11" fill="currentColor" opacity=".7">Freehand − 1st-party (점수 차, pp) · 모델 능력 →</text>
+</svg>
+<figcaption>그림 2. "목발에서 우리로". 하위 티어 모델에서는 각 모델의 1st-party 하네스가 5.1~6.7점 앞서지만, 프런티어 모델에서는 순서가 뒤집힌다. 수치 출처: 논문 Figure 5 / Table 7, 저장소 README.</figcaption>
+</figure>
+
+<p>특히 눈여겨볼 점이 있습니다. DeepSeek V4.1 Flash에게 +5.1점을 벌어 준 <strong>똑같은</strong> DeepSeek Harness(0.2.2rc2)가 GPT-6-astra에서는 Freehand보다 6.0점, Opus 5.5에서는 4.4점 뒤졌습니다. 하네스가 원래 나빠서가 아니라 <strong>모델 능력에 따라 같은 장치의 효과가 뒤집힌다</strong>는 뜻입니다. 저자들의 결론도 "Freehand가 언제나 낫다"가 아니라 "모델이 강해질수록 덜 정하는 하네스가 낫다"입니다.</p>
+
+<div class="fh-warn">
+<strong>숫자를 읽을 때 주의할 점.</strong> 모든 수치는 저자가 직접 돌려 보고한 값이고, 아직 독립적인 재현 결과는 없습니다. 하네스 버전은 평가 시점의 기본값으로 고정됐으므로 지금의 Codex나 Claude Code와는 다를 수 있습니다. 저자들은 과제 단위 순열 검정과 부트스트랩으로 유의성(p &lt; 0.001)을 확인했지만, 라운드 간 점수 표준편차가 0.2~4.0pp라서 2~3점 차이는 한 번 돌려서는 잘 안 보입니다. 또 "프런티어"와 "하위 티어"의 경계가 어디인지, 즉 교차점은 아직 정확히 모릅니다. 저자들도 이것을 후속 과제로 남겼습니다.
+</div>
+
+<h2 id="sec-6">6. 어디서 이득이 나왔나 — 절제 실험과 궤적</h2>
+
+<p>"도구를 줄였으니 프롬프트가 짧아져서 싸진 것 아냐?"라는 의문이 먼저 듭니다. 저자들은 Freehand 루프 안에서 한 요소씩 바꾸는 <strong>절제 실험(ablation)</strong>으로 이를 확인했습니다(GPT-6-astra 기준).</p>
+
+<ul>
+  <li><strong>Codex의 프롬프트와 도구를 다시 넣으면</strong> — 점수가 떨어지고 비용이 크게 늡니다. Agents' Last Exam에서 67.5% → 63.7%, 비용 +68%. Terminal-Bench 4에서 57.1% → 54.6%, 비용 +53%. 점수 손실의 주범은 <strong>규정형 프롬프트와 전용 도구</strong>였습니다.</li>
+  <li><strong>자기 관리 기억 대신 90% 자동 압축을 쓰면</strong> — 점수는 통계적으로 차이가 없지만(67.7% vs 67.5%, 56.8% vs 57.1%) 비용이 19%, 7% 늘었습니다. 즉 기억 자기 관리는 주로 <strong>긴 과제의 비용</strong>을 줄입니다.</li>
+  <li><strong>bash만 주되 워크플로와 30초 타임아웃은 고정하면(mini-swe-agent)</strong> — Freehand보다 3.5점 낮고 35% 비쌌습니다. 도구 수를 줄이는 것만으로는 안 되고, <strong>결정권</strong>을 돌려줘야 한다는 근거입니다. 30초 타임아웃은 63개 과제 중 38개(60%)를 중간에 끊었습니다.</li>
+</ul>
+
+<p>실제 궤적에서도 행동 차이가 뚜렷했습니다. Agents' Last Exam에서 Freehand의 호출 85.1%는 여러 단계 파이프라인이나 직접 쓴 Python 스크립트였습니다(Codex는 51.5%). Codex는 과제당 평균 11.6번 <code>write_stdin</code>으로 터미널을 폴링했지만 Freehand는 0번이었습니다. Claude Code는 과제당 38~199개의 런타임 리마인더를 끼워 넣었습니다. 기억 편집은 과제가 길수록 늘었습니다. 약 14턴짜리 AutomationBench에서는 0.2%의 과제에서만 편집했고, 몇 시간짜리 Terminal-Bench Science에서는 58.6~64.3%, 스크린샷을 넣었다 빼는 OSWorld에서는 77.8~91.7%였습니다. "언제 정리하라"는 규칙이 없는데도 모델이 과제 길이에 맞춰 알아서 조절한 것입니다.</p>
+
+<figure class="fh-fig" role="img" aria-label="세 가지 사례의 비용 비교. 첫째 고정 30초 타임아웃: Terminal-Bench 4 ctr-optimization에서 mini-swe-agent는 334번 폴링하며 403번 호출에 70.77달러, Freehand는 모델이 정한 타임아웃으로 42번 호출에 2.28달러. 둘째 PDF 통째로 읽기: Agents' Last Exam 10-K 파싱에서 OpenCode는 read 도구로 78페이지 PDF를 컨텍스트에 넣어 44번 호출, 909만 입력 토큰, 13.09달러, Freehand는 pdftotext와 grep으로 필요한 줄만 넣어 27번 호출, 116만 토큰, 2.66달러로 거의 같은 점수. 셋째 단조 증가하는 컨텍스트: Terminal-Bench Science microarch-modeling에서 Codex는 컨텍스트가 241.6K까지 쌓이며 114턴 25.13달러, Freehand는 하위 작업 경계에서 여섯 번 정리해 최고 48.7K, 104턴 8.60달러">
+<svg viewBox="0 0 760 360" xmlns="http://www.w3.org/2000/svg">
+  <text x="20" y="24" font-size="13" font-weight="700" fill="currentColor">같은 과제, 다른 결정권 — 단일 실행 비용 (각 쌍 안에서 길이 비례)</text>
+
+  <!-- 사례 1: max 70.77 -> 480px -->
+  <text x="20" y="62" font-size="12.5" font-weight="700" fill="currentColor">① 고정 타임아웃 vs 모델이 정한 타임아웃</text>
+  <text x="20" y="80" font-size="11" fill="currentColor" opacity=".7">Terminal-Bench 4 · ctr-optimization</text>
+  <text x="200" y="104" text-anchor="end" font-size="11.5" fill="currentColor">mini-swe-agent (30초)</text>
+  <rect x="210" y="92" width="480" height="18" rx="3" fill="var(--fh-rose)" opacity=".8"/>
+  <text x="684" y="105" text-anchor="end" font-size="11" fill="#fff" font-weight="700">$70.77 · 403회 호출 · 폴링 334번</text>
+  <text x="200" y="130" text-anchor="end" font-size="11.5" fill="currentColor">Freehand</text>
+  <rect x="210" y="118" width="15.5" height="18" rx="3" fill="var(--fh-teal)"/>
+  <text x="232" y="131" font-size="11" fill="currentColor" font-weight="700">$2.28 · 42회 호출 · 한 번에 24분 대기</text>
+
+  <!-- 사례 2: max 13.09 -> 480 ; 2.66 -> 97.5 -->
+  <text x="20" y="172" font-size="12.5" font-weight="700" fill="currentColor">② 전용 read 도구 vs 셸로 골라 읽기</text>
+  <text x="20" y="190" font-size="11" fill="currentColor" opacity=".7">Agents' Last Exam · 10-K 재무제표 파싱 (점수 0.914 vs 0.915)</text>
+  <text x="200" y="214" text-anchor="end" font-size="11.5" fill="currentColor">OpenCode (PDF 통째)</text>
+  <rect x="210" y="202" width="480" height="18" rx="3" fill="var(--fh-rose)" opacity=".8"/>
+  <text x="684" y="215" text-anchor="end" font-size="11" fill="#fff" font-weight="700">$13.09 · 44회 · 입력 909만 토큰</text>
+  <text x="200" y="240" text-anchor="end" font-size="11.5" fill="currentColor">Freehand (grep)</text>
+  <rect x="210" y="228" width="97.5" height="18" rx="3" fill="var(--fh-teal)"/>
+  <text x="314" y="241" font-size="11" fill="currentColor" font-weight="700">$2.66 · 27회 · 입력 116만 토큰</text>
+
+  <!-- 사례 3: max 25.13 -> 480 ; 8.60 -> 164.3 -->
+  <text x="20" y="282" font-size="12.5" font-weight="700" fill="currentColor">③ 쌓이기만 하는 기록 vs 하위 작업 경계에서 정리</text>
+  <text x="20" y="300" font-size="11" fill="currentColor" opacity=".7">Terminal-Bench Science · microarch-modeling (둘 다 통과)</text>
+  <text x="200" y="324" text-anchor="end" font-size="11.5" fill="currentColor">Codex</text>
+  <rect x="210" y="312" width="480" height="18" rx="3" fill="var(--fh-rose)" opacity=".8"/>
+  <text x="684" y="325" text-anchor="end" font-size="11" fill="#fff" font-weight="700">$25.13 · 114턴 · 컨텍스트 최고 241.6K</text>
+  <text x="200" y="350" text-anchor="end" font-size="11.5" fill="currentColor">Freehand</text>
+  <rect x="210" y="338" width="164.3" height="18" rx="3" fill="var(--fh-teal)"/>
+  <text x="381" y="351" font-size="11" fill="currentColor" font-weight="700">$8.60 · 104턴 · 최고 48.7K (정리 6번)</text>
+</svg>
+<figcaption>그림 3. 논문 5.3~5.4절의 대표 궤적 세 가지. 각 사례는 단일 실행이며, 막대 길이는 같은 사례 안에서만 비교한다. 수치 출처: arXiv:2612.02442 Figure 6·7.</figcaption>
+</figure>
+
+<p>사례 ②가 특히 교훈적입니다. OpenCode는 "전용 read 도구를 우선 쓰라"고 지시합니다. 그런데 이 도구는 PDF를 <strong>통째로</strong> 대화에 넣을 수밖에 없습니다. 3번째 호출에서 78페이지짜리 공시 문서가 컨텍스트에 들어갔고, 이후 44번의 호출마다 그 내용이 다시 전송됐습니다. Freehand는 <code>pdftotext</code>로 디스크에서 변환한 뒤 <code>grep</code>/<code>sed</code>로 필요한 줄만 꺼냈습니다. "안전하고 소화하기 쉬운 인터페이스"로 만든 도구가 오히려 <strong>컨텍스트 바깥에서 거르는 선택지</strong>를 없애 버린 셈입니다.</p>
+
+<p>무거운 프롬프트의 부작용도 보고됐습니다. 단백질 도킹 포즈를 채점하는 평범한 구조생물학 과제에서 Codex는 3라운드 모두 첫 턴에 거부했습니다. 루프와 인터페이스는 Freehand 그대로 두고 <strong>시스템 프롬프트만</strong> Codex 것으로 바꿨더니 10번 중 10번 거부했고, 원래 Freehand는 10번 모두 통과했습니다. 프롬프트에 생물보안 조항이 없었는데도 그랬습니다.</p>
+
+<h2 id="sec-7">7. 실전 — 100줄짜리 미니 Freehand 만들기</h2>
+
+<p>공식 구현은 <a href="https://github.com/microsoft/FreeHand" target="_blank" rel="noopener">microsoft/FreeHand</a>(MIT 라이선스)에 있고 <code>pip install freehand-ai</code>로 설치할 수 있습니다. 하지만 원리를 이해하려면 직접 만들어 보는 게 가장 빠릅니다. 아래는 Anthropic Python SDK로 핵심 세 가지(<strong>타임아웃을 고르는 bash</strong>, <strong>편집 가능한 transcript</strong>, <strong>계량기</strong>)만 구현한 학습용 코드입니다.</p>
+
+<div class="fh-warn">
+<strong>먼저 읽어 주세요.</strong> 이 코드는 모델이 만든 셸 명령을 <strong>확인 없이 내 권한으로</strong> 실행합니다. 공식 Freehand도 README에서 "샌드박스가 없다"고 명시합니다. 반드시 Docker 컨테이너나 VM 안에서, 중요한 자격 증명이 없는 환경에서 돌리세요.
+</div>
+
+{{< highlight python >}}
+# mini_freehand.py — 학습용 미니 Freehand (Python 3.10+, pip install anthropic)
+import json, pathlib, subprocess, sys, time
+import anthropic
+
+MODEL = "claude-opus-5-5"
+# $/1M 토큰: 입력 / 캐시 읽기 / 캐시 쓰기 / 출력 (논문 부록 C의 Opus 5.5 단가)
+PRICE = {"in": 4.00, "cache_read": 0.20, "cache_write": 5.00, "out": 20.00}
+SESSION = pathlib.Path("./freehand-session")
+TRANSCRIPT = SESSION / "transcript.json"
+
+SYSTEM = f"""You are a coding agent. You run inside a minimal framework: one loop that
+sends this conversation to you, executes the tools you call, and appends their results.
+Nothing else is decided for you. How you approach the task, how you use your context,
+and so on are all yours to manage.
+Tool: bash. Set timeout_s per command as the workload needs (default 120).
+Your editable context is stored in {TRANSCRIPT.resolve()}. It is rewritten after every
+turn; if you change it, your version is what gets sent next.
+After each turn the framework appends one line with the turn number, context size,
+tokens and cost so far, and elapsed time.
+When the task is done, reply without calling a tool and say what was produced and where."""
+
+TOOLS = [{
+    "name": "bash",
+    "description": "Run a command with bash -lc. Returns combined stdout/stderr and the exit code.",
+    "input_schema": {
+        "type": "object",
+        "properties": {
+            "command": {"type": "string"},
+            "timeout_s": {"type": "integer", "minimum": 1, "maximum": 86400},
+        },
+        "required": ["command"],
+    },
+}]
+
+def run_bash(command: str, timeout_s: int = 120) -> str:
+    try:
+        p = subprocess.run(["bash", "-lc", command], capture_output=True,
+                           text=True, timeout=timeout_s)
+        out = (p.stdout + p.stderr)[-30_000:]   # 출력 폭주 방지용 안전장치(내 선택)
+        return f"{out}\n[exit {p.returncode}]"
+    except subprocess.TimeoutExpired:
+        return f"[timeout after {timeout_s}s — set a longer timeout_s or run it detached]"
+
+def load_edited(snapshot: str, current: list) -> tuple[list, str | None]:
+    """모델이 transcript.json을 고쳤으면 그 버전을 채택하고, 깨졌으면 되돌린다."""
+    text = TRANSCRIPT.read_text()
+    if text == snapshot:
+        return current, None
+    try:
+        edited = json.loads(text)
+        # 최소 검증: 리스트여야 하고, 첫 메시지는 user, 마지막은 방금 받은 assistant 턴이어야
+        # 뒤에 붙일 tool_result가 짝을 잃지 않는다.
+        assert isinstance(edited, list) and edited and edited[0]["role"] == "user"
+        assert edited[-1] == current[-1], "keep the latest assistant turn as the last message"
+        return edited, None
+    except Exception as e:
+        return current, f"[harness] transcript edit rejected and reverted: {e}"
+
+def main(task: str):
+    client = anthropic.Anthropic()
+    SESSION.mkdir(exist_ok=True)
+    messages = [{"role": "user", "content": task}]
+    tok = {"in": 0, "cache_read": 0, "cache_write": 0, "out": 0}
+    t0 = time.time()
+
+    for turn in range(1, 301):          # 총 턴 상한은 호스트가 쥐는 '경계'
+        resp = client.messages.create(model=MODEL, max_tokens=16_000, system=SYSTEM,
+                                      tools=TOOLS, messages=messages)
+        u = resp.usage
+        tok["in"] += u.input_tokens
+        tok["cache_read"] += u.cache_read_input_tokens or 0
+        tok["cache_write"] += u.cache_creation_input_tokens or 0
+        tok["out"] += u.output_tokens
+        context = u.input_tokens + (u.cache_read_input_tokens or 0) + (u.cache_creation_input_tokens or 0)
+
+        messages.append({"role": "assistant",
+                         "content": [b.model_dump(exclude_none=True) for b in resp.content]})
+        calls = [b for b in resp.content if b.type == "tool_use"]
+        if not calls:                    # 도구 호출 없이 답하면 종료
+            print("".join(b.text for b in resp.content if b.type == "text"))
+            return
+
+        # 1) 현재 기억을 파일로 내보낸다 (네이티브 메시지 형식 그대로)
+        snapshot = json.dumps(messages, ensure_ascii=False, indent=1)
+        TRANSCRIPT.write_text(snapshot)
+
+        # 2) 도구 실행 — 이 안에서 모델이 transcript.json을 고칠 수 있다
+        results = [{"type": "tool_result", "tool_use_id": c.id,
+                    "content": run_bash(c.input["command"], c.input.get("timeout_s", 120))}
+                   for c in calls]
+
+        # 3) 고쳤으면 채택, 깨졌으면 되돌리고 알려 준다
+        messages, err = load_edited(snapshot, messages)
+
+        # 4) 계량기 한 줄: 규칙이 아니라 숫자만
+        cost = sum(tok[k] * PRICE[k] for k in tok) / 1e6
+        meter = (f"[harness] turn {turn} | context {context} tokens | total in "
+                 f"{tok['in'] + tok['cache_read'] + tok['cache_write']} (cached {tok['cache_read']}) "
+                 f"out {tok['out']} | ${cost:.2f} | {(time.time() - t0) / 60:.1f} min elapsed")
+        extra = [{"type": "text", "text": t} for t in (err, meter) if t]
+        messages.append({"role": "user", "content": results + extra})
+
+if __name__ == "__main__":
+    main(" ".join(sys.argv[1:]) or "Find the 3 largest files under the current directory.")
+{{< /highlight >}}
+
+<p>코드에서 봐야 할 포인트를 짚어 보겠습니다.</p>
+
+<ul>
+  <li><strong>도구 결과 다음에 계량기를 붙입니다.</strong> Anthropic Messages API에서 user 메시지의 <code>tool_result</code> 블록은 맨 앞에 와야 하고, 텍스트 블록은 그 뒤에 붙일 수 있습니다. 순서를 바꾸면 API가 요청을 거부합니다.</li>
+  <li><strong>편집 검증은 최소한만 합니다.</strong> 여기서는 "마지막 메시지가 방금 받은 assistant 턴인가"만 확인합니다. 이게 깨지면 <code>tool_result</code>가 짝이 되는 <code>tool_use</code>를 잃어 API 에러가 납니다. 공식 구현은 API가 거부하면 되돌리고 에러를 알려 주는 방식으로 처리합니다.</li>
+  <li><strong>안전장치와 결정은 다릅니다.</strong> 출력 3만 자 자르기와 300턴 상한은 제가 넣은 <strong>경계</strong>입니다. "무엇을 기억할지"를 대신 정하는 규칙이 아니라 폭주를 막는 울타리라서 Freehand의 철학과 충돌하지 않습니다. 단, 출력 자르기도 엄밀히는 미리 정한 결정이므로, 모델이 큰 출력을 파일로 리다이렉트하는 습관이 있다면 더 넉넉하게 잡아도 됩니다.</li>
+</ul>
+
+<p>돌려 보면 모델이 실제로 이런 명령을 내는 걸 볼 수 있습니다. 끝난 하위 작업의 긴 도구 출력을 한 줄로 바꾸는 식입니다.</p>
+
+{{< highlight python >}}
+# 모델이 bash로 실행하는 transcript 정리 스크립트의 예 (python3 - <<'EOF' ... EOF 형태)
+import json
+p = "freehand-session/transcript.json"
+msgs = json.load(open(p))
+for m in msgs[1:-6]:                       # 첫 지시문과 최근 턴은 남긴다
+    if m["role"] == "user" and isinstance(m["content"], list):
+        for b in m["content"]:
+            if b.get("type") == "tool_result" and len(str(b.get("content", ""))) > 2000:
+                b["content"] = "[pruned: build log, saved to logs/build1.txt]"
+json.dump(msgs, open(p, "w"), ensure_ascii=False)
+{{< /highlight >}}
+
+<h3>내 하네스에 적용하기 — 3단계 점검</h3>
+
+<p>당장 하네스를 갈아엎을 필요는 없습니다. 지금 쓰는 하네스가 무엇을 미리 정하고 있는지부터 점검해 보세요.</p>
+
+<figure class="fh-fig" role="img" aria-label="내 하네스에서 무엇을 걷어낼지 정하는 결정 흐름. 먼저 모델이 프런티어급인지 묻는다. 아니면 기존 프리셋을 유지하고 우리 과제로 비교 실험부터 한다. 프런티어급이면 세 가지를 점검한다. 고정 타임아웃이 긴 작업을 끊고 폴링을 유발하는지 보고, 그렇다면 모델이 타임아웃을 정하게 한다. 전용 도구가 큰 출력을 통째로 컨텍스트에 넣는지 보고, 그렇다면 셸 필터링을 허용한다. 긴 과제에서 컨텍스트가 단조 증가하는지 보고, 그렇다면 계량기와 편집 가능한 기억을 준다. 모든 경우에 권한, 샌드박스, 총예산 같은 경계는 호스트가 유지한다">
+<svg viewBox="0 0 760 380" xmlns="http://www.w3.org/2000/svg">
+  <defs><marker id="fha1" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="var(--fh-slate)"/></marker></defs>
+  <rect x="250" y="15" width="260" height="50" rx="25" fill="var(--fh-violet)" opacity=".16" stroke="var(--fh-violet)"/>
+  <text x="380" y="38" text-anchor="middle" font-size="13" font-weight="700" fill="currentColor">모델이 프런티어급인가?</text>
+  <text x="380" y="56" text-anchor="middle" font-size="11" fill="currentColor" opacity=".7">(우리 과제에서 직접 확인)</text>
+
+  <line x1="250" y1="40" x2="150" y2="40" stroke="var(--fh-slate)" stroke-width="1.5"/>
+  <line x1="150" y1="40" x2="150" y2="92" stroke="var(--fh-slate)" stroke-width="1.5" marker-end="url(#fha1)"/>
+  <text x="200" y="33" text-anchor="middle" font-size="11.5" fill="var(--fh-amber)" font-weight="700">아니오</text>
+  <rect x="25" y="96" width="250" height="62" rx="8" fill="var(--fh-amber)" opacity=".14" stroke="var(--fh-amber)"/>
+  <text x="150" y="122" text-anchor="middle" font-size="12.5" fill="currentColor">프리셋 유지 (목발)</text>
+  <text x="150" y="142" text-anchor="middle" font-size="11" fill="currentColor" opacity=".75">1st-party 하네스가 더 나을 수 있음</text>
+
+  <line x1="380" y1="65" x2="380" y2="92" stroke="var(--fh-slate)" stroke-width="1.5" marker-end="url(#fha1)"/>
+  <text x="400" y="84" font-size="11.5" fill="var(--fh-teal)" font-weight="700">예</text>
+
+  <!-- 세 점검 -->
+  <rect x="300" y="96" width="440" height="58" rx="8" fill="var(--fh-sky)" opacity=".1" stroke="var(--fh-sky)"/>
+  <text x="315" y="119" font-size="12.5" font-weight="700" fill="currentColor">고정 타임아웃이 긴 작업을 끊고 폴링을 만드나?</text>
+  <text x="315" y="140" font-size="11.5" fill="currentColor" opacity=".8">→ 명령마다 timeout_s를 모델이 고르게 한다</text>
+
+  <rect x="300" y="166" width="440" height="58" rx="8" fill="var(--fh-sky)" opacity=".1" stroke="var(--fh-sky)"/>
+  <text x="315" y="189" font-size="12.5" font-weight="700" fill="currentColor">전용 도구가 큰 결과를 통째로 컨텍스트에 넣나?</text>
+  <text x="315" y="210" font-size="11.5" fill="currentColor" opacity=".8">→ "전용 도구 우선" 규칙을 빼고 셸 필터링을 허용한다</text>
+
+  <rect x="300" y="236" width="440" height="58" rx="8" fill="var(--fh-sky)" opacity=".1" stroke="var(--fh-sky)"/>
+  <text x="315" y="259" font-size="12.5" font-weight="700" fill="currentColor">긴 과제에서 컨텍스트가 계속 쌓이기만 하나?</text>
+  <text x="315" y="280" font-size="11.5" fill="currentColor" opacity=".8">→ 계량기 + 편집 가능한 기억을 주고 임계값 압축은 끈다</text>
+
+  <line x1="520" y1="154" x2="520" y2="164" stroke="var(--fh-slate)" stroke-width="1.5"/>
+  <line x1="520" y1="224" x2="520" y2="234" stroke="var(--fh-slate)" stroke-width="1.5"/>
+
+  <!-- 경계 -->
+  <rect x="25" y="315" width="715" height="50" rx="8" fill="var(--fh-rose)" opacity=".1" stroke="var(--fh-rose)" stroke-dasharray="5 4"/>
+  <text x="382" y="337" text-anchor="middle" font-size="12.5" font-weight="700" fill="currentColor">어느 경우든 경계는 호스트가 쥔다</text>
+  <text x="382" y="356" text-anchor="middle" font-size="11.5" fill="currentColor" opacity=".8">권한 · 샌드박스(컨테이너/VM) · 총예산 · 자격 증명 범위 — 프롬프트 규칙이 아니라 환경으로 강제</text>
+</svg>
+<figcaption>그림 4. 걷어낼 프리셋을 고르는 점검 흐름. 논문의 세 축(A1~A3)과 사례 분석을 실무 질문으로 바꿨다.</figcaption>
+</figure>
+
+<p>점검은 감이 아니라 <strong>로그로</strong> 하세요. 과제당 폴링 호출 수, 한 번에 컨텍스트에 들어온 최대 도구 출력 크기, 턴별 컨텍스트 크기 곡선을 뽑아 보면 어느 프리셋이 비용을 만드는지 바로 보입니다. 그다음 자주 쓰는 과제 20~30개로 "프리셋 하나 끈 버전"과 원래 버전을 몇 라운드씩 돌려 비교하면 됩니다. 이 블로그의 <a href="/posts/coding-harness-component-ablation/">하네스 절제 실험 글</a>에서 다룬 방법이 그대로 쓰입니다.</p>
+
+<h2 id="sec-8">8. 흔한 실수 · 팁</h2>
+
+<p><strong>① "Freehand가 이겼으니 하네스는 다 걷어내자"는 오독입니다.</strong> 하위 티어 모델에서는 1st-party 하네스가 5~7점 앞섰습니다. 비용을 아끼려고 작은 모델을 쓰는 서비스라면 오히려 프리셋이 필요합니다. 모델을 바꿀 때마다 하네스의 효과도 다시 재야 합니다.</p>
+
+<p><strong>② 도구 수만 줄이면 된다고 생각하지 마세요.</strong> mini-swe-agent도 bash 하나뿐이었지만 6단계 체크리스트와 30초 타임아웃 때문에 더 낮은 점수에 더 많은 비용을 냈습니다. 핵심은 미니멀리즘이 아니라 <strong>결정과 레버를 함께 돌려주는 것</strong>입니다.</p>
+
+<p><strong>③ 기억 편집은 프롬프트 캐시와 맞바꾸는 거래입니다.</strong> 대화 앞부분을 고치면 그 지점부터 뒤쪽 캐시가 깨집니다. 논문도 편집이 "부분적인 캐시 재구축"과 "이후 모든 턴의 컨텍스트 감소"를 맞바꾼다고 설명합니다. 그래서 모델들은 짧은 과제에서는 아예 손대지 않았고, 하위 작업이 끝나는 경계에서 몰아서 정리했습니다. 직접 구현할 때도 이 패턴을 기억하세요(캐시 경제학은 <a href="/posts/prompt-cache-ttl-pause-economics/">프롬프트 캐시 TTL 글</a> 참고).</p>
+
+<p><strong>④ 계량기는 예산이 아닙니다.</strong> 계량기는 모델에게 정보를 줄 뿐 멈추게 하지 않습니다. 비용 상한, 시간 상한, 턴 상한은 하네스 바깥에서 <strong>강제</strong>해야 합니다. 이건 "모델에게 맡기는 결정"이 아니라 "호스트가 쥐는 경계"입니다.</p>
+
+<p><strong>⑤ 샌드박스 없는 셸은 사고를 부릅니다.</strong> 규칙을 프롬프트에서 걷어낸 만큼 안전은 환경이 책임져야 합니다. 컨테이너, 최소 권한 자격 증명, 네트워크 제한을 먼저 깔고 그 위에서 자유를 주세요. 저자들도 Freehand가 OS 수준 샌드박스·권한 시스템과 잘 맞는다고 말합니다.</p>
+
+<p><strong>⑥ 벤치마크 수치를 그대로 내 환경에 옮기지 마세요.</strong> 저자 자체 보고이고, 비교 대상 하네스는 평가 시점 버전으로 고정돼 있습니다. 또 저자들이 지적하듯 지금의 프런티어 모델은 대부분 1st-party 도구 스키마로 post-training됐습니다. 모델과 하네스의 궁합은 계속 바뀌니 내 과제로 직접 재는 수밖에 없습니다.</p>
+
+<h2 id="sec-9">9. 마무리 (TL;DR)</h2>
+
+<ul>
+  <li>하네스의 규칙, 도구, 타임아웃, 압축 임계값은 모두 <strong>모델이 과제를 보기 전에 내려진 결정</strong>입니다. 약한 모델에게는 목발이지만, 강한 모델에게는 우리가 될 수 있습니다.</li>
+  <li>Microsoft Research의 Freehand(arXiv:2612.02442, 12/1)는 <strong>약 200단어 설명, <code>bash(command, timeout_s?)</code> 하나, 모델이 직접 고치는 <code>transcript.json</code>, 매 턴 계량기</strong>만 남겼습니다.</li>
+  <li>프런티어 모델 11개 설정 전부에서 Codex·Claude Code·Gemini CLI보다 <strong>평균 +5.1점, 비용 −49%</strong>였고, 다른 하네스들은 17~62% 더 오래 걸렸습니다(저자 보고).</li>
+  <li>하위 티어 모델에서는 결과가 뒤집혀 1st-party 하네스가 <strong>5.1~6.7점</strong> 앞섰습니다. "하네스는 모델 능력에 맞춰 덜어 내야 한다"가 진짜 결론입니다.</li>
+  <li>이득의 주원인은 <strong>규정형 프롬프트와 전용 도구 제거</strong>(점수·비용), 기억 자기 관리는 <strong>긴 과제의 비용 절감</strong>이었습니다. bash만 주고 타임아웃을 고정한 하네스는 이기지 못했습니다.</li>
+  <li>실무 적용: 폴링 수, 큰 도구 출력, 컨텍스트 곡선을 로그로 보고 프리셋을 하나씩 끄며 비교하세요. 그리고 <strong>권한·샌드박스·예산 같은 경계는 반드시 환경에서 강제</strong>하세요.</li>
+</ul>
+
+<h2 id="sec-10">10. 참고 자료</h2>
+
+<ul>
+  <li><a href="https://arxiv.org/abs/2612.02442" target="_blank" rel="noopener">Freehand: The Bitter Lesson Comes to Agent Harnesses — Zeng et al., arXiv:2612.02442 (2026-12-01)</a></li>
+  <li><a href="https://github.com/microsoft/FreeHand" target="_blank" rel="noopener">microsoft/FreeHand — GitHub (MIT, PyPI 패키지 freehand-ai)</a></li>
+  <li><a href="https://microsoft.github.io/FreeHand/" target="_blank" rel="noopener">Freehand 프로젝트 페이지</a></li>
+  <li><a href="https://huggingface.co/papers/2612.02442" target="_blank" rel="noopener">Hugging Face Papers — Freehand (12/2·12/3 Daily Papers 1위)</a></li>
+  <li><a href="https://trendoday.com/hugging-face/papers/2612.02442-freehand-the-bitter-lesson-comes-to-agent-harnesses" target="_blank" rel="noopener">trendoday — Freehand의 HF Daily Papers 순위 기록</a></li>
+  <li><a href="https://news.ycombinator.com/item?id=50744811" target="_blank" rel="noopener">Hacker News — Microsoft Freehand: The Bitter Lesson Comes to Agent Harnesses</a></li>
+  <li><a href="http://www.incompleteideas.net/IncIdeas/BitterLesson.html" target="_blank" rel="noopener">The Bitter Lesson — Richard Sutton (2019)</a></li>
+  <li><a href="https://github.com/SWE-agent/mini-swe-agent" target="_blank" rel="noopener">mini-SWE-agent — GitHub (논문의 bash 전용 비교 대상)</a></li>
+  <li><a href="https://mariozechner.at/posts/2025-11-30-pi-coding-agent/" target="_blank" rel="noopener">What I learned building an opinionated and minimal coding agent — Mario Zechner (Pi 하네스)</a></li>
+  <li><a href="https://docs.anthropic.com/en/docs/build-with-claude/tool-use" target="_blank" rel="noopener">Tool use with Claude — Anthropic 공식 문서 (tool_use / tool_result 형식)</a></li>
+  <li>🇰🇷 <a href="/posts/harness-policy-hooks-verify-before-load/">에이전트에게 하네스 열쇠를 줄 때 — 'eBPF처럼' 검증하고 나서 로드하는 하네스 정책 — 이 블로그의 이전 글</a></li>
+  <li>🇰🇷 <a href="/posts/harness-engineering/">모델은 엔진일 뿐: AI 에이전트를 움직이는 '하네스 엔지니어링' — 이 블로그의 이전 글</a></li>
+  <li>🇰🇷 <a href="/posts/coding-harness-component-ablation/">같은 모델인데 비용은 5배 — 코딩 에이전트 하네스 절제 실험 — 이 블로그의 이전 글</a></li>
+  <li>🇰🇷 <a href="/posts/context-compaction-long-horizon-agents/">창이 꽉 차도 멈추지 않는 에이전트: 컨텍스트 compaction 제대로 쓰기 — 이 블로그의 이전 글</a></li>
+  <li>🇰🇷 <a href="/posts/prompt-cache-ttl-pause-economics/">8분 쉬었더니 4센트가 1달러가 됐다 — 프롬프트 캐시 TTL과 '멈춤의 비용' — 이 블로그의 이전 글</a></li>
+</ul>

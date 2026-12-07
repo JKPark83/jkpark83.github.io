@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 330" width="800" height="330" role="img" aria-label="오늘의 AI 변화 지도" font-family="Pretendard, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', sans-serif">
+<rect width="800" height="330" rx="14" fill="#ffffff"/>
+<text x="20" y="34" font-size="19" fill="#1f2937" font-weight="700">오늘의 AI 변화 지도 · 2026-12-08</text>
+<text x="20" y="54" font-size="12.5" fill="#6b7280">연구 창 12/07 07:00 → 12/08 07:00 KST · 공통 키워드: 에이전트 신뢰 · 평가 · 통제</text>
+<rect x="16" y="70" width="150" height="36" rx="8" fill="#2563eb"/>
+<text x="91.0" y="93" font-size="13.5" fill="#fff" font-weight="700" text-anchor="middle">🤖 모델</text>
+<rect x="16" y="116" width="150" height="34" rx="6" fill="#2563eb" fill-opacity="0.10" stroke="#2563eb" stroke-opacity="0.5"/>
+<text x="91.0" y="137.5" font-size="11.5" fill="#1f2937" text-anchor="middle">Cohere Transcribe 2</text>
+<rect x="16" y="158" width="150" height="34" rx="6" fill="#2563eb" fill-opacity="0.10" stroke="#2563eb" stroke-opacity="0.5"/>
+<text x="91.0" y="179.5" font-size="11.5" fill="#1f2937" text-anchor="middle">2B · Nano 450M · 한국어</text>
+<rect x="174" y="70" width="150" height="36" rx="8" fill="#7c3aed"/>
+<text x="249.0" y="93" font-size="13.5" fill="#fff" font-weight="700" text-anchor="middle">🦾 코딩 에이전트</text>
+<rect x="174" y="116" width="150" height="34" rx="6" fill="#7c3aed" fill-opacity="0.10" stroke="#7c3aed" stroke-opacity="0.5"/>
+<text x="249.0" y="137.5" font-size="11.5" fill="#1f2937" text-anchor="middle">Claude Code 2.1.339</text>
+<rect x="174" y="158" width="150" height="34" rx="6" fill="#7c3aed" fill-opacity="0.10" stroke="#7c3aed" stroke-opacity="0.5"/>
+<text x="249.0" y="179.5" font-size="11.5" fill="#1f2937" text-anchor="middle">Codex alpha.28–37</text>
+<rect x="174" y="200" width="150" height="34" rx="6" fill="#7c3aed" fill-opacity="0.10" stroke="#7c3aed" stroke-opacity="0.5"/>
+<text x="249.0" y="221.5" font-size="11.5" fill="#1f2937" text-anchor="middle">Agents SDK 1.0.0a5</text>
+<rect x="174" y="242" width="150" height="34" rx="6" fill="#7c3aed" fill-opacity="0.10" stroke="#7c3aed" stroke-opacity="0.5"/>
+<text x="249.0" y="263.5" font-size="11.5" fill="#1f2937" text-anchor="middle">Copilot CLI 1.0.122</text>
+<rect x="332" y="70" width="150" height="36" rx="8" fill="#059669"/>
+<text x="407.0" y="93" font-size="13.5" fill="#fff" font-weight="700" text-anchor="middle">🧩 에이전트 동향</text>
+<rect x="332" y="116" width="150" height="34" rx="6" fill="#059669" fill-opacity="0.10" stroke="#059669" stroke-opacity="0.5"/>
+<text x="407.0" y="137.5" font-size="11.5" fill="#1f2937" text-anchor="middle">Meta Muse · EU 출시</text>
+<rect x="332" y="158" width="150" height="34" rx="6" fill="#059669" fill-opacity="0.10" stroke="#059669" stroke-opacity="0.5"/>
+<text x="407.0" y="179.5" font-size="11.5" fill="#1f2937" text-anchor="middle">🇰🇷 알비서 · 12/14 베타</text>
+<rect x="332" y="200" width="150" height="34" rx="6" fill="#059669" fill-opacity="0.10" stroke="#059669" stroke-opacity="0.5"/>
+<text x="407.0" y="221.5" font-size="11.5" fill="#1f2937" text-anchor="middle">Interoperable Context</text>
+<rect x="490" y="70" width="150" height="36" rx="8" fill="#d97706"/>
+<text x="565.0" y="93" font-size="13.5" fill="#fff" font-weight="700" text-anchor="middle">🌍 글로벌</text>
+<rect x="490" y="116" width="150" height="34" rx="6" fill="#d97706" fill-opacity="0.10" stroke="#d97706" stroke-opacity="0.5"/>
+<text x="565.0" y="137.5" font-size="11.5" fill="#1f2937" text-anchor="middle">Opus 5.5 지시 무시 42.8%</text>
+<rect x="490" y="158" width="150" height="34" rx="6" fill="#d97706" fill-opacity="0.10" stroke="#d97706" stroke-opacity="0.5"/>
+<text x="565.0" y="179.5" font-size="11.5" fill="#1f2937" text-anchor="middle">ORGWorld 벤치</text>
+<rect x="490" y="200" width="150" height="34" rx="6" fill="#d97706" fill-opacity="0.10" stroke="#d97706" stroke-opacity="0.5"/>
+<text x="565.0" y="221.5" font-size="11.5" fill="#1f2937" text-anchor="middle">비동기 메모리 포이즈닝</text>
+<rect x="490" y="242" width="150" height="34" rx="6" fill="#d97706" fill-opacity="0.10" stroke="#d97706" stroke-opacity="0.5"/>
+<text x="565.0" y="263.5" font-size="11.5" fill="#1f2937" text-anchor="middle">하네스 민감도 감사</text>
+<rect x="490" y="284" width="150" height="34" rx="6" fill="#d97706" fill-opacity="0.10" stroke="#d97706" stroke-opacity="0.5"/>
+<text x="565.0" y="305.5" font-size="11.5" fill="#1f2937" text-anchor="middle">MCP-IoT 권한 불일치</text>
+<rect x="648" y="70" width="150" height="36" rx="8" fill="#dc2626"/>
+<text x="723.0" y="93" font-size="13.5" fill="#fff" font-weight="700" text-anchor="middle">📡 시그널·블로그</text>
+<rect x="648" y="116" width="150" height="34" rx="6" fill="#dc2626" fill-opacity="0.10" stroke="#dc2626" stroke-opacity="0.5"/>
+<text x="723.0" y="137.5" font-size="11.5" fill="#1f2937" text-anchor="middle">Claude 피드백 초안 논란</text>
+<rect x="648" y="158" width="150" height="34" rx="6" fill="#dc2626" fill-opacity="0.10" stroke="#dc2626" stroke-opacity="0.5"/>
+<text x="723.0" y="179.5" font-size="11.5" fill="#1f2937" text-anchor="middle">LLM UI smells</text>
+<rect x="648" y="200" width="150" height="34" rx="6" fill="#dc2626" fill-opacity="0.10" stroke="#dc2626" stroke-opacity="0.5"/>
+<text x="723.0" y="221.5" font-size="11.5" fill="#1f2937" text-anchor="middle">Anthropic RCT · FDE</text>
+<rect x="648" y="242" width="150" height="34" rx="6" fill="#dc2626" fill-opacity="0.10" stroke="#dc2626" stroke-opacity="0.5"/>
+<text x="723.0" y="263.5" font-size="11.5" fill="#1f2937" text-anchor="middle">Google 평가 글 2편</text>
+<text x="20" y="320" font-size="11.5" fill="#6b7280">신규 모델 1 · 코딩 에이전트 4 · 동향 3 · 글로벌 5 · X 화제 2 · 빅3 블로그 4</text>
+</svg>

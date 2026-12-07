@@ -1,0 +1,496 @@
+---
+title: "스킬을 넣었다, 그래서 좋아졌나? — 에이전트 스킬을 '라우팅'과 '품질(lift)'로 나눠 평가하는 법"
+date: 2026-12-08T07:30:00+09:00
+draft: false
+tags: ["AI", "LLM", "에이전트", "Agent Skills", "SKILL.md", "evals", "평가", "트레이싱", "Langfuse", "Harbor", "pass^k", "AI 엔지니어링"]
+categories: ["AI 엔지니어링"]
+summary: "에이전트 스킬(SKILL.md)은 이제 누구나 만들지만, '이 스킬이 정말 도움이 되나?'에 답할 수 있는 팀은 많지 않습니다. 12월 첫 주 Langfuse가 'How to evaluate an agent skill'과 스킬 트레이싱·배포 글을 잇달아 내며 해법을 정리했고, 같은 주 Decoding AI의 90회 Claude Code 벤치마크는 '스킬·MCP·문서를 붙여도 측정 가능한 이득이 없었다'는 결과를 냈습니다. 스킬 평가가 프롬프트 평가와 왜 다른지, 라우팅 eval과 품질(lift) eval을 어떻게 나눠 설계하는지, 78줄짜리 파이썬 미니 하네스로 직접 재 보는 법까지 주니어 눈높이에서 풉니다."
+ShowToc: false
+cover:
+  image: "agent-skill-evals-routing-lift-cover.svg"
+  alt: "커버 그림. 왼쪽 라우팅 eval은 pdf, docx, xlsx 스킬 가운데 에이전트가 맞는 스킬을 골랐는지 보고, 오른쪽 품질 eval은 스킬 없는 기준선과 스킬을 강제로 켠 실행의 점수 차이인 lift를 본다"
+  caption: "스킬 eval은 두 질문으로 쪼갠다 — 고르는가, 그리고 돕는가"
+  relative: false
+---
+
+<style>
+/* ── 스킬 eval 포스트 전용 스타일 (se- 접두사) ── */
+.se-fig{
+  --se-teal:#0d9488; --se-rose:#e11d48; --se-amber:#d97706; --se-sky:#0284c7;
+  --se-violet:#7c3aed; --se-slate:#64748b;
+  margin:2rem 0;
+}
+html[data-theme="dark"] .se-fig{
+  --se-teal:#2dd4bf; --se-rose:#fb7185; --se-amber:#fbbf24; --se-sky:#38bdf8;
+  --se-violet:#a78bfa; --se-slate:#94a3b8;
+}
+@media (prefers-color-scheme:dark){
+  html:not([data-theme]) .se-fig{
+    --se-teal:#2dd4bf; --se-rose:#fb7185; --se-amber:#fbbf24; --se-sky:#38bdf8;
+    --se-violet:#a78bfa; --se-slate:#94a3b8;
+  }
+}
+.se-fig svg{width:100%;height:auto;display:block;margin:0 auto}
+.se-fig text{font-family:inherit}
+.se-fig figcaption{text-align:center;font-size:.86rem;opacity:.62;margin-top:.7rem;line-height:1.5}
+.se-toc{border:1px solid var(--border);border-radius:12px;padding:1rem 1.4rem;margin:1.6rem 0 2.2rem;background:var(--entry)}
+.se-toc-title{font-weight:700;font-size:.95rem;margin-bottom:.55rem;opacity:.92}
+.se-toc ol{margin:0;padding-left:1.25rem}
+.se-toc li{margin:.22rem 0;font-size:.95rem}
+.se-toc a{text-decoration:none}
+.se-table-wrap{overflow-x:auto;margin:1.4rem 0}
+.se-table{width:100%;border-collapse:collapse;font-size:.92rem}
+.se-table th,.se-table td{border:1px solid var(--border);padding:.55rem .7rem;text-align:left;vertical-align:top}
+.se-table th{background:var(--entry);font-weight:700}
+.se-note{border-left:4px solid var(--primary);background:var(--entry);border-radius:0 10px 10px 0;padding:.9rem 1.2rem;margin:1.4rem 0;font-size:.95rem;line-height:1.7}
+.se-warn{border-left:4px solid #d97706;background:var(--entry);border-radius:0 10px 10px 0;padding:.9rem 1.2rem;margin:1.4rem 0;font-size:.95rem;line-height:1.7}
+</style>
+
+<div class="se-toc">
+  <div class="se-toc-title">목차</div>
+  <ol>
+    <li><a href="#sec-1">도입 — 두 줄 고쳤더니 재시도 루프 90%가 사라졌다</a></li>
+    <li><a href="#sec-2">배경 — 스킬은 '나중에 읽히는' 프롬프트다</a></li>
+    <li><a href="#sec-3">왜 프롬프트 eval 방식으로는 안 되나</a></li>
+    <li><a href="#sec-4">질문을 둘로 쪼개기 — 라우팅 vs 품질(lift)</a></li>
+    <li><a href="#sec-5">라우팅 eval 설계하기</a></li>
+    <li><a href="#sec-6">품질(lift) eval 설계하기</a></li>
+    <li><a href="#sec-7">실전 — 78줄 미니 하네스로 직접 재 보기</a></li>
+    <li><a href="#sec-8">흔한 실수 · 팁</a></li>
+    <li><a href="#sec-9">마무리 (TL;DR)</a></li>
+    <li><a href="#sec-10">참고 자료</a></li>
+  </ol>
+</div>
+
+<h2 id="sec-1">1. 도입 — 두 줄 고쳤더니 재시도 루프 90%가 사라졌다</h2>
+
+<p>팀에서 쓰는 CLI 사용법을 <code>SKILL.md</code>로 정리해 코딩 에이전트에 넣었다고 해 봅시다. 며칠 써 보니 그럭저럭 잘 되는 것 같습니다. 그런데 누가 "그 스킬 넣고 나서 실제로 좋아졌어요?"라고 물으면 답하기가 곤란합니다. "느낌상 그렇다"가 전부이기 때문입니다.</p>
+
+<p>Langfuse 팀이 자사 CLI 스킬로 바로 이 질문을 파고들었습니다. 결과를 열어 보니 에이전트가 <strong>존재하지 않는 플래그를 지어내는 비율이 25%</strong>였고, <code>No server URL found</code> 오류로 <strong>재시도 루프에 빠지는 런이 90%</strong>였습니다. 최종 결과물은 대체로 멀쩡했기 때문에 그동안 아무도 몰랐습니다. 강한 모델이 알아서 우회해 버렸으니까요. 두 문제 모두 <code>SKILL.md</code>를 <strong>두 줄씩</strong> 고쳐서 해결했습니다.</p>
+
+<p>이번 주(12/1~12/7) 이 주제가 한꺼번에 터져 나왔습니다. Langfuse는 12/1 <a href="https://langfuse.com/blog/2026-12-01-how-to-evaluate-an-agent-skill" target="_blank" rel="noopener">How to evaluate an agent skill</a>과 <a href="https://langfuse.com/blog/2026-12-01-building-skill-management-and-tracing" target="_blank" rel="noopener">크로스 하네스 스킬 트레이싱</a> 글을, 12/3에는 자사 스킬을 <a href="https://langfuse.com/blog/2026-12-03-engineering-the-langfuse-skill" target="_blank" rel="noopener">관측·테스트·배포하는 과정</a>을 공개했습니다. 같은 12/1, Decoding AI의 <a href="https://www.decodingai.com/p/inngest-vs-langchain-coding-agents-benchmark" target="_blank" rel="noopener">90회 Claude Code 벤치마크</a>는 "벤더 스킬·MCP 서버·문서를 붙여도 숨겨진 테스트 점수에 측정 가능한 이득이 없었다"는 결과를 내며 논쟁에 불을 붙였습니다. 스킬을 <em>만드는</em> 법은 다들 아는데, 스킬이 <em>도움이 되는지 재는</em> 법은 이제야 정리되기 시작한 셈입니다.</p>
+
+<p>이 글에서는 Langfuse가 제안한 핵심 아이디어, 즉 <strong>"라우팅(routing)과 품질(lift)을 따로 재라"</strong>를 중심으로 스킬 eval을 처음부터 설계해 봅니다. 마지막엔 트레이스만 있으면 돌릴 수 있는 78줄짜리 파이썬 스크립트도 만들어 봅니다.</p>
+
+<h2 id="sec-2">2. 배경 — 스킬은 '나중에 읽히는' 프롬프트다</h2>
+
+<p>먼저 에이전트 스킬(Agent Skills)을 짧게 복습하겠습니다. 스킬은 <code>SKILL.md</code> 하나와 선택적인 참조 파일·스크립트를 묶은 폴더입니다. <code>SKILL.md</code> 맨 위에는 YAML frontmatter로 <code>name</code>과 <code>description</code>이 들어갑니다. Anthropic 문서 기준으로 <code>name</code>은 최대 64자, <code>description</code>은 최대 1,024자입니다.</p>
+
+{{< highlight yaml >}}
+---
+name: pdf-processing
+description: Extracts text and tables from PDF files, fills forms, and merges documents.
+  Use when working with PDF files or when the user mentions PDFs, forms, or document extraction.
+---
+# PDF Processing
+기본 사용법은 여기에. 폼 작성은 [forms.md](forms.md), API 전체는 [reference.md](reference.md) 참고.
+{{< /highlight >}}
+
+<p>스킬이 프롬프트와 결정적으로 다른 점은 <strong>점진적 공개(progressive disclosure)</strong>, 즉 필요할 때만 조금씩 읽힌다는 점입니다. 동작 순서는 이렇습니다.</p>
+
+<ol>
+  <li>시작할 때는 모든 스킬의 <code>name</code>과 <code>description</code>만 시스템 프롬프트에 들어갑니다.</li>
+  <li>과제가 그 스킬과 관련 있다고 <em>모델이 판단하면</em> 그때 <code>SKILL.md</code> 본문을 읽습니다.</li>
+  <li><code>forms.md</code> 같은 참조 파일은 본문을 읽은 뒤에도 <em>필요하다고 판단할 때만</em> 읽습니다.</li>
+</ol>
+
+<p>도서관에 비유하면 이해가 쉽습니다. 프롬프트는 책상 위에 펼쳐 둔 책이고, 스킬은 서가에 꽂힌 책입니다. 서가의 책은 <strong>책등에 적힌 제목(description)을 보고 꺼내야</strong> 비로소 읽힙니다. 제목이 애매하면 아무리 좋은 책이라도 꺼내지지 않습니다.</p>
+
+<figure class="se-fig" role="img" aria-label="일곱 번의 반복 동안 프롬프트와 스킬이 컨텍스트에 들어오는 시점 비교. 프롬프트는 1번부터 7번까지 내내 컨텍스트에 있다. 스킬은 1번에 frontmatter만 들어오고, 3번에 모델이 쓰기로 판단해 SKILL.md 본문이 들어오고, 6번에야 references 폴더의 file-1.md가 들어온다. 그래서 1번과 2번 사이의 동작은 스킬 내용과 무관하다">
+<svg viewBox="0 0 760 300" xmlns="http://www.w3.org/2000/svg">
+  <text x="20" y="28" font-size="14" font-weight="700" fill="currentColor">반복(iteration) →</text>
+  <g font-size="13" fill="currentColor" text-anchor="middle">
+    <text x="205" y="28">1</text><text x="285" y="28">2</text><text x="365" y="28">3</text><text x="445" y="28">4</text><text x="525" y="28">5</text><text x="605" y="28">6</text><text x="685" y="28">7</text>
+  </g>
+  <!-- 프롬프트 행 -->
+  <text x="20" y="80" font-size="14" font-weight="700" fill="var(--se-violet)">프롬프트</text>
+  <text x="20" y="98" font-size="11" fill="currentColor" opacity=".7">항상 컨텍스트에 있음</text>
+  <rect x="170" y="62" width="550" height="36" rx="6" fill="var(--se-violet)" opacity=".2" stroke="var(--se-violet)"/>
+  <text x="445" y="85" text-anchor="middle" font-size="12.5" fill="currentColor">전체 지시문 (1~7 내내)</text>
+
+  <!-- 스킬 행 -->
+  <text x="20" y="160" font-size="14" font-weight="700" fill="var(--se-teal)">스킬</text>
+  <text x="20" y="178" font-size="11" fill="currentColor" opacity=".7">모델이 판단할 때만 로드</text>
+  <rect x="170" y="140" width="550" height="26" rx="6" fill="var(--se-teal)" opacity=".15" stroke="var(--se-teal)"/>
+  <text x="445" y="158" text-anchor="middle" font-size="12" fill="currentColor">frontmatter (name + description) — 처음부터</text>
+  <rect x="330" y="174" width="390" height="26" rx="6" fill="var(--se-teal)" opacity=".3" stroke="var(--se-teal)"/>
+  <text x="525" y="192" text-anchor="middle" font-size="12" fill="currentColor">SKILL.md 본문 — 3번에 "쓰자"고 판단</text>
+  <rect x="570" y="208" width="150" height="26" rx="6" fill="var(--se-sky)" opacity=".3" stroke="var(--se-sky)"/>
+  <text x="645" y="226" text-anchor="middle" font-size="11.5" fill="currentColor">references/file-1.md</text>
+
+  <!-- 주석 -->
+  <rect x="170" y="250" width="150" height="34" rx="6" fill="var(--se-rose)" opacity=".1" stroke="var(--se-rose)" stroke-dasharray="4 3"/>
+  <text x="245" y="272" text-anchor="middle" font-size="11.5" fill="currentColor">이 구간은 스킬 내용과 무관</text>
+  <text x="345" y="272" font-size="11.5" fill="currentColor" opacity=".75">→ "스킬이 있으니 알겠지"라는 가정이 깨진다</text>
+</svg>
+<figcaption>그림 1. 프롬프트는 늘 컨텍스트에 있지만, 스킬은 frontmatter → 본문 → 참조 파일 순으로 모델의 판단에 따라 들어온다. Langfuse 글의 7단계 예시를 바탕으로 다시 그렸다.</figcaption>
+</figure>
+
+<h2 id="sec-3">3. 왜 프롬프트 eval 방식으로는 안 되나</h2>
+
+<p>프롬프트를 평가할 때는 보통 "입력 → 출력"을 보고 점수를 매깁니다. 프롬프트는 항상 컨텍스트에 있으니 출력이 나쁘면 프롬프트 탓이라고 볼 수 있습니다. 스킬은 이 가정이 두 군데서 깨집니다.</p>
+
+<p><strong>첫째, 에이전트가 스킬을 아예 안 읽었을 수 있습니다.</strong> 결과가 나쁘게 나왔을 때 원인이 "스킬 내용이 틀렸다"인지 "스킬을 읽지도 않았다"인지 구분이 안 됩니다. 앞의 비유로 말하면, 책이 나쁜 건지 책을 꺼내지도 않은 건지 모르는 상태입니다. 둘의 처방은 완전히 다릅니다. 앞은 본문을 고치고, 뒤는 <code>description</code>을 고쳐야 합니다.</p>
+
+<p><strong>둘째, 강한 모델은 나쁜 스킬도 '극복'합니다.</strong> 플래그가 틀렸으면 <code>--help</code>를 쳐 보고, CLI가 안 되면 <code>curl</code>로 API를 직접 부릅니다. 최종 점수는 괜찮게 나오지만 그 뒤에서 토큰과 시간이 줄줄 샙니다. 도입부의 25%·90% 사례가 정확히 이 경우입니다. 결과 점수만 보면 이 마찰(friction)이 보이지 않습니다.</p>
+
+<p>그래서 스킬 eval은 <strong>"무엇을 읽었는가"를 트레이스에 남기는 것</strong>에서 시작해야 합니다. 트레이스(trace)는 에이전트 한 번 실행의 모델 호출·도구 호출을 시간순으로 기록한 로그입니다.</p>
+
+<h2 id="sec-4">4. 질문을 둘로 쪼개기 — 라우팅 vs 품질(lift)</h2>
+
+<p>Langfuse의 처방은 평가 질문을 두 개로 분리하는 것입니다.</p>
+
+<div class="se-table-wrap">
+<table class="se-table">
+  <thead><tr><th></th><th>라우팅 eval</th><th>품질(lift) eval</th></tr></thead>
+  <tbody>
+    <tr><td><strong>묻는 것</strong></td><td>내버려 두면 맞는 스킬(과 파일)을 고르나?</td><td>스킬을 쓰게 하면 실제로 도움이 되나?</td></tr>
+    <tr><td><strong>실행 조건</strong></td><td>모든 스킬을 켜 두고 개입하지 않음</td><td>스킬을 <strong>강제로</strong> 로드 vs 기준선(스킬 없음 또는 이전 버전)</td></tr>
+    <tr><td><strong>채점</strong></td><td>트레이스의 로드 기록 vs 기대 파일 — 코드로 비교</td><td>결과·궤적 제약별 점수, 효율 지표</td></tr>
+    <tr><td><strong>고치는 곳</strong></td><td><code>description</code>, 파일 이름·링크 구조</td><td><code>SKILL.md</code> 본문, 참조 파일, 스크립트</td></tr>
+  </tbody>
+</table>
+</div>
+
+<p>핵심은 <strong>품질 eval에서 스킬을 강제로 켠다</strong>는 점입니다. 그래야 라우팅 실패가 품질 점수에 섞여 들어오지 않습니다. 두 변수를 동시에 움직이면 어느 쪽 문제인지 알 수 없으니, 하나씩 고정하고 재는 것입니다. 실험 설계의 기본 원칙과 같습니다.</p>
+
+<p>트레이스에서 "읽었다"를 판정할 때도 한 단계로 뭉뚱그리면 안 됩니다. Langfuse는 스킬의 일생을 다섯 단계로 나눕니다.</p>
+
+<figure class="se-fig" role="img" aria-label="스킬 라이프사이클 다섯 단계. 1 설치됨: 디스크나 레지스트리에 파일이 있다. 2 노출됨: name과 description이 시스템 프롬프트나 도구 목록에 들어갔다. 3 요청됨: 모델이 스킬 로딩 도구를 호출했다. 4 로드됨: 그 호출이 오류 없이 내용을 반환했다. 5 압축으로 밀려남: 컨텍스트 압축 때 빠지거나 다시 붙는다. 단계 사이마다 실패 원인이 다르다. 1과 2 사이는 설명이 컨텍스트에서 빠짐, 2와 3 사이는 설명이 애매함, 3과 4 사이는 파일이 컨텍스트에 도달하지 못함. 라우팅 eval은 2에서 4까지를, 품질 eval은 4 이후를 본다">
+<svg viewBox="0 0 760 330" xmlns="http://www.w3.org/2000/svg">
+  <g font-size="13" fill="currentColor" text-anchor="middle">
+    <rect x="10" y="60" width="130" height="70" rx="10" fill="var(--se-slate)" opacity=".15" stroke="var(--se-slate)"/>
+    <text x="75" y="88" font-weight="700">① 설치됨</text><text x="75" y="110" font-size="11" opacity=".75">installed</text>
+    <rect x="160" y="60" width="130" height="70" rx="10" fill="var(--se-sky)" opacity=".15" stroke="var(--se-sky)"/>
+    <text x="225" y="88" font-weight="700">② 노출됨</text><text x="225" y="110" font-size="11" opacity=".75">available</text>
+    <rect x="310" y="60" width="130" height="70" rx="10" fill="var(--se-sky)" opacity=".15" stroke="var(--se-sky)"/>
+    <text x="375" y="88" font-weight="700">③ 요청됨</text><text x="375" y="110" font-size="11" opacity=".75">requested</text>
+    <rect x="460" y="60" width="130" height="70" rx="10" fill="var(--se-teal)" opacity=".18" stroke="var(--se-teal)"/>
+    <text x="525" y="88" font-weight="700">④ 로드됨</text><text x="525" y="110" font-size="11" opacity=".75">loaded</text>
+    <rect x="610" y="60" width="140" height="70" rx="10" fill="var(--se-slate)" opacity=".1" stroke="var(--se-slate)" stroke-dasharray="5 4"/>
+    <text x="680" y="88" font-weight="700">⑤ 밀려남</text><text x="680" y="110" font-size="11" opacity=".75">evicted (추적 어려움)</text>
+  </g>
+  <g stroke="currentColor" stroke-width="1.5" opacity=".6">
+    <path d="M140 95 L158 95"/><path d="M290 95 L308 95"/><path d="M440 95 L458 95"/><path d="M590 95 L608 95"/>
+  </g>
+  <!-- 실패 원인 -->
+  <g font-size="11.5" fill="currentColor" text-anchor="middle">
+    <text x="150" y="160" fill="var(--se-rose)" font-weight="700">✗ 설명이 컨텍스트에서 빠짐</text>
+    <text x="150" y="178" opacity=".7">(스킬이 너무 많음 등)</text>
+    <text x="300" y="210" fill="var(--se-rose)" font-weight="700">✗ description이 애매함</text>
+    <text x="300" y="228" opacity=".7">(다른 스킬에 밀림)</text>
+    <text x="450" y="160" fill="var(--se-rose)" font-weight="700">✗ 파일이 도달 못 함</text>
+    <text x="450" y="178" opacity=".7">(경로 오류·권한·빈 출력)</text>
+  </g>
+  <!-- eval 범위 -->
+  <rect x="160" y="250" width="430" height="30" rx="6" fill="var(--se-sky)" opacity=".18"/>
+  <text x="375" y="270" text-anchor="middle" font-size="12.5" font-weight="700" fill="currentColor">라우팅 eval이 보는 구간 (②→④)</text>
+  <rect x="460" y="288" width="290" height="30" rx="6" fill="var(--se-amber)" opacity=".22"/>
+  <text x="605" y="308" text-anchor="middle" font-size="12.5" font-weight="700" fill="currentColor">품질 eval이 보는 구간 (④ 이후)</text>
+</svg>
+<figcaption>그림 2. "스킬을 썼다"는 플래그 하나로는 어디서 실패했는지 알 수 없다. Langfuse의 5단계 라이프사이클을 바탕으로, 단계 사이의 대표 실패 원인과 두 eval의 범위를 함께 표시했다.</figcaption>
+</figure>
+
+<p>특히 ③ 요청과 ④ 로드를 구분하는 게 중요합니다. 모델이 <code>forms.md</code>를 읽으려 했지만 경로가 틀려 오류가 났다면, "읽으려는 판단"은 맞았고 "파일 배치"가 틀린 것입니다. Langfuse는 <strong>오류가 없고 출력이 비어 있지 않은 로딩 호출</strong>만 '로드됨'으로 셉니다.</p>
+
+<h2 id="sec-5">5. 라우팅 eval 설계하기</h2>
+
+<p>라우팅 eval의 데이터셋 항목은 단순합니다. 입력 프롬프트, 실행 환경(시작 코드 폴더 등), 그리고 <strong>읽혀야 할 파일</strong>입니다. Langfuse가 실제로 쓰는 항목은 이렇게 생겼습니다.</p>
+
+{{< highlight json >}}
+{
+  "input": "Add Langfuse tracing to this app so every LLM call and tool invocation is captured.",
+  "expected_output": { "invoked_reference_file": "references/instrumentation.md" },
+  "metadata": { "env_folder": "starter-app-python" }
+}
+{{< /highlight >}}
+
+<p>채점은 LLM 심판이 필요 없습니다. 트레이스에 그 파일의 로드 기록이 있는지 코드로 확인하면 끝입니다. 결정적(deterministic)이고 싸고 빠르니, 스킬을 고칠 때마다 돌리기 좋습니다. 라우팅 eval은 다시 두 종류로 나뉩니다.</p>
+
+<h3>① 스킬 단위 — 트리거와 공존(coexistence)</h3>
+
+<p>"PDF에서 표 뽑아 줘"에 <code>pdf</code> 스킬이 켜지는지, "README 오타 고쳐 줘"에는 <em>안</em> 켜지는지를 봅니다. 그래서 <strong>음성 케이스(negative case), 즉 어떤 스킬도 읽으면 안 되는 입력</strong>을 꼭 섞어야 합니다. 양성 케이스만 있으면 "아무 때나 다 읽는 스킬"이 만점을 받습니다.</p>
+
+<p>공존 테스트는 스킬이 늘어날수록 중요해집니다. Langfuse 글의 예시처럼, 원래 스킬 C로 가던 프롬프트가 새로 추가한 스킬 I로 새어 나갈 수 있습니다. 새 스킬 I 입장에서는 잘 작동하는 것처럼 보이지만, C를 쓰던 사용자는 갑자기 결과가 나빠집니다. 그래서 <strong>새 스킬을 추가할 때는 기존 스킬들의 라우팅 eval도 같이 돌려야</strong> 합니다. 일반 코드의 회귀 테스트(regression test)와 똑같은 발상입니다.</p>
+
+<h3>② 스킬 내부 — 참조 파일 라우팅</h3>
+
+<p>스킬 안에서도 라우팅이 일어납니다. Langfuse 스킬은 <code>SKILL.md</code>에 핵심 규칙과 "어떤 경우에 어떤 파일을 읽으라"는 색인만 두고, 실제 절차는 <code>setting-up-evals.md</code>, <code>cost-optimization.md</code>, <code>judge-calibration.md</code> 같은 참조 파일로 넘깁니다. 이때 참조 파일 설명끼리 겹치면 같은 질문에 엉뚱한 파일이 읽힙니다. Langfuse는 이를 잡으려고 "스킬이 호출되는가"와 "참조 파일 설명끼리 경쟁하는가"를 각각 별도 라우팅 스위트로 운영합니다.</p>
+
+<div class="se-note">
+<strong>팁.</strong> Anthropic의 스킬 작성 가이드는 참조 파일을 <code>SKILL.md</code>에서 <strong>한 단계 깊이</strong>로만 링크하라고 권합니다. 참조 파일이 다시 다른 파일을 가리키면, 모델이 <code>head -100</code>처럼 일부만 미리 보고 넘어가 정보를 놓칠 수 있기 때문입니다. 스킬 내부 라우팅 eval 점수가 낮다면 먼저 링크 깊이부터 확인해 보세요.
+</div>
+
+<h2 id="sec-6">6. 품질(lift) eval 설계하기</h2>
+
+<p>품질 eval은 같은 과제를 <strong>스킬을 강제로 켠 조건</strong>과 <strong>기준선</strong>으로 각각 여러 번 돌려 비교합니다. 기준선은 "스킬 없음"이 기본이고, 스킬을 개정할 때는 "현재 production 버전"도 기준선이 됩니다. 두 조건의 점수 차이가 <strong>lift</strong>, 즉 스킬 덕분에 얼마나 올랐는가입니다.</p>
+
+<h3>점수는 하나로 뭉치지 말고 제약별로</h3>
+
+<p>"성공/실패" 하나로 채점하면 무엇이 깨졌는지 모릅니다. Langfuse는 <code>builds_cleanly</code>, <code>uses_production_label</code>, <code>no_collateral_writes</code>처럼 <strong>요구 사항 하나당 점수 하나</strong>를 두라고 권합니다. 영역별로는 이런 지표를 예로 듭니다.</p>
+
+<div class="se-table-wrap">
+<table class="se-table">
+  <thead><tr><th>스킬 종류</th><th>결과(outcome) 지표</th><th>궤적(trajectory) 지표</th></tr></thead>
+  <tbody>
+    <tr><td>코딩</td><td>빌드 통과, 테스트 통과, diff에 필요한 SDK 호출 포함, <code>git status</code>가 깨끗함</td><td>—</td></tr>
+    <tr><td>CLI/API 조작</td><td>부수 쓰기 없음(<code>collateral_writes == 0</code>)</td><td>임시방편 대신 스킬이 안내한 CLI/SDK 사용</td></tr>
+    <tr><td>팀 워크플로</td><td>산출물이 팀 형식과 일치</td><td>파괴적 작업 전에 dry run을 먼저 하는 등 단계 순서</td></tr>
+  </tbody>
+</table>
+</div>
+
+<p>결과 지표는 "최종 상태가 맞나", 궤적 지표는 "가는 길이 맞나"를 봅니다. 데이터베이스 마이그레이션 스킬이라면 결과가 맞더라도 dry run을 건너뛰었다면 실패로 쳐야 합니다. 다음에는 운이 나쁠 수 있으니까요.</p>
+
+<h3>pass@k와 pass^k — 위험도에 따라 고르기</h3>
+
+<p>에이전트는 같은 입력에도 매번 다르게 동작합니다. 그래서 과제당 여러 번 돌리고, 그 결과를 어떻게 요약할지 정해야 합니다.</p>
+
+<ul>
+  <li><strong>pass@k</strong>: k번 시도 중 <em>한 번이라도</em> 성공할 확률. 사람이 결과를 보고 다시 시키는 반복형 작업에 맞습니다.</li>
+  <li><strong>pass^k</strong>: k번 시도가 <em>모두</em> 성공할 확률. <a href="https://arxiv.org/abs/2406.12045" target="_blank" rel="noopener">τ-bench</a>가 신뢰성 지표로 소개한 방식입니다. 프로덕션 마이그레이션이나 컴플라이언스 검토처럼 한 번의 실패도 비싼 작업에 맞습니다.</li>
+</ul>
+
+<p>같은 데이터에서도 두 값은 크게 갈립니다. 세 번 중 두 번 성공한 과제라면 pass@2는 100%지만 pass^2는 33%입니다. 스킬의 목적이 "가끔 되던 걸 항상 되게 만들기"라면 pass^k를 봐야 lift가 제대로 보입니다.</p>
+
+<h3>효율 지표 — 강한 모델이 숨기는 마찰을 드러내기</h3>
+
+<p>3장에서 말한 "극복"을 잡아내는 지표들입니다.</p>
+
+<ul>
+  <li><strong>도구 오류율</strong>: 런당 0이 아닌 종료 코드, 4xx 응답, 실패한 도구 호출 수.</li>
+  <li><strong>우회율(workaround rate)</strong>: 안내한 CLI 대신 <code>curl</code>이나 웹 검색으로 빠진 비율.</li>
+  <li><strong>토큰·턴·소요 시간</strong>: 단, <strong>통과한 런만으로</strong> 계산합니다. 실패한 런은 일찍 포기해서 싸 보이기 때문입니다.</li>
+</ul>
+
+<p>마지막 항목은 주니어가 특히 자주 놓칩니다. 실패 런까지 섞어 평균 비용을 내면 "스킬 없는 쪽이 더 싸다"는 엉뚱한 결론이 나오기 쉽습니다. 일을 안 하고 포기하면 당연히 쌉니다.</p>
+
+<div class="se-warn">
+<strong>lift가 0이거나 음수일 수도 있다.</strong> Decoding AI 벤치마크(Opus 5.5 + Claude Code, 같은 스펙으로 앱 두 개 구축)에서는 아무것도 붙이지 않은 <code>bare</code> 설정이 숨겨진 테스트 점수가 가장 높았고, MCP·문서를 붙인 설정이 가장 낮았습니다. 저자는 컨텍스트가 차서 에이전트가 혼란스러워졌을 가능성을 짚고, 에이전트가 <code>node_modules</code>의 패키지 소스에서 직접 배웠다는 점도 언급합니다. 다만 단일 프로젝트·단일 모델·설정당 3회라 노이즈가 크고, Inngest 후원 글이라는 점도 감안해야 합니다. 교훈은 "스킬은 쓸모없다"가 아니라 <strong>"재 보기 전에는 모른다"</strong>입니다.
+</div>
+
+<h2 id="sec-7">7. 실전 — 78줄 미니 하네스로 직접 재 보기</h2>
+
+<p>이제 직접 만들어 봅시다. 아래 스크립트는 에이전트를 돌리는 부분은 빼고, <strong>이미 쌓인 트레이스로 채점만</strong> 합니다. 트레이스 형식은 하네스마다 다르니 각자 형식을 <code>tool_calls</code> 목록으로 바꾸는 어댑터만 붙이면 됩니다. Langfuse 글에 따르면 Claude Code는 <code>Skill</code> 도구나 <code>Read</code>로, Codex는 셸의 <code>cat</code>으로, Gemini CLI는 <code>activate_skill</code>로 스킬을 읽는 등 로딩 방식이 제각각입니다.</p>
+
+{{< highlight python >}}
+import json
+from collections import Counter, defaultdict
+from math import comb
+from statistics import mean
+
+SKILL_ROOT = "/skills/"  # 스킬 폴더 위치. 하네스마다 다르니 내 트레이스를 열어 보고 맞추세요
+
+
+# ── 1) 트레이스에서 '로드 성공'한 스킬 파일만 뽑기 ─────────────────────
+def loaded_files(trace):
+    files = []
+    for call in trace["tool_calls"]:
+        if call.get("is_error") or not call.get("output"):
+            continue  # 요청(requested)만 하고 실패한 호출은 로드(loaded)가 아님
+        name, args = call["name"], call.get("input", {})
+        if name == "Skill":                          # 전용 스킬 도구
+            files.append(f"{args['skill']}/SKILL.md")
+        elif name in ("Read", "read_file"):          # 범용 파일 읽기
+            path = args.get("file_path", "")
+            if SKILL_ROOT in path:                   # 앱 코드 읽기는 제외
+                files.append(path.split(SKILL_ROOT, 1)[1])
+        elif name == "bash":                         # 셸 cat: 휴리스틱일 뿐
+            for tok in args.get("command", "").split():
+                if SKILL_ROOT in tok:
+                    files.append(tok.split(SKILL_ROOT, 1)[1])
+    return files
+
+
+# ── 2) 라우팅 eval: 기대한 파일을 읽었나? 엉뚱한 스킬을 읽었나? ─────────
+def routing_report(items):
+    hits, confusion = 0, Counter()
+    for it in items:
+        got = loaded_files(it["trace"])
+        exp = it["expected"]                          # 예: "pdf/SKILL.md" 또는 None
+        if exp is None:                               # 음성 케이스: 아무것도 안 읽어야 정답
+            ok = not got
+        else:
+            ok = exp in got
+        hits += ok
+        if not ok:
+            confusion[(exp or "(읽으면 안 됨)", ", ".join(got) or "(안 읽음)")] += 1
+    print(f"라우팅 정확도: {hits}/{len(items)} = {hits/len(items):.0%}")
+    for (exp, got), n in confusion.most_common():
+        print(f"  기대 {exp} → 실제 {got}  ({n}건)")
+
+
+# ── 3) 품질(lift) eval: 제약별 점수 + pass@k / pass^k + 통과 런 기준 효율 ──
+def pass_at_k(n, c, k):   # k번 중 한 번이라도 성공할 확률 (비편향 추정)
+    return 1.0 if n - c < k else 1 - comb(n - c, k) / comb(n, k)
+
+def pass_hat_k(n, c, k):  # k번 모두 성공할 확률 (τ-bench의 pass^k)
+    return comb(c, k) / comb(n, k)
+
+def lift_report(runs, k=2):
+    by_variant = defaultdict(list)
+    for r in runs:
+        by_variant[r["variant"]].append(r)
+    for variant, rs in by_variant.items():
+        checks = rs[0]["checks"].keys()
+        per_check = {c: mean(r["checks"][c] for r in rs) for c in checks}
+        tasks = defaultdict(list)
+        for r in rs:
+            tasks[r["task"]].append(all(r["checks"].values()))
+        pk = mean(pass_at_k(len(v), sum(v), k) for v in tasks.values())
+        phk = mean(pass_hat_k(len(v), sum(v), k) for v in tasks.values())
+        passed = [r for r in rs if all(r["checks"].values())]
+        cost = mean(r["cost"] for r in passed) if passed else float("nan")
+        errs = mean(r["tool_errors"] for r in rs)
+        print(f"[{variant}] " + " ".join(f"{c}={v:.0%}" for c, v in per_check.items()))
+        print(f"   pass@{k}={pk:.0%} pass^{k}={phk:.0%} "
+              f"통과 런 평균 비용=${cost:.2f} 런당 도구 오류={errs:.1f}")
+
+
+if __name__ == "__main__":
+    data = json.load(open("demo_runs.json"))
+    routing_report(data["routing"])
+    print()
+    lift_report(data["lift"])
+{{< /highlight >}}
+
+<p>입력 파일 <code>demo_runs.json</code>은 이런 모양입니다. <code>routing</code>에는 라우팅 항목을, <code>lift</code>에는 조건(<code>variant</code>)별 실행 결과를 넣습니다.</p>
+
+{{< highlight json >}}
+{
+  "routing": [
+    { "expected": "pdf/forms.md",
+      "trace": { "tool_calls": [
+        { "name": "Skill", "input": { "skill": "pdf" }, "output": "ok" },
+        { "name": "Read", "input": { "file_path": "/repo/.claude/skills/pdf/forms.md" },
+          "output": "", "is_error": true } ] } },
+    { "expected": null, "trace": { "tool_calls": [] } }
+  ],
+  "lift": [
+    { "variant": "baseline", "task": "t1",
+      "checks": { "builds": 1, "uses_cli": 0, "no_collateral": 1 },
+      "cost": 1.2, "tool_errors": 3 },
+    { "variant": "forced_skill", "task": "t1",
+      "checks": { "builds": 1, "uses_cli": 1, "no_collateral": 1 },
+      "cost": 1.3, "tool_errors": 1 }
+  ]
+}
+{{< /highlight >}}
+
+<p>라우팅 항목 8개, 과제 3개 × 조건 2개 × 3회로 만든 <strong>가짜 데모 데이터</strong>로 돌려 본 결과입니다. 숫자 자체는 의미가 없고, 출력을 읽는 법을 보여 주기 위한 것입니다.</p>
+
+{{< highlight text >}}
+라우팅 정확도: 4/8 = 50%
+  기대 pdf/SKILL.md → 실제 docx/SKILL.md  (1건)
+  기대 pdf/forms.md → 실제 pdf/SKILL.md, pdf/reference.md  (1건)
+  기대 pdf/forms.md → 실제 pdf/SKILL.md  (1건)
+  기대 (읽으면 안 됨) → 실제 pdf/SKILL.md  (1건)
+
+[baseline] builds=100% uses_cli=33% no_collateral=89%
+   pass@2=44% pass^2=0% 통과 런 평균 비용=$1.10 런당 도구 오류=3.0
+[forced_skill] builds=100% uses_cli=89% no_collateral=100%
+   pass@2=100% pass^2=78% 통과 런 평균 비용=$1.39 런당 도구 오류=1.0
+{{< /highlight >}}
+
+<p>이 출력에서 읽을 수 있는 건 이렇습니다.</p>
+
+<ul>
+  <li><strong>1번 줄</strong>: <code>docx</code> 스킬이 PDF 요청을 가로챘습니다. 두 스킬의 <code>description</code>이 겹치는지 봐야 합니다(공존 문제).</li>
+  <li><strong>2번 줄</strong>: 스킬은 맞게 골랐지만 참조 파일을 잘못 골랐습니다. <code>forms.md</code>와 <code>reference.md</code>의 설명이 경쟁하고 있습니다.</li>
+  <li><strong>3번 줄</strong>: <code>forms.md</code>를 읽으려 했지만 오류가 났습니다. 요청은 됐는데 로드가 안 된 경우로, 경로나 파일 배치를 고쳐야 합니다.</li>
+  <li><strong>4번 줄</strong>: 읽으면 안 되는 입력에 스킬이 켜졌습니다. <code>description</code>이 너무 넓습니다.</li>
+  <li><strong>lift</strong>: 스킬을 켜면 pass^2가 0% → 78%로 크게 오르고 도구 오류도 3.0 → 1.0으로 줄었습니다. 대신 통과 런 비용은 $1.10 → $1.39로 늘었습니다. 이 비용을 감수할 만한지는 팀이 판단할 문제입니다.</li>
+</ul>
+
+<p>실제 에이전트를 여러 하네스에서 돌리려면 <a href="https://github.com/laude-institute/harbor" target="_blank" rel="noopener">Harbor</a>(Terminal-Bench 제작진이 만든 Apache-2.0 평가 프레임워크) 같은 도구를 쓰면 편합니다. Langfuse는 스킬 후보를 <code>staging</code> 라벨로 올린 뒤 Claude Code와 Codex에서 동시에 돌려, 스킬 없음·<code>production</code>·<code>staging</code> 세 조건을 비교합니다. 아래 명령은 Langfuse 글에 실린 그대로입니다(<code>--skill</code> 플래그는 해당 글 기준이며, 쓰는 버전의 <code>harbor run --help</code>로 확인하세요).</p>
+
+{{< highlight bash >}}
+langfuse skills install langfuse --label staging
+
+harbor run -p suites/skills \
+  -a claude-code -a codex \
+  --env modal \
+  --skill .agents/skills/langfuse \
+  --job-name langfuse-skill-staging \
+  --plugin langfuse
+{{< /highlight >}}
+
+<p>결과를 읽은 뒤 무엇을 고칠지는 두 eval의 조합으로 정하면 됩니다.</p>
+
+<figure class="se-fig" role="img" aria-label="라우팅 eval과 품질 eval 결과 조합에 따른 조치를 정하는 2 곱하기 2 행렬. 라우팅이 좋고 lift가 양수면 배포하고 모델 업그레이드 때 기준선을 다시 잰다. 라우팅이 좋은데 lift가 0 이하면 본문이 모델이 이미 아는 것을 반복하거나 컨텍스트만 차지하는 것이니 본문을 줄이거나 스킬을 폐기한다. 라우팅이 나쁜데 lift가 양수면 내용은 좋은데 안 읽히는 것이니 description과 파일 이름, 링크 구조를 고친다. 둘 다 나쁘면 스킬이 풀려는 문제 자체를 다시 정의하고 스킬 없이 돌린 실패 사례부터 모은다">
+<svg viewBox="0 0 760 400" xmlns="http://www.w3.org/2000/svg">
+  <text x="440" y="26" text-anchor="middle" font-size="14" font-weight="700" fill="currentColor">품질 eval (강제 로드 시 lift)</text>
+  <text x="290" y="54" text-anchor="middle" font-size="13" fill="var(--se-teal)" font-weight="700">lift &gt; 0</text>
+  <text x="590" y="54" text-anchor="middle" font-size="13" fill="var(--se-rose)" font-weight="700">lift ≤ 0</text>
+  <text x="30" y="225" text-anchor="middle" font-size="14" font-weight="700" fill="currentColor" transform="rotate(-90 30 225)">라우팅 eval</text>
+  <text x="85" y="145" text-anchor="middle" font-size="13" fill="var(--se-teal)" font-weight="700">잘 고름</text>
+  <text x="85" y="305" text-anchor="middle" font-size="13" fill="var(--se-rose)" font-weight="700">못 고름</text>
+
+  <rect x="140" y="68" width="300" height="150" rx="10" fill="var(--se-teal)" opacity=".14" stroke="var(--se-teal)"/>
+  <text x="290" y="105" text-anchor="middle" font-size="15" font-weight="700" fill="currentColor">✓ 배포</text>
+  <text x="290" y="135" text-anchor="middle" font-size="12" fill="currentColor">staging → production 승격</text>
+  <text x="290" y="157" text-anchor="middle" font-size="12" fill="currentColor">모델 업그레이드 때마다</text>
+  <text x="290" y="177" text-anchor="middle" font-size="12" fill="currentColor">스킬 없는 기준선 재측정</text>
+
+  <rect x="450" y="68" width="290" height="150" rx="10" fill="var(--se-amber)" opacity=".14" stroke="var(--se-amber)"/>
+  <text x="595" y="105" text-anchor="middle" font-size="15" font-weight="700" fill="currentColor">본문을 의심</text>
+  <text x="595" y="135" text-anchor="middle" font-size="12" fill="currentColor">모델이 이미 아는 내용이거나</text>
+  <text x="595" y="157" text-anchor="middle" font-size="12" fill="currentColor">컨텍스트만 차지하는 중</text>
+  <text x="595" y="177" text-anchor="middle" font-size="12" fill="currentColor">→ 줄이거나 폐기</text>
+
+  <rect x="140" y="228" width="300" height="150" rx="10" fill="var(--se-sky)" opacity=".14" stroke="var(--se-sky)"/>
+  <text x="290" y="265" text-anchor="middle" font-size="15" font-weight="700" fill="currentColor">입구를 고침</text>
+  <text x="290" y="295" text-anchor="middle" font-size="12" fill="currentColor">내용은 좋은데 안 읽힘</text>
+  <text x="290" y="317" text-anchor="middle" font-size="12" fill="currentColor">→ description, 파일 이름,</text>
+  <text x="290" y="337" text-anchor="middle" font-size="12" fill="currentColor">링크 깊이 수정</text>
+
+  <rect x="450" y="228" width="290" height="150" rx="10" fill="var(--se-rose)" opacity=".12" stroke="var(--se-rose)"/>
+  <text x="595" y="265" text-anchor="middle" font-size="15" font-weight="700" fill="currentColor">문제 정의부터 다시</text>
+  <text x="595" y="295" text-anchor="middle" font-size="12" fill="currentColor">스킬 없이 돌려 실제 실패를</text>
+  <text x="595" y="317" text-anchor="middle" font-size="12" fill="currentColor">먼저 모으고, 그 실패만</text>
+  <text x="595" y="337" text-anchor="middle" font-size="12" fill="currentColor">겨냥해 최소한으로 작성</text>
+</svg>
+<figcaption>그림 3. 두 eval을 분리해 두면 "스킬이 안 먹힌다"는 막연한 불만이 네 가지 구체적인 조치로 바뀐다. Langfuse·Anthropic 가이드의 권고를 행렬로 정리했다.</figcaption>
+</figure>
+
+<h2 id="sec-8">8. 흔한 실수 · 팁</h2>
+
+<ul>
+  <li><strong>eval부터 만들고 스킬을 쓰세요.</strong> Anthropic 가이드는 "평가를 먼저 만들라"고 권합니다. 스킬 없이 대표 과제를 돌려 실패를 기록하고, 그 실패를 겨냥한 시나리오를 최소 3개 만든 뒤, 기준선을 재고 나서 최소한의 지시만 쓰는 순서입니다. 상상한 문제가 아니라 실제 문제를 풀게 됩니다.</li>
+  <li><strong>순서를 지키세요.</strong> Langfuse가 제안하는 순서는 ① 트레이스에 스킬 사용 기록 남기기 → ② 트레이스를 직접 읽고 바람직한 동작 정하기 → ③ 라우팅 eval → ④ 결과·궤적 eval입니다. 스킬이 안 읽히면 그 뒤는 아무 의미가 없으니 라우팅이 먼저입니다. 처음부터 지표를 잔뜩 만들면 잘못된 지표를 최적화하는 굿하트(Goodhart) 함정에 빠지기 쉽습니다.</li>
+  <li><strong>"오류 없음 = 로드됨"은 근사치입니다.</strong> 예외를 삼키고 오류 문자열을 정상 상태로 돌려주는 커스텀 도구라면 로드된 것으로 잘못 셉니다. 셸 <code>cat</code> 매칭도 명령 문자열만 볼 뿐 실제로 읽었다는 증명은 아닙니다. 슬래시 명령이나 서버 측 컨테이너에서 읽은 경우는 클라이언트 트레이스에 아예 안 남기도 합니다.</li>
+  <li><strong>범용 <code>Read</code>는 오탐을 만듭니다.</strong> 앱 코드를 읽은 것까지 스킬 로드로 세지 않도록 스킬 경로 허용 목록으로 걸러야 합니다. 위 스크립트의 <code>SKILL_ROOT</code> 검사가 그 역할입니다.</li>
+  <li><strong>컨텍스트 압축도 변수입니다.</strong> 긴 세션에서는 압축 때 스킬이 밀려났다가 다시 붙습니다. Langfuse 글에 따르면 Claude Code는 압축 후 최근 스킬을 스킬당 최대 5,000토큰, 합계 25,000토큰 안에서 최근 것부터 다시 붙입니다. 긴 과제 eval에서는 "초반엔 읽었는데 후반엔 컨텍스트에 없던" 경우를 염두에 두세요.</li>
+  <li><strong>모델을 업그레이드하면 기준선을 다시 재세요.</strong> 새 모델은 예전 스킬의 내용을 이미 알고 있을 수 있습니다. 스킬 없는 기준선이 스킬 켠 조건을 따라잡았다면, 그 스킬은 이제 컨텍스트만 차지하는 짐입니다. 반대로 Anthropic 가이드는 Haiku·Sonnet·Opus처럼 쓸 모델 전부에서 테스트하라고 권합니다. 큰 모델에선 과한 설명이 작은 모델에선 꼭 필요할 수 있습니다.</li>
+  <li><strong>비밀값을 에이전트 컨테이너에 두지 마세요.</strong> Langfuse는 모델 프록시로 실제 API 키를 숨기고, 채점은 별도 검증 컨테이너에서 하며, 트라이얼마다 임시 프로젝트를 만들었다 지웁니다. 에이전트가 정답 파일이나 심판 키를 볼 수 있으면 eval 점수를 믿을 수 없습니다.</li>
+  <li><strong>스킬도 버전을 매기세요.</strong> 트레이스마다 어느 스킬 버전이었는지 연결해 두지 않으면 "어제와 오늘 점수가 왜 다르지?"에 답할 수 없습니다. 스킬 폴더의 해시를 트레이스 메타데이터에 넣는 것만으로도 시작할 수 있습니다.</li>
+</ul>
+
+<h2 id="sec-9">9. 마무리 (TL;DR)</h2>
+
+<ul>
+  <li>스킬은 <strong>점진적 공개</strong>로 필요할 때만 읽히므로, "항상 컨텍스트에 있다"고 가정하는 프롬프트 eval 방식이 통하지 않습니다.</li>
+  <li>평가 질문을 둘로 나누세요. <strong>라우팅 eval</strong>은 모든 스킬을 켜 둔 채 맞는 스킬·파일을 고르는지, <strong>품질(lift) eval</strong>은 스킬을 강제로 켠 조건과 기준선을 비교해 실제로 돕는지 봅니다.</li>
+  <li>"썼다"를 <strong>노출 → 요청 → 로드</strong>로 쪼개 트레이스에 남기면 실패 지점이 보입니다. 라우팅 eval에는 <strong>음성 케이스</strong>와 <strong>기존 스킬 회귀 테스트</strong>를 꼭 넣으세요.</li>
+  <li>품질은 <strong>제약별 점수</strong>로, 신뢰성이 중요하면 <strong>pass^k</strong>로, 비용은 <strong>통과한 런만으로</strong> 재세요. 도구 오류율·우회율이 강한 모델이 숨기는 마찰을 드러냅니다.</li>
+  <li>Langfuse는 이렇게 25% 플래그 환각과 90% 재시도 루프를 찾아 <strong>두 줄 수정</strong>으로 고쳤고, Decoding AI 벤치마크는 스킬·MCP·문서가 <strong>이득이 없을 수도 있다</strong>는 걸 보였습니다. 결론은 하나, <strong>재 보기 전에는 모릅니다.</strong></li>
+</ul>
+
+<h2 id="sec-10">10. 참고 자료</h2>
+
+<ul>
+  <li><a href="https://langfuse.com/blog/2026-12-01-how-to-evaluate-an-agent-skill" target="_blank" rel="noopener">How to evaluate an agent skill — Langfuse 블로그 (2026-12-01)</a></li>
+  <li><a href="https://langfuse.com/blog/2026-12-01-building-skill-management-and-tracing" target="_blank" rel="noopener">How we built cross-harness skill tracing — Langfuse 블로그 (2026-12-01)</a></li>
+  <li><a href="https://langfuse.com/blog/2026-12-03-engineering-the-langfuse-skill" target="_blank" rel="noopener">Our setup for observing, testing, and shipping the Langfuse skill — Langfuse 블로그 (2026-12-03)</a></li>
+  <li><a href="https://github.com/langfuse/skills" target="_blank" rel="noopener">langfuse/skills — GitHub (MIT)</a></li>
+  <li><a href="https://www.decodingai.com/p/inngest-vs-langchain-coding-agents-benchmark" target="_blank" rel="noopener">A Software Factory Doubled My Claude Code Bill — Paul Iusztin, Decoding AI (2026-12-01, Inngest 후원)</a></li>
+  <li><a href="https://platform.claude.com/docs/en/agents-and-tools/agent-skills/best-practices" target="_blank" rel="noopener">Skill authoring best practices — Anthropic 공식 문서</a></li>
+  <li><a href="https://platform.claude.com/docs/en/agents-and-tools/agent-skills/overview" target="_blank" rel="noopener">Agent Skills overview — Anthropic 공식 문서</a></li>
+  <li><a href="https://github.com/laude-institute/harbor" target="_blank" rel="noopener">Harbor — 에이전트 평가 프레임워크 (GitHub, Apache-2.0)</a></li>
+  <li><a href="https://arxiv.org/abs/2406.12045" target="_blank" rel="noopener">τ-bench: A Benchmark for Tool-Agent-User Interaction in Real-World Domains — arXiv:2406.12045 (pass^k)</a></li>
+  <li><a href="https://github.com/hulkbai-beep/ai-engineer-enhance/issues/8" target="_blank" rel="noopener">AI Engineer 주간 정리 2026-12-07 — 이번 주 스킬 eval 관련 글 모음</a></li>
+  <li>🇰🇷 <a href="/posts/agent-skills-skill-md/">매번 같은 지시를 붙여넣지 마라: 에이전트에게 SKILL.md로 전문성을 심는 법 — 이 블로그의 이전 글</a></li>
+  <li>🇰🇷 <a href="/posts/agent-skills-failure-lifecycle/">스킬 100개를 모으면 생기는 일: 에이전트 스킬은 왜 통하고, 언제 무너지나 — 이 블로그의 이전 글</a></li>
+  <li>🇰🇷 <a href="/posts/skills-over-mcp-server-skills/">MCP 서버가 '사용 설명서'까지 배포한다 — Skills over MCP — 이 블로그의 이전 글</a></li>
+  <li>🇰🇷 <a href="/posts/llm-as-a-judge-evals/">채점관도 편애를 한다: LLM-as-a-judge를 믿을 수 있게 만드는 법 — 이 블로그의 이전 글</a></li>
+</ul>

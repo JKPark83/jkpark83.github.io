@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 354" width="760" height="354" role="img" aria-label="오늘의 HN 화제 순위" font-family="Pretendard, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', sans-serif">
+<rect width="760" height="354" rx="14" fill="#ffffff"/>
+<text x="24" y="38" font-size="20" fill="#1f2937" font-weight="700">오늘의 HN 화제 순위 (에이전트·모델 관련)</text>
+<text x="24" y="60" font-size="13" fill="#6b7280">HN 점수 · 댓글 수 (Algolia API, 12/09 07시 KST 조회) · 파랑 = 신규 모델 섹션</text>
+<text x="270" y="102" font-size="12.5" fill="#1f2937" text-anchor="end">Alpöge: Claude로 abc 추측 등 증명 주장</text>
+<rect x="280" y="82" width="330.0" height="28" rx="4" fill="#d97706"/>
+<text x="618.0" y="102" font-size="12.5" fill="#374151" font-weight="700">707점 · 댓글 671</text>
+<text x="270" y="144" font-size="12.5" fill="#1f2937" text-anchor="end">Nano Banana 3 출시</text>
+<rect x="280" y="124" width="322.1" height="28" rx="4" fill="#2563eb"/>
+<text x="610.1" y="144" font-size="12.5" fill="#374151" font-weight="700">690점 · 댓글 354</text>
+<text x="270" y="186" font-size="12.5" fill="#1f2937" text-anchor="end">OpenRouter State of AI 2026</text>
+<rect x="280" y="166" width="99.0" height="28" rx="4" fill="#d97706"/>
+<text x="387.0" y="186" font-size="12.5" fill="#374151" font-weight="700">212점 · 댓글 84</text>
+<text x="270" y="228" font-size="12.5" fill="#1f2937" text-anchor="end">Copilot Fusion 코딩 에이전트 1위 주장</text>
+<rect x="280" y="208" width="56.5" height="28" rx="4" fill="#d97706"/>
+<text x="344.5" y="228" font-size="12.5" fill="#374151" font-weight="700">121점 · 댓글 79</text>
+<text x="270" y="270" font-size="12.5" fill="#1f2937" text-anchor="end">Anthropic 암호해독 연구 차단 정책</text>
+<rect x="280" y="250" width="28.5" height="28" rx="4" fill="#d97706"/>
+<text x="316.5" y="270" font-size="12.5" fill="#374151" font-weight="700">61점 · 댓글 33</text>
+<text x="270" y="312" font-size="12.5" fill="#1f2937" text-anchor="end">반론: 암호 연구 LLM 제한은 해롭다</text>
+<rect x="280" y="292" width="27.1" height="28" rx="4" fill="#d97706"/>
+<text x="315.1" y="312" font-size="12.5" fill="#374151" font-weight="700">58점 · 댓글 7</text>
+</svg>

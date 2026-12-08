@@ -1,0 +1,535 @@
+---
+title: "기억은 미리 정리하지 마라 — 원본 이벤트 로그와 에이전트 검색으로 만드는 메모리, '에이전트 메모리의 bitter lesson'"
+date: 2026-12-09T07:30:00+09:00
+draft: false
+tags: ["AI", "LLM", "에이전트", "agent memory", "에이전트 메모리", "이벤트 로그", "SQLite", "FTS5", "agentic search", "bitter lesson", "DolphinBench", "LongMemEval", "AI 엔지니어링"]
+categories: ["AI 엔지니어링"]
+summary: "에이전트 메모리라고 하면 보통 대화에서 '사실'을 뽑아 벡터 DB에 넣는 파이프라인을 떠올립니다. 12월 첫 주 Hatchery의 'The bitter lesson for agent memory'는 반대로 갔습니다. 원본 이벤트 로그를 지우지 않고 쌓아 두고, 질문이 오면 에이전트가 SQL과 FTS5로 직접 뒤지게 했더니 DolphinBench에서 85.7%를 $4.73에 냈다는 겁니다(Mem0는 70.7%, $96.21). HN 700점대 토론과 반박 글까지 이어진 이 주장을 '쓸 때 압축 vs 물을 때 압축'으로 풀고, 파이썬 표준 라이브러리만으로 append-only 이벤트 로그 메모리와 검색 도구 4개를 직접 만들어 봅니다."
+ShowToc: false
+cover:
+  image: "raw-event-log-agent-memory-cover.svg"
+  alt: "커버 그림. 왼쪽은 저장할 때 요약·추출해서 정보가 새는 기존 메모리, 오른쪽은 원본 이벤트 로그를 그대로 두고 질문이 오면 에이전트가 SQL과 FTS5로 검색하는 방식"
+  caption: "압축은 저장할 때가 아니라 물을 때 한다 — 원본 로그 + 에이전트 검색"
+  relative: false
+---
+
+<style>
+/* ── 원본 이벤트 로그 메모리 포스트 전용 스타일 (rl- 접두사) ── */
+.rl-fig{
+  --rl-teal:#0d9488; --rl-rose:#e11d48; --rl-amber:#d97706; --rl-sky:#0284c7;
+  --rl-violet:#7c3aed; --rl-slate:#64748b;
+  margin:2rem 0;
+}
+html[data-theme="dark"] .rl-fig{
+  --rl-teal:#2dd4bf; --rl-rose:#fb7185; --rl-amber:#fbbf24; --rl-sky:#38bdf8;
+  --rl-violet:#a78bfa; --rl-slate:#94a3b8;
+}
+@media (prefers-color-scheme:dark){
+  html:not([data-theme]) .rl-fig{
+    --rl-teal:#2dd4bf; --rl-rose:#fb7185; --rl-amber:#fbbf24; --rl-sky:#38bdf8;
+    --rl-violet:#a78bfa; --rl-slate:#94a3b8;
+  }
+}
+.rl-fig svg{width:100%;height:auto;display:block;margin:0 auto}
+.rl-fig text{font-family:inherit}
+.rl-fig figcaption{text-align:center;font-size:.86rem;opacity:.62;margin-top:.7rem;line-height:1.5}
+.rl-toc{border:1px solid var(--border);border-radius:12px;padding:1rem 1.4rem;margin:1.6rem 0 2.2rem;background:var(--entry)}
+.rl-toc-title{font-weight:700;font-size:.95rem;margin-bottom:.55rem;opacity:.92}
+.rl-toc ol{margin:0;padding-left:1.25rem}
+.rl-toc li{margin:.22rem 0;font-size:.95rem}
+.rl-toc a{text-decoration:none}
+.rl-table-wrap{overflow-x:auto;margin:1.4rem 0}
+.rl-table{width:100%;border-collapse:collapse;font-size:.92rem}
+.rl-table th,.rl-table td{border:1px solid var(--border);padding:.55rem .7rem;text-align:left;vertical-align:top}
+.rl-table th{background:var(--entry);font-weight:700}
+.rl-note{border-left:4px solid var(--primary);background:var(--entry);border-radius:0 10px 10px 0;padding:.9rem 1.2rem;margin:1.4rem 0;font-size:.95rem;line-height:1.7}
+.rl-warn{border-left:4px solid #d97706;background:var(--entry);border-radius:0 10px 10px 0;padding:.9rem 1.2rem;margin:1.4rem 0;font-size:.95rem;line-height:1.7}
+</style>
+
+<div class="rl-toc">
+  <div class="rl-toc-title">목차</div>
+  <ol>
+    <li><a href="#sec-1">도입 — 메모리 시스템보다 '로그 + 검색'이 이겼다</a></li>
+    <li><a href="#sec-2">배경 — 메모리 시스템이 하는 세 가지 일</a></li>
+    <li><a href="#sec-3">핵심 아이디어 — 쓸 때 압축 vs 물을 때 압축</a></li>
+    <li><a href="#sec-4">숫자로 보기 — 벤치마크가 말해 주는 것과 말해 주지 않는 것</a></li>
+    <li><a href="#sec-5">실전 — SQLite 하나로 원본 로그 메모리 만들기</a></li>
+    <li><a href="#sec-6">그다음 단계 — 로그 위에 '캐시'를 얹는 3계층 설계</a></li>
+    <li><a href="#sec-7">흔한 실수 · 팁</a></li>
+    <li><a href="#sec-8">마무리 (TL;DR)</a></li>
+    <li><a href="#sec-9">참고 자료</a></li>
+  </ol>
+</div>
+
+<h2 id="sec-1">1. 도입 — 메모리 시스템보다 '로그 + 검색'이 이겼다</h2>
+
+<p>에이전트에게 장기 기억을 붙여 달라는 요구를 받았다고 해 봅시다. 흔히 떠오르는 설계는 이렇습니다. 대화가 끝날 때마다 LLM으로 "중요한 사실"을 뽑고, 임베딩해서 벡터 DB에 넣고, 다음 세션에서 비슷한 것 top-k개를 꺼내 프롬프트에 붙입니다. Mem0 같은 메모리 라이브러리가 대체로 이런 구조입니다.</p>
+
+<p>12월 2일, Hatchery의 Arjun Kumar가 쓴 <a href="https://hatchery.build/blog/the-bitter-lesson-for-agent-memory" target="_blank" rel="noopener">The bitter lesson for agent memory</a>는 이 설계를 정면으로 뒤집었습니다. <strong>아무것도 요약하거나 추출하지 않고</strong>, 에이전트가 겪은 일을 원본 그대로 이벤트 로그(event log)에 쌓아 둡니다. 그리고 질문이 오면 에이전트가 그 로그를 SQL과 SQLite FTS5 전문 검색으로 <em>직접</em> 뒤지게 합니다. 결과는 DolphinBench 600문항에서 <strong>85.7%, 총비용 $4.73</strong>이었습니다. 같은 벤치에서 Mem0는 70.7%에 $96.21, Supermemory는 83.0%에 $71.18(자체 보고)였습니다.</p>
+
+<p>이 글은 12/6 Hacker News에 올라 <a href="https://news.ycombinator.com/item?id=50779419" target="_blank" rel="noopener">700점이 넘는 점수와 200개 넘는 댓글</a>을 받았습니다. "Claude 자동 메모리를 아예 꺼 버렸다", "SQLite DB 하나와 스킬 하나면 충분하더라" 같은 실무자 경험담이 쏟아졌고, 같은 날 Sesame Disk에는 "'모든 벤치마크 SOTA'라는 제목은 공개 리더보드와 맞지 않는다"는 <a href="https://sesamedisk.com/bitter-lesson-agent-memory-benchmarks/" target="_blank" rel="noopener">반박 글</a>도 나왔습니다. 한 달 전 Anthropic이 <a href="https://www.anthropic.com/research/components-of-agent-memory" target="_blank" rel="noopener">The components of agent memory</a>에서 dreaming(오프라인 기억 정리)을 소개했던 것과 정반대 방향이라 더 화제가 됐습니다.</p>
+
+<p>이 글에서는 이 주장이 <strong>왜</strong> 통하는지를 "압축을 언제 하느냐"라는 한 가지 질문으로 정리하고, 반박까지 포함해 숫자를 균형 있게 읽어 봅니다. 그리고 파이썬 표준 라이브러리만으로 append-only 이벤트 로그와 에이전트용 검색 도구 4개를 직접 만들어 봅니다. 130줄이 안 됩니다.</p>
+
+<h2 id="sec-2">2. 배경 — 메모리 시스템이 하는 세 가지 일</h2>
+
+<p>원문은 에이전트 메모리를 "과거의 정보 중 미래의 불확실성을 줄여 주는 것"으로 정의하고, 메모리 시스템이 하는 일을 세 단계로 나눕니다.</p>
+
+<ul>
+  <li><strong>인코딩(encoding)</strong> — 일어난 일에서 정보를 뽑아 저장소에 넣습니다. "사용자는 커피를 좋아함" 같은 사실 추출이 여기 해당합니다.</li>
+  <li><strong>통합(consolidation)</strong> — 세션 사이에 저장소를 다듬습니다. 중복을 합치고 오래된 사실을 고칩니다. Letta의 sleep-time compute나 Claude의 dreaming이 대표적입니다.</li>
+  <li><strong>검색(retrieval)</strong> — 질문이 주어졌을 때 필요한 것을 꺼냅니다.</li>
+</ul>
+
+<p>여기에 한 축이 더 붙습니다. 각 단계가 <strong>개방 루프(open-loop)</strong>인지 <strong>폐쇄 루프(closed-loop)</strong>인지입니다. 개방 루프는 고정 규칙대로 돌고 결과를 확인하지 않습니다. "매 턴마다 사실을 추출한다", "top-k=5개를 붙인다"가 그렇습니다. 폐쇄 루프는 에이전트가 직접 행동하고, 결과를 보고, 다시 시도합니다. 검색 결과가 부족하면 다른 키워드로 또 찾는 식입니다.</p>
+
+<div class="rl-table-wrap">
+<table class="rl-table">
+  <thead><tr><th>방식</th><th>저장하는 것</th><th>인코딩</th><th>통합</th><th>검색</th></tr></thead>
+  <tbody>
+    <tr><td>컨텍스트 압축(compaction)</td><td>요약 체크포인트</td><td>개방</td><td>없음</td><td>개방</td></tr>
+    <tr><td>Mem0</td><td>원자적 사실 벡터</td><td>개방 (턴마다 추출)</td><td>없음</td><td>개방 (top_k)</td></tr>
+    <tr><td>Supermemory</td><td>사실 + 시간 그래프</td><td>개방 (배치)</td><td>개방 (dreaming)</td><td>개방 (하이브리드)</td></tr>
+    <tr><td>Letta / Claude</td><td>git 파일·위키</td><td>폐쇄</td><td>개방</td><td>폐쇄</td></tr>
+    <tr><td><strong>원본 로그</strong></td><td><strong>변경 불가 이벤트 로그</strong></td><td><strong>없음 (append만)</strong></td><td><strong>없음</strong></td><td><strong>폐쇄 (FTS5 + SQL)</strong></td></tr>
+  </tbody>
+</table>
+</div>
+
+<p>표의 마지막 줄이 이번 글의 주인공입니다. 인코딩도 통합도 하지 않고, 모든 지능을 <strong>검색 시점의 에이전트</strong>에게 몰아준 설계입니다. 원문 제목의 bitter lesson은 Rich Sutton의 <a href="http://www.incompleteideas.net/IncIdeas/BitterLesson.html" target="_blank" rel="noopener">유명한 에세이</a>에서 왔습니다. "사람이 손으로 짠 지식보다 계산량을 늘리면 좋아지는 범용 방법이 결국 이긴다"는 교훈입니다. 메모리로 옮기면 "사람이 설계한 추출 규칙보다, 모델이 똑똑해질수록 좋아지는 검색이 이긴다"가 됩니다.</p>
+
+<h2 id="sec-3">3. 핵심 아이디어 — 쓸 때 압축 vs 물을 때 압축</h2>
+
+<p>두 방식의 차이를 한 문장으로 줄이면 <strong>"압축을 언제 하느냐"</strong>입니다. 어떤 메모리든 결국 긴 과거를 짧은 컨텍스트로 줄여야 합니다. 문제는 저장하는 순간에는 <em>미래에 어떤 질문이 올지 모른다</em>는 점입니다.</p>
+
+<p>회의록에 비유해 봅시다. 회의 직후 "결정 사항 3줄"만 남기고 녹음을 지우면, 나중에 "그때 누가 반대했더라?"라는 질문에는 답할 수 없습니다. 3줄 요약을 쓴 사람이 그 질문을 예상하지 못했기 때문입니다. 반대로 녹음을 남겨 두면, 질문이 생겼을 때 그 질문에 맞춰 다시 들으면 됩니다. 시간은 더 들지만 정보는 잃지 않습니다.</p>
+
+<figure class="rl-fig" role="img" aria-label="두 메모리 파이프라인 비교. 위쪽 쓸 때 압축 방식은 원본 이벤트가 들어오면 추출기가 미래 질문을 모른 채 사실 몇 줄로 줄이고 원본을 버린다. 질문이 오면 남은 사실에서 top-k를 꺼내는데, 추출 때 버려진 정보는 되찾을 수 없다. 아래쪽 물을 때 압축 방식은 원본 이벤트를 그대로 append-only 로그에 쌓는다. 질문이 오면 에이전트가 검색하고 앞뒤를 읽고 SQL로 집계하며 필요한 만큼 여러 번 반복한 뒤 답한다. 압축은 질문을 아는 시점에 일어난다">
+<svg viewBox="0 0 760 330" xmlns="http://www.w3.org/2000/svg">
+  <!-- 위: 쓸 때 압축 -->
+  <text x="20" y="30" font-size="15" font-weight="700" fill="var(--rl-rose)">쓸 때 압축 (기존 메모리 시스템)</text>
+  <rect x="20" y="48" width="130" height="56" rx="8" fill="var(--rl-slate)" opacity=".18" stroke="var(--rl-slate)"/>
+  <text x="85" y="72" text-anchor="middle" font-size="13" fill="currentColor">원본 이벤트</text>
+  <text x="85" y="91" text-anchor="middle" font-size="11" fill="currentColor" opacity=".7">대화·도구 결과</text>
+  <path d="M152 76 L192 76" stroke="currentColor" stroke-width="1.6"/><polygon points="188,71 198,76 188,81" fill="currentColor"/>
+  <rect x="200" y="48" width="150" height="56" rx="8" fill="var(--rl-rose)" opacity=".15" stroke="var(--rl-rose)"/>
+  <text x="275" y="72" text-anchor="middle" font-size="13" fill="currentColor">추출기 (고정 규칙)</text>
+  <text x="275" y="91" text-anchor="middle" font-size="11" fill="currentColor" opacity=".75">질문을 모른 채 압축</text>
+  <path d="M352 76 L392 76" stroke="currentColor" stroke-width="1.6"/><polygon points="388,71 398,76 388,81" fill="currentColor"/>
+  <rect x="400" y="48" width="120" height="56" rx="8" fill="var(--rl-slate)" opacity=".18" stroke="var(--rl-slate)"/>
+  <text x="460" y="72" text-anchor="middle" font-size="13" fill="currentColor">사실 몇 줄</text>
+  <text x="460" y="91" text-anchor="middle" font-size="11" fill="currentColor" opacity=".7">원본은 버림</text>
+  <path d="M522 76 L562 76" stroke="currentColor" stroke-width="1.6"/><polygon points="558,71 568,76 558,81" fill="currentColor"/>
+  <rect x="570" y="48" width="170" height="56" rx="8" fill="var(--rl-slate)" opacity=".18" stroke="var(--rl-slate)"/>
+  <text x="655" y="72" text-anchor="middle" font-size="13" fill="currentColor">질문 → top-k 1회</text>
+  <text x="655" y="91" text-anchor="middle" font-size="11" fill="currentColor" opacity=".7">없으면 끝</text>
+  <text x="275" y="128" text-anchor="middle" font-size="12" fill="var(--rl-rose)">✕ 여기서 버린 정보는 되찾을 수 없다</text>
+
+  <line x1="20" y1="152" x2="740" y2="152" stroke="currentColor" opacity=".15"/>
+
+  <!-- 아래: 물을 때 압축 -->
+  <text x="20" y="184" font-size="15" font-weight="700" fill="var(--rl-teal)">물을 때 압축 (원본 로그 + 에이전트 검색)</text>
+  <rect x="20" y="202" width="130" height="56" rx="8" fill="var(--rl-slate)" opacity=".18" stroke="var(--rl-slate)"/>
+  <text x="85" y="226" text-anchor="middle" font-size="13" fill="currentColor">원본 이벤트</text>
+  <text x="85" y="245" text-anchor="middle" font-size="11" fill="currentColor" opacity=".7">그대로 append</text>
+  <path d="M152 230 L192 230" stroke="currentColor" stroke-width="1.6"/><polygon points="188,225 198,230 188,235" fill="currentColor"/>
+  <rect x="200" y="202" width="150" height="56" rx="8" fill="var(--rl-teal)" opacity=".15" stroke="var(--rl-teal)"/>
+  <text x="275" y="226" text-anchor="middle" font-size="13" fill="currentColor">이벤트 로그</text>
+  <text x="275" y="245" text-anchor="middle" font-size="11" fill="currentColor" opacity=".75">SQLite · FTS5 · 무손실</text>
+  <path d="M352 230 L392 230" stroke="currentColor" stroke-width="1.6"/><polygon points="388,225 398,230 388,235" fill="currentColor"/>
+  <rect x="400" y="202" width="200" height="56" rx="8" fill="var(--rl-amber)" opacity=".15" stroke="var(--rl-amber)"/>
+  <text x="500" y="226" text-anchor="middle" font-size="13" fill="currentColor">에이전트 검색 루프</text>
+  <text x="500" y="245" text-anchor="middle" font-size="11" fill="currentColor" opacity=".75">search → read → query</text>
+  <path d="M470 260 C470 292, 530 292, 530 260" fill="none" stroke="var(--rl-amber)" stroke-width="1.6"/>
+  <polygon points="525,264 530,254 535,264" fill="var(--rl-amber)"/>
+  <text x="500" y="306" text-anchor="middle" font-size="11" fill="currentColor" opacity=".8">부족하면 다시 찾기 (폐쇄 루프)</text>
+  <path d="M602 230 L642 230" stroke="currentColor" stroke-width="1.6"/><polygon points="638,225 648,230 638,235" fill="currentColor"/>
+  <rect x="650" y="202" width="90" height="56" rx="8" fill="var(--rl-slate)" opacity=".18" stroke="var(--rl-slate)"/>
+  <text x="695" y="235" text-anchor="middle" font-size="13" fill="currentColor">답</text>
+  <text x="275" y="282" text-anchor="middle" font-size="12" fill="var(--rl-teal)">✓ 질문을 안 다음에 압축한다</text>
+</svg>
+<figcaption>그림 1. 같은 '압축'이라도 시점이 다르다. 위는 저장할 때 미래 질문을 추측해서 줄이고, 아래는 질문을 받은 뒤 그 질문에 맞춰 줄인다.</figcaption>
+</figure>
+
+<p>원문에 나오는 사례가 이 차이를 잘 보여 줍니다. Continual Learning Bench의 한 과제는 "전자제품 가격의 평균 편차를 구하라"였습니다. 그런데 중간에 스키마 마이그레이션이 일어나 가격 컬럼이 <code>prc</code>, <code>prc_usd</code>, <code>prc_v2</code> 세 개가 됐습니다.</p>
+
+<ul>
+  <li><strong>Sonnet 5.5 + 위키(dreaming)</strong>: 위키 노트에 "마이그레이션 후에는 어느 컬럼을 써야 하는지"가 적혀 있지 않았습니다. 쿼리를 4번 날렸지만 틀렸습니다.</li>
+  <li><strong>Opus 5.5 + 원본 로그</strong>: 로그에서 <code>electronics price</code>를 검색해 <code>items_g2</code>와 <code>prc_v2</code>가 등장한 위치를 찾고, 그 이후 구간을 한 번에 읽은 뒤 쿼리 하나로 정답을 냈습니다.</li>
+</ul>
+
+<p>위키를 쓴 dreaming 에이전트가 게을렀던 게 아닙니다. 정리할 당시에는 "어느 가격 컬럼이 최신인가"가 중요한 정보인지 알 수 없었을 뿐입니다. 원본을 지우지 않았다면 그 정보는 언제든 다시 찾을 수 있습니다. 원문의 표현을 빌리면 이렇습니다. <em>"메모리 시스템은 변경 불가능한 이벤트 로그를 검색하는 비용을 줄이는 데 집중해야 한다."</em></p>
+
+<div class="rl-note">
+<strong>왜 하필 지금일까요?</strong> 두 가지가 바뀌었기 때문입니다. 첫째, 디스크는 싸고 텍스트는 작습니다. 사람 뇌처럼 저장 공간이 모자라서 압축할 이유가 없습니다. 둘째, 모델이 SQL을 잘 쓰게 됐습니다. 원문은 "더 강한 모델이 SQL을 더 잘 쓰고, 그게 그대로 재현율(recall)로 이어진다"고 적습니다. 검색을 잘하는 쪽으로 무게가 옮겨 간 이유입니다.
+</div>
+
+<h2 id="sec-4">4. 숫자로 보기 — 벤치마크가 말해 주는 것과 말해 주지 않는 것</h2>
+
+<h3>DolphinBench: 더 정확한데 비용은 1/10 이하</h3>
+
+<p>DolphinBench는 Mem0 팀이 공개한 메모리 벤치마크로, 약 50만 토큰 분량의 대화에서 600개 과제를 풉니다. 원문이 정리한 결과는 아래와 같습니다. 비용은 전체 600문항을 푸는 데 든 총비용입니다.</p>
+
+<figure class="rl-fig" role="img" aria-label="DolphinBench 정확도와 총비용 막대그래프. 원본 로그 85.7퍼센트 4.73달러, Graphon V1 84.0퍼센트 11.84달러 자체 보고, Supermemory 83.0퍼센트 71.18달러 자체 보고, Mem0 70.7퍼센트 96.21달러, Hindsight 69.5퍼센트 84.65달러, Honcho 68.5퍼센트 142.85달러, 내장 메모리 65.7퍼센트 61.48달러. 원본 로그가 가장 정확하면서 가장 싸다">
+<svg viewBox="0 0 760 330" xmlns="http://www.w3.org/2000/svg">
+  <text x="20" y="26" font-size="14" font-weight="700" fill="currentColor">DolphinBench 600문항 — 정확도(막대)와 총비용(오른쪽)</text>
+  <g font-size="12.5" fill="currentColor">
+    <!-- 축 기준: x=170이 0%, 1%=4.4px (100%=440px) -->
+    <line x1="170" y1="44" x2="170" y2="300" stroke="currentColor" opacity=".3"/>
+    <text x="160" y="69" text-anchor="end" font-weight="700">원본 로그</text>
+    <rect x="170" y="54" width="377" height="24" rx="4" fill="var(--rl-teal)"/>
+    <text x="553" y="71">85.7%</text><text x="740" y="71" text-anchor="end" font-weight="700" fill="var(--rl-teal)">$4.73</text>
+
+    <text x="160" y="104" text-anchor="end">Graphon V1*</text>
+    <rect x="170" y="89" width="370" height="24" rx="4" fill="var(--rl-slate)" opacity=".55"/>
+    <text x="546" y="106">84.0%</text><text x="740" y="106" text-anchor="end">$11.84</text>
+
+    <text x="160" y="139" text-anchor="end">Supermemory*</text>
+    <rect x="170" y="124" width="365" height="24" rx="4" fill="var(--rl-slate)" opacity=".55"/>
+    <text x="541" y="141">83.0%</text><text x="740" y="141" text-anchor="end">$71.18</text>
+
+    <text x="160" y="174" text-anchor="end">Mem0</text>
+    <rect x="170" y="159" width="311" height="24" rx="4" fill="var(--rl-rose)" opacity=".55"/>
+    <text x="487" y="176">70.7%</text><text x="740" y="176" text-anchor="end">$96.21</text>
+
+    <text x="160" y="209" text-anchor="end">Hindsight</text>
+    <rect x="170" y="194" width="306" height="24" rx="4" fill="var(--rl-rose)" opacity=".55"/>
+    <text x="482" y="211">69.5%</text><text x="740" y="211" text-anchor="end">$84.65</text>
+
+    <text x="160" y="244" text-anchor="end">Honcho</text>
+    <rect x="170" y="229" width="301" height="24" rx="4" fill="var(--rl-rose)" opacity=".55"/>
+    <text x="477" y="246">68.5%</text><text x="740" y="246" text-anchor="end">$142.85</text>
+
+    <text x="160" y="279" text-anchor="end">내장 메모리</text>
+    <rect x="170" y="264" width="289" height="24" rx="4" fill="var(--rl-rose)" opacity=".55"/>
+    <text x="465" y="281">65.7%</text><text x="740" y="281" text-anchor="end">$61.48</text>
+  </g>
+  <text x="170" y="320" font-size="11" fill="currentColor" opacity=".7">* 자체 보고 수치. 막대는 0%부터 시작. 출처: Hatchery, The bitter lesson for agent memory (2026-12-02)</text>
+</svg>
+<figcaption>그림 2. DolphinBench 결과. 원본 로그 방식이 가장 정확하면서 비용은 다른 시스템의 1/2~1/30 수준이다.</figcaption>
+</figure>
+
+<p>비용 차이가 큰 이유는 단순합니다. 기존 시스템은 <strong>모든 턴</strong>마다 LLM으로 사실을 추출하고 임베딩합니다. 질문을 받든 안 받든 매번 돈이 나갑니다. 원본 로그 방식은 저장할 때 비용이 거의 0이고, 질문이 왔을 때만 검색에 토큰을 씁니다. 원문은 이 외에도 LongMemEval V1에서 S(약 11.5만 토큰) 94.6%, M(약 150만 토큰) 92.2%, BEAM은 10만~1,000만 토큰 네 구간 모두 1위라고 보고합니다.</p>
+
+<h3>모델이 똑똑해질수록 '정리'는 덜 필요하다</h3>
+
+<p>더 흥미로운 결과는 dreaming의 효과입니다. 원문은 Anthropic 방식을 본떠, 과제가 끝날 때마다 반성 에이전트가 로그를 보고 위키를 쓰게 했습니다. 그리고 "원본 로그만" 쓴 경우와 "원본 로그 + 위키"를 비교했습니다.</p>
+
+<figure class="rl-fig" role="img" aria-label="Continual Learning Bench에서 원본 로그 위에 위키를 더했을 때 평균 보상 변화량. Sonnet 5.5 플러스 0.227, Haiku 5.5 플러스 0.134, GPT-6 Luna 플러스 0.118, GPT-6.1 Sol 플러스 0.039로 실행 간 편차 안쪽, GPT-6.1 Terra 마이너스 0.004, Opus 5.5 마이너스 0.011. 약한 모델일수록 위키 덕을 크게 보고 가장 강한 모델은 효과가 없다">
+<svg viewBox="0 0 760 300" xmlns="http://www.w3.org/2000/svg">
+  <text x="20" y="26" font-size="14" font-weight="700" fill="currentColor">위키(dreaming)를 더했을 때 평균 보상 변화 — CL-Bench</text>
+  <!-- 0 기준선 x=330, 0.1 = 160px -->
+  <line x1="330" y1="44" x2="330" y2="262" stroke="currentColor" opacity=".45"/>
+  <text x="330" y="280" text-anchor="middle" font-size="11" fill="currentColor" opacity=".7">0</text>
+  <text x="490" y="280" text-anchor="middle" font-size="11" fill="currentColor" opacity=".7">+0.1</text>
+  <text x="650" y="280" text-anchor="middle" font-size="11" fill="currentColor" opacity=".7">+0.2</text>
+  <line x1="490" y1="44" x2="490" y2="262" stroke="currentColor" opacity=".1"/>
+  <line x1="650" y1="44" x2="650" y2="262" stroke="currentColor" opacity=".1"/>
+  <g font-size="12.5" fill="currentColor">
+    <text x="200" y="70" text-anchor="end">Sonnet 5.5</text>
+    <rect x="330" y="55" width="363" height="24" rx="4" fill="var(--rl-violet)" opacity=".6"/><text x="699" y="72">+0.227</text>
+    <text x="200" y="105" text-anchor="end">Haiku 5.5</text>
+    <rect x="330" y="90" width="214" height="24" rx="4" fill="var(--rl-violet)" opacity=".6"/><text x="550" y="107">+0.134</text>
+    <text x="200" y="140" text-anchor="end">GPT-6 Luna</text>
+    <rect x="330" y="125" width="189" height="24" rx="4" fill="var(--rl-violet)" opacity=".6"/><text x="525" y="142">+0.118</text>
+    <text x="200" y="175" text-anchor="end">GPT-6.1 Sol</text>
+    <rect x="330" y="160" width="62" height="24" rx="4" fill="var(--rl-slate)" opacity=".5"/><text x="398" y="177">+0.039 (편차 안쪽)</text>
+    <text x="200" y="210" text-anchor="end">GPT-6.1 Terra</text>
+    <rect x="324" y="195" width="6" height="24" rx="2" fill="var(--rl-rose)" opacity=".7"/><text x="338" y="212">−0.004</text>
+    <text x="200" y="245" text-anchor="end">Opus 5.5</text>
+    <rect x="312" y="230" width="18" height="24" rx="2" fill="var(--rl-rose)" opacity=".7"/><text x="338" y="247">−0.011</text>
+  </g>
+</svg>
+<figcaption>그림 3. 위키는 약한 모델에게는 보조 바퀴가 되지만, 가장 강한 모델에서는 효과가 사라진다. 강한 모델은 필요한 것을 원본 로그에서 직접 재구성한다.</figcaption>
+</figure>
+
+<p>참고로 기억이 아예 없는 경우와 비교하면 원본 로그의 효과는 큽니다. Opus 5.5는 0.422→0.768, GPT-6.1 Terra는 0.282→0.727로 올랐습니다. 즉 "기억은 필요 없다"가 아니라 <strong>"기억은 필요하지만, 강한 모델에게 미리 정리해 줄 필요는 없다"</strong>가 정확한 결론입니다.</p>
+
+<h3>반박도 같이 읽어야 한다</h3>
+
+<p>같은 주 Sesame Disk의 <a href="https://sesamedisk.com/bitter-lesson-agent-memory-benchmarks/" target="_blank" rel="noopener">반박 글</a>은 방향에는 동의하면서도 몇 가지를 짚었습니다. 주니어 입장에서 벤치마크 글을 읽는 연습으로도 좋습니다.</p>
+
+<ul>
+  <li><strong>"모든 벤치마크 SOTA"는 과장이다.</strong> 반박 글이 인용한 LongMemEval S 리더보드에서는 Supermemory 97.0, Exabase M-1 96.4, Mastra 94.87, Mem0 94.8이 원본 로그(94.6)보다 위에 있습니다. 원문도 LongMemEval V2에서는 79.8%로, transcript를 grep하는 AgentRunbook-C(81.2%)에 졌다고 직접 적었습니다.</li>
+  <li><strong>S 변형은 컨텍스트에 통째로 들어간다.</strong> 약 11.5만 토큰이라 메모리 없이 전부 프롬프트에 넣는 기준선도 92.0이 나옵니다. 메모리 시스템 간 차이가 생각보다 작다는 뜻입니다.</li>
+  <li><strong>수치 대부분이 자체 보고다.</strong> 답변 모델과 채점 모델이 시스템마다 다르면 그것만으로 10점 넘게 흔들릴 수 있습니다.</li>
+  <li><strong>비용이 저장에서 질문 시점으로 옮겨 갔을 뿐이다.</strong> 매 질문마다 검색 루프를 도니 지연 시간이 늘어납니다. 원문도 "사용자 대면 앱에서는 턴 안의 추론 계산을 줄이고 싶을 때가 많다", "모든 과제에 실용적이진 않을 수 있다"고 인정합니다.</li>
+</ul>
+
+<p>반박 글의 결론은 오히려 실무에 바로 쓰기 좋습니다. <em>"원본 로그가 기반(substrate)이다. 요약·위키·임베딩은 그 위의 캐시다."</em> 6장의 3계층 설계가 정확히 이 이야기입니다.</p>
+
+<h2 id="sec-5">5. 실전 — SQLite 하나로 원본 로그 메모리 만들기</h2>
+
+<p>원문의 실험 코드(<a href="https://github.com/clavia-labs/agent-memory-benchmarks" target="_blank" rel="noopener">clavia-labs/agent-memory-benchmarks</a>)는 Tardigrade라는 에이전트 런타임과 Bun 기반이라 바로 따라 하기엔 무겁습니다. 핵심만 뽑으면 생각보다 간단합니다. 원문 에이전트가 쓴 도구는 <code>describe</code>(스키마 살펴보기), <code>search</code>(FTS5 검색), <code>sessions_read</code>(구간 원문 읽기), <code>query</code>(읽기 전용 SQL)입니다. 이걸 파이썬 표준 라이브러리 <code>sqlite3</code>만으로 만들어 보겠습니다. 외부 패키지는 필요 없습니다.</p>
+
+<h3>① append-only 이벤트 로그</h3>
+
+{{< highlight python >}}
+# eventlog.py
+import json, sqlite3, time
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS events (
+  position   INTEGER PRIMARY KEY AUTOINCREMENT,  -- 전역 순번 (시간 순서)
+  session_id TEXT NOT NULL,
+  ts         REAL NOT NULL,
+  kind       TEXT NOT NULL,          -- user / assistant / tool_call / tool_result
+  record     TEXT NOT NULL           -- 원본 JSON 그대로
+);
+-- append-only: 수정·삭제를 DB 차원에서 막는다
+CREATE TRIGGER IF NOT EXISTS no_update BEFORE UPDATE ON events
+BEGIN SELECT RAISE(ABORT, 'events is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS no_delete BEFORE DELETE ON events
+BEGIN SELECT RAISE(ABORT, 'events is append-only'); END;
+-- 전문 검색 인덱스 (원문은 events에만 두는 external content 방식)
+-- 주의: FTS 컬럼 이름이 원본 테이블 컬럼 이름(record)과 같아야 snippet()이 동작한다
+CREATE VIRTUAL TABLE IF NOT EXISTS events_fts USING fts5(
+  record, content='events', content_rowid='position', tokenize='trigram'
+);
+"""
+
+class EventLog:
+    def __init__(self, path="memory.db"):
+        self.path = path
+        self.db = sqlite3.connect(path)
+        self.db.executescript(SCHEMA)
+
+    def append(self, session_id, kind, payload: dict):
+        rec = json.dumps(payload, ensure_ascii=False)
+        cur = self.db.execute(
+            "INSERT INTO events(session_id, ts, kind, record) VALUES (?,?,?,?)",
+            (session_id, time.time(), kind, rec))
+        # 요약·추출 없이 원본 JSON 전체를 그대로 색인한다
+        self.db.execute("INSERT INTO events_fts(rowid, record) VALUES (?,?)",
+                        (cur.lastrowid, rec))
+        self.db.commit()
+        return cur.lastrowid
+{{< /highlight >}}
+
+<p>포인트는 세 가지입니다. 첫째, <strong>인코딩 단계가 없습니다.</strong> <code>append()</code>는 받은 JSON을 그대로 넣습니다. LLM 호출이 없으니 저장 비용이 0에 가깝습니다. 둘째, 트리거로 <code>UPDATE</code>/<code>DELETE</code>를 막아 로그를 진짜로 변경 불가능하게 만듭니다. 셋째, 토크나이저로 <code>trigram</code>을 골랐습니다. 기본 토크나이저(<code>unicode61</code>)는 공백 단위로 자르기 때문에 "prc_v2를"처럼 조사가 붙은 한국어 문장에서 단어를 잘 못 찾습니다. trigram은 3글자 단위로 쪼개서 부분 문자열 검색이 됩니다.</p>
+
+<h3>② 에이전트용 도구 4개</h3>
+
+{{< highlight python >}}
+# tools.py
+import json, sqlite3
+
+def _ro(path):
+    # 읽기 전용 연결: 에이전트가 어떤 SQL을 쓰든 로그를 못 바꾼다
+    db = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    db.execute("PRAGMA query_only = ON")
+    # ATTACH로 다른 DB 파일을 열어 보는 것도 막는다
+    db.set_authorizer(lambda action, *args: sqlite3.SQLITE_DENY
+                      if action == sqlite3.SQLITE_ATTACH else sqlite3.SQLITE_OK)
+    return db
+
+def describe(path):
+    db = _ro(path)
+    kinds = db.execute("SELECT kind, COUNT(*) FROM events GROUP BY kind").fetchall()
+    span = db.execute("SELECT MIN(position), MAX(position), COUNT(DISTINCT session_id) FROM events").fetchone()
+    sample = db.execute("SELECT position, kind, substr(record,1,120) FROM events ORDER BY position DESC LIMIT 3").fetchall()
+    return {"tables": {"events": "position, session_id, ts, kind, record(JSON)"},
+            "kinds": dict(kinds), "positions": span[:2], "sessions": span[2], "latest": sample}
+
+def search(path, q, limit=5):
+    db = _ro(path)
+    terms = q.split()
+    if any(len(t) < 3 for t in terms):
+        # trigram은 3글자 미만을 못 찾는다 → '회의' 같은 한국어 2음절은 LIKE로 우회
+        where = " AND ".join("e.record LIKE ?" for _ in terms)
+        rows = db.execute(f"""SELECT e.position, e.session_id, e.kind, substr(e.record,1,80), 0
+                              FROM events e WHERE {where} ORDER BY e.position DESC LIMIT ?""",
+                          [f"%{t}%" for t in terms] + [limit]).fetchall()
+    else:
+        # 단어마다 큰따옴표로 감싸야 'items_g2.prc_v2' 같은 식별자가 문법 오류를 안 낸다
+        match = " ".join('"' + t.replace('"', '""') + '"' for t in terms)
+        rows = db.execute("""
+          SELECT e.position, e.session_id, e.kind,
+                 snippet(events_fts, 0, '[', ']', '…', 12),
+                 bm25(events_fts)              -- 작을수록(더 음수일수록) 관련도가 높다
+          FROM events_fts JOIN events e ON e.position = events_fts.rowid
+          WHERE events_fts MATCH ? ORDER BY 5 LIMIT ?""", (match, limit)).fetchall()
+    return [dict(zip(["position", "session", "kind", "snippet", "bm25"], r)) for r in rows]
+
+def read(path, from_pos, to_pos):
+    db = _ro(path)
+    to_pos = min(to_pos, from_pos + 30)  # 한 번에 너무 많이 읽지 않도록 상한
+    rows = db.execute("SELECT position, kind, record FROM events WHERE position BETWEEN ? AND ?",
+                      (from_pos, to_pos)).fetchall()
+    return [{"position": p, "kind": k, "record": json.loads(r)} for p, k, r in rows]
+
+def query(path, sql, max_rows=50):
+    db = _ro(path)
+    cur = db.execute(sql)
+    return {"columns": [c[0] for c in cur.description], "rows": cur.fetchmany(max_rows)}
+{{< /highlight >}}
+
+<p>각 도구의 역할을 사람의 행동에 대응시키면 이해가 쉽습니다. <code>describe</code>는 서랍 라벨 훑어보기, <code>search</code>는 Ctrl+F, <code>read</code>는 찾은 줄 앞뒤 문단 읽기, <code>query</code>는 엑셀 피벗입니다. 에이전트는 이 넷을 섞어 쓰면서 "찾기 → 맥락 읽기 → 부족하면 다시 찾기"를 반복합니다. 이게 2장에서 말한 폐쇄 루프 검색입니다.</p>
+
+<h3>③ 돌려 보기</h3>
+
+{{< highlight python >}}
+# demo.py — 원문의 prc_v2 사례를 축소한 시나리오
+from eventlog import EventLog
+from tools import describe, search, read, query
+
+log = EventLog("memory.db")
+log.append("s1", "user", {"text": "전자제품 가격 평균 좀 구해줘"})
+log.append("s1", "tool_call", {"tool": "sql", "sql": "SELECT AVG(prc) FROM items WHERE cat='electronics'"})
+log.append("s1", "tool_result", {"rows": [[412.5]]})
+log.append("s2", "user", {"text": "가격 컬럼을 달러 기준으로 바꿨어. 이제 items_g2 테이블의 prc_v2를 써"})
+log.append("s2", "assistant", {"text": "확인했습니다. 앞으로 electronics 가격은 items_g2.prc_v2를 쓰겠습니다."})
+log.append("s3", "user", {"text": "내일 회의 10시로 옮겨줘"})
+
+for hit in search("memory.db", "prc_v2"):
+    print(hit)
+print(read("memory.db", 4, 5))
+print(query("memory.db", "SELECT session_id, json_extract(record,'$.text') "
+                         "FROM events WHERE kind='user' ORDER BY position DESC LIMIT 2"))
+query("memory.db", "DELETE FROM events")   # → attempt to write a readonly database
+{{< /highlight >}}
+
+<p>실행하면 이런 결과가 나옵니다(Python 3.13, SQLite 3.53에서 확인).</p>
+
+{{< highlight text >}}
+{'position': 4, 'session': 's2', 'kind': 'user', 'snippet': '…이블의 [prc_v2]를 써"…', 'bm25': -0.523...}
+{'position': 5, 'session': 's2', 'kind': 'assistant', 'snippet': '…_g2.[prc_v2]를 쓰겠…', 'bm25': -0.501...}
+[{'position': 4, 'kind': 'user', 'record': {'text': '가격 컬럼을 달러 기준으로 바꿨어. ...'}}, ...]
+{'columns': ['session_id', "json_extract(record,'$.text')"], 'rows': [('s3', '내일 회의 10시로 옮겨줘'), ...]}
+sqlite3.OperationalError: attempt to write a readonly database
+{{< /highlight >}}
+
+<p>"사실 추출" 방식이었다면 세션 2는 "사용자는 가격을 달러 기준으로 바꿨다" 정도로 요약됐을 가능성이 큽니다. 테이블 이름과 컬럼 이름은 사라졌을 수도 있습니다. 원본 로그에는 그대로 남아 있으니 검색 한 번이면 찾습니다.</p>
+
+<h3>④ 에이전트 루프에 연결하기</h3>
+
+<p>도구를 모델에 노출하는 부분은 일반적인 tool calling 루프와 같습니다. Anthropic Python SDK 예시입니다.</p>
+
+{{< highlight python >}}
+import json, anthropic
+from tools import describe, search, read, query
+
+DB = "memory.db"
+TOOLS = [
+  {"name": "memory_describe", "description": "이벤트 로그의 스키마, 종류별 개수, 최근 레코드를 본다. 기억을 뒤지기 전에 먼저 호출한다.",
+   "input_schema": {"type": "object", "properties": {}}},
+  {"name": "memory_search", "description": "과거 모든 세션의 원본 이벤트를 전문 검색한다. 관련도 순 스니펫과 position을 돌려준다.",
+   "input_schema": {"type": "object", "properties": {"q": {"type": "string"}}, "required": ["q"]}},
+  {"name": "memory_read", "description": "position 구간의 원본 이벤트를 그대로 읽는다. search로 찾은 위치의 앞뒤 맥락을 볼 때 쓴다.",
+   "input_schema": {"type": "object", "properties": {"from_pos": {"type": "integer"}, "to_pos": {"type": "integer"}},
+                    "required": ["from_pos", "to_pos"]}},
+  {"name": "memory_query", "description": "events 테이블에 읽기 전용 SQL을 실행한다. 집계, 시간 범위, json_extract가 필요할 때 쓴다.",
+   "input_schema": {"type": "object", "properties": {"sql": {"type": "string"}}, "required": ["sql"]}},
+]
+RUN = {"memory_describe": lambda a: describe(DB), "memory_search": lambda a: search(DB, a["q"]),
+       "memory_read": lambda a: read(DB, a["from_pos"], a["to_pos"]),
+       "memory_query": lambda a: query(DB, a["sql"])}
+
+client = anthropic.Anthropic()
+messages = [{"role": "user", "content": "전자제품 가격 평균을 구하는 SQL을 써 줘. 예전에 바뀐 게 있었던 것 같은데."}]
+while True:
+    resp = client.messages.create(model="claude-sonnet-5-5", max_tokens=2048,
+        system="과거 기억이 필요하면 memory_* 도구로 원본 로그를 직접 찾아라. 추측하지 말고 근거 position을 확인하라.",
+        tools=TOOLS, messages=messages)
+    messages.append({"role": "assistant", "content": resp.content})
+    if resp.stop_reason != "tool_use":
+        break
+    results = []
+    for block in resp.content:
+        if block.type == "tool_use":
+            try:
+                out = RUN[block.name](block.input)
+            except Exception as e:          # SQL 오류도 그대로 돌려줘야 모델이 고쳐 쓴다
+                out = {"error": str(e)}
+            results.append({"type": "tool_result", "tool_use_id": block.id,
+                            "content": json.dumps(out, ensure_ascii=False, default=str)[:8000]})
+    messages.append({"role": "user", "content": results})
+print(resp.content[-1].text)
+{{< /highlight >}}
+
+<p>마지막으로, 에이전트가 하는 모든 일(사용자 메시지, 모델 응답, 도구 호출과 결과)을 <code>log.append()</code>로 쌓아 주면 됩니다. 이게 전부입니다. 시스템 프롬프트에 "기억은 이 도구로 찾을 수 있다"고 알려 주는 한 줄이 생각보다 중요합니다. HN 댓글에서도 "dreaming의 숨은 효과는 모델이 저장소가 있다는 걸 알게 되는 것"이라는 지적이 나왔습니다. 모델이 기억을 <em>찾아볼 생각</em>을 하지 않으면 아무리 좋은 로그도 소용없습니다.</p>
+
+<h2 id="sec-6">6. 그다음 단계 — 로그 위에 '캐시'를 얹는 3계층 설계</h2>
+
+<p>매번 검색 루프를 돌면 정확하지만 느리고, 자주 묻는 질문에도 같은 비용을 냅니다. 원문은 이 문제에 대한 방향으로 3계층 구조를 제안합니다. 기준은 <strong>"답에 도달하기까지 몇 번 뛰어야(hop) 하는가"</strong>입니다.</p>
+
+<figure class="rl-fig" role="img" aria-label="원본 로그 위에 얹는 3계층 메모리 설계. L0 핫 캐시는 자주 묻는 답을 미리 계산해 둔 materialized view로 0홉이며 접근 빈도에 맞춰 크기를 정한다. L1 인덱스는 로그 안의 위치를 가리키는 정보 냄새가 강한 포인터로 1홉이다. L2 이벤트 로그는 무손실 원본이며 용량 제한이 없다. 위로 갈수록 빠르지만 손실이 있고, 아래로 갈수록 느리지만 무손실이다. L0과 L1은 언제든 L2에서 다시 만들 수 있다">
+<svg viewBox="0 0 760 320" xmlns="http://www.w3.org/2000/svg">
+  <rect x="190" y="30" width="380" height="64" rx="10" fill="var(--rl-amber)" opacity=".18" stroke="var(--rl-amber)"/>
+  <text x="380" y="57" text-anchor="middle" font-size="15" font-weight="700" fill="currentColor">L0 핫 캐시 — 0홉</text>
+  <text x="380" y="79" text-anchor="middle" font-size="12" fill="currentColor" opacity=".8">자주 묻는 답을 미리 계산한 materialized view</text>
+
+  <rect x="140" y="110" width="480" height="64" rx="10" fill="var(--rl-sky)" opacity=".18" stroke="var(--rl-sky)"/>
+  <text x="380" y="137" text-anchor="middle" font-size="15" font-weight="700" fill="currentColor">L1 인덱스 — 1홉</text>
+  <text x="380" y="159" text-anchor="middle" font-size="12" fill="currentColor" opacity=".8">"가격 스키마 변경 → #67~68" 같은 정보 냄새가 강한 포인터</text>
+
+  <rect x="90" y="190" width="580" height="64" rx="10" fill="var(--rl-teal)" opacity=".18" stroke="var(--rl-teal)"/>
+  <text x="380" y="217" text-anchor="middle" font-size="15" font-weight="700" fill="currentColor">L2 이벤트 로그 — 검색 루프</text>
+  <text x="380" y="239" text-anchor="middle" font-size="12" fill="currentColor" opacity=".8">무손실 원본(source of truth), 용량 제한 없음, append-only</text>
+
+  <!-- 왼쪽 축 -->
+  <path d="M60 250 L60 40" stroke="currentColor" stroke-width="1.5"/>
+  <polygon points="55,46 60,34 65,46" fill="currentColor"/>
+  <text x="48" y="150" text-anchor="middle" font-size="12" fill="currentColor" transform="rotate(-90 48 150)">빠름 · 손실 있음</text>
+  <!-- 오른쪽: 재생성 화살표 -->
+  <path d="M676 222 C706 200, 706 90, 600 62" fill="none" stroke="var(--rl-teal)" stroke-width="1.6" stroke-dasharray="5 4"/>
+  <polygon points="606,56 596,62 607,68" fill="var(--rl-teal)"/>
+  <text x="738" y="150" text-anchor="middle" font-size="12" fill="var(--rl-teal)" transform="rotate(90 738 150)">언제든 L2에서 다시 만든다</text>
+  <text x="380" y="292" text-anchor="middle" font-size="12" fill="currentColor" opacity=".75">위 계층은 '캐시'일 뿐이다. 틀리면 지우고 L2에서 다시 만들면 된다.</text>
+</svg>
+<figcaption>그림 4. 원본 로그를 바닥에 두고 위에 캐시를 얹는 3계층 설계. 원문은 방향만 제시했고 구현·평가는 다음 글로 미뤘다.</figcaption>
+</figure>
+
+<p>여기서 원문이 쓰는 개념이 <strong>정보 냄새(information scent)</strong>입니다. 원래는 사람이 웹에서 링크를 따라갈 때 "이쪽에 답이 있을 것 같다"는 단서를 뜻하는 말입니다. L1 인덱스는 답 자체를 저장하는 대신, "답이 어디쯤 있는지"를 강하게 알려 주는 포인터를 저장합니다. 포인터가 틀려도 원본은 남아 있으니 피해가 작습니다.</p>
+
+<p>이 구조가 기존 메모리 시스템과 결정적으로 다른 점은 <strong>요약이 원본을 대체하지 않는다</strong>는 것입니다. 기존 방식에서 추출된 사실은 유일한 기록이었습니다. 3계층에서 L0과 L1은 언제든 버리고 다시 만들 수 있는 파생물입니다. 데이터베이스를 써 본 분이라면 "원본 테이블 + 인덱스 + materialized view" 구조와 똑같다는 걸 알아채셨을 겁니다. 반박 글의 표현대로 <strong>모든 메모리 저장소를 적중률(hit rate)을 잴 수 있는 캐시로 취급</strong>하면 됩니다.</p>
+
+<div class="rl-note">
+<strong>참고:</strong> 3계층은 원문이 제안한 방향이고, 원문은 "이 접근의 구현과 성능은 이번 글에서 다루지 않는다"고 명시했습니다. 실측 결과가 있는 건 L2(원본 로그 + 검색)까지입니다.
+</div>
+
+<h2 id="sec-7">7. 흔한 실수 · 팁</h2>
+
+<ul>
+  <li><strong>FTS5 쿼리를 그대로 넘기지 마세요.</strong> 모델이 만든 <code>items_g2.prc_v2</code>를 <code>MATCH</code>에 그대로 넣으면 <code>fts5: syntax error near "."</code>가 납니다. 마침표·하이픈·콜론은 FTS5 쿼리 문법에서 특수 문자입니다. 단어마다 큰따옴표로 감싸고, 안의 큰따옴표는 두 번 써서 이스케이프하세요.</li>
+  <li><strong>trigram은 3글자 미만을 못 찾습니다.</strong> 한국어는 "회의", "가격"처럼 2음절 명사가 많아서 그냥 두면 검색 결과가 0건이 됩니다. 위 코드처럼 <code>LIKE</code>로 우회하거나, 모델에게 "3글자 이상 키워드를 쓰라"고 도구 설명에 적어 두세요.</li>
+  <li><strong>external content 테이블은 컬럼 이름을 맞춰야 합니다.</strong> <code>content='events'</code>로 만든 FTS5 테이블은 <code>snippet()</code>을 만들 때 원본 테이블에서 <em>같은 이름의 컬럼</em>을 읽습니다. FTS 컬럼을 <code>text</code>, 원본을 <code>record</code>로 다르게 지으면 <code>SQL logic error</code>라는 알쏭달쏭한 오류가 납니다. 실제로 이 글의 예제를 만들다가 겪었습니다.</li>
+  <li><strong>"읽기 전용"은 두 겹으로.</strong> <code>mode=ro</code> 연결, <code>PRAGMA query_only</code>, 그리고 <code>ATTACH</code> 차단까지 거세요. 모델이 쓰는 SQL은 결국 사용자 입력과 같은 신뢰 수준입니다. 로그에 외부 문서·웹페이지 내용이 섞인다면 프롬프트 인젝션 경로가 된다는 점도 기억하세요.</li>
+  <li><strong>결과 크기에 상한을 두세요.</strong> <code>SELECT * FROM events</code> 한 방에 컨텍스트가 터질 수 있습니다. <code>fetchmany()</code>, <code>read()</code>의 구간 상한, 도구 결과 문자열 자르기를 꼭 넣으세요.</li>
+  <li><strong>어휘 검색의 한계를 알아 두세요.</strong> FTS5는 글자가 겹쳐야 찾습니다. "마이그레이션"으로 검색하면 "컬럼을 바꿨어"는 안 나옵니다. HN에서는 "임베딩을 섞자", "같은 LLM으로 검색어를 확장하자"는 제안이 나왔습니다. 강한 모델은 검색이 비면 동의어로 다시 찾는 걸 스스로 하지만, 약한 모델이라면 쿼리 확장을 도구 안에 넣는 것도 방법입니다.</li>
+  <li><strong>"지우지 않는다"는 개인정보와 충돌합니다.</strong> append-only 로그에도 삭제 요청 처리와 보존 기간 정책은 필요합니다. 반박 글이 지적했듯 원문은 접근 제어·보존 정책·프라이버시를 다루지 않았습니다. 사용자별로 DB 파일을 나누면 삭제 요청은 파일 단위로 처리할 수 있습니다.</li>
+  <li><strong>약한 모델이면 정리 계층을 남겨 두세요.</strong> 그림 3에서 봤듯 Haiku급 모델은 위키 덕을 크게 봅니다. 모델을 바꿀 때마다 "스캐폴드 있음/없음"을 다시 재 보는 게 정답입니다.</li>
+</ul>
+
+<h2 id="sec-8">8. 마무리 (TL;DR)</h2>
+
+<ul>
+  <li>에이전트 메모리의 핵심 질문은 <strong>"압축을 언제 하느냐"</strong>입니다. 저장할 때 압축하면 미래 질문을 모른 채 정보를 버리고, 물을 때 압축하면 질문에 맞춰 원본에서 찾습니다.</li>
+  <li>Hatchery 실험에서 원본 이벤트 로그 + 에이전트의 SQL·FTS5 검색은 DolphinBench <strong>85.7% / $4.73</strong>으로, Mem0(70.7% / $96.21) 등 전용 메모리 시스템보다 정확하고 훨씬 쌌습니다.</li>
+  <li>dreaming(위키 정리)은 약한 모델에게는 +0.1~0.2의 도움이 되지만, 가장 강한 모델에서는 효과가 사라졌습니다. <strong>모델이 강할수록 미리 정리할 필요가 줄어듭니다.</strong></li>
+  <li>다만 "모든 벤치마크 SOTA"는 과장이라는 반박이 있고, 비용이 질문 시점으로 옮겨 가 지연이 늘어납니다. 원본 로그를 <strong>기반</strong>으로, 요약·위키·임베딩을 <strong>캐시</strong>로 보는 게 현실적인 결론입니다.</li>
+  <li>직접 만들기는 쉽습니다. SQLite <code>events</code> 테이블 + 수정·삭제 금지 트리거 + FTS5(trigram) + 읽기 전용 도구 4개(<code>describe</code>/<code>search</code>/<code>read</code>/<code>query</code>)면 됩니다.</li>
+  <li>한국어에서는 <strong>trigram의 3글자 제한</strong>, FTS5 <strong>쿼리 이스케이프</strong>, external content의 <strong>컬럼 이름 일치</strong>를 꼭 챙기세요.</li>
+</ul>
+
+<h2 id="sec-9">9. 참고 자료</h2>
+
+<ul>
+  <li><a href="https://hatchery.build/blog/the-bitter-lesson-for-agent-memory" target="_blank" rel="noopener">The bitter lesson for agent memory — Arjun Kumar, Hatchery (2026-12-02)</a></li>
+  <li><a href="https://news.ycombinator.com/item?id=50779419" target="_blank" rel="noopener">Hacker News 토론 — The bitter lesson for agent memory (2026-12-06)</a></li>
+  <li><a href="https://sesamedisk.com/bitter-lesson-agent-memory-benchmarks/" target="_blank" rel="noopener">반박: 원본 로그 SOTA 주장과 리더보드 비교 — Sesame Disk (2026-12-06)</a></li>
+  <li><a href="https://github.com/clavia-labs/agent-memory-benchmarks" target="_blank" rel="noopener">clavia-labs/agent-memory-benchmarks — 실험 재현 코드 (GitHub)</a></li>
+  <li><a href="https://www.anthropic.com/research/components-of-agent-memory" target="_blank" rel="noopener">The components of agent memory — Anthropic (2026-11-06)</a></li>
+  <li><a href="http://www.incompleteideas.net/IncIdeas/BitterLesson.html" target="_blank" rel="noopener">The Bitter Lesson — Rich Sutton (2019)</a></li>
+  <li><a href="https://arxiv.org/abs/2504.19413" target="_blank" rel="noopener">Mem0: Building Production-Ready AI Agents with Scalable Long-Term Memory — arXiv:2504.19413</a></li>
+  <li><a href="https://arxiv.org/abs/2504.13171" target="_blank" rel="noopener">Sleep-time Compute: Beyond Inference Scaling at Test-time — arXiv:2504.13171</a></li>
+  <li><a href="https://arxiv.org/abs/2410.10813" target="_blank" rel="noopener">LongMemEval: Benchmarking Chat Assistants on Long-Term Interactive Memory — arXiv:2410.10813</a></li>
+  <li><a href="https://arxiv.org/abs/2605.12493" target="_blank" rel="noopener">LongMemEval-V2: Evaluating Long-Term Agent Memory Toward Experienced Colleagues — arXiv:2605.12493</a></li>
+  <li><a href="https://arxiv.org/abs/2510.27246" target="_blank" rel="noopener">Beyond a Million Tokens: Benchmarking and Enhancing Long-Term Memory in LLMs (BEAM) — arXiv:2510.27246</a></li>
+  <li><a href="https://github.com/mem0ai/dolphinbench" target="_blank" rel="noopener">DolphinBench — mem0ai (GitHub)</a></li>
+  <li><a href="https://github.com/pgasawa/continual-learning-bench" target="_blank" rel="noopener">Continual Learning Bench (GitHub)</a></li>
+  <li><a href="https://www.sqlite.org/fts5.html" target="_blank" rel="noopener">SQLite FTS5 Extension — 공식 문서 (trigram 토크나이저, external content, snippet/bm25)</a></li>
+  <li>🇰🇷 <a href="/posts/agent-memory-components-dreaming/">에이전트는 자면서 똑똑해진다 — Anthropic이 해부한 agent memory의 부품들 — 이 블로그의 이전 글</a></li>
+  <li>🇰🇷 <a href="/posts/agent-memory-consolidation-substrates/">다 기억하는 에이전트가 오히려 멍청해진다: 메모리 통합과 substrate 선택의 엔지니어링 — 이 블로그의 이전 글</a></li>
+  <li>🇰🇷 <a href="/posts/freehand-minimal-agent-harness/">하네스가 덜 정할수록 에이전트는 잘한다 — Microsoft Freehand로 보는 '하네스의 bitter lesson' — 이 블로그의 이전 글</a></li>
+</ul>

@@ -1,0 +1,32 @@
+<svg viewBox="0 0 1200 630" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="12월 10일 마켓 브리핑 표지. 연준이 기준금리를 4.00~4.25%로 올렸고 나스닥은 0.16% 오른 24,063에 마감했습니다. 주식 공포탐욕지수는 28입니다. 비트코인은 약 50,000달러로 24시간 5% 올랐고 코인 심리는 5입니다. 나스닥 관망 유지, 비트코인은 관망에서 1차 분할 매수로 전환합니다">
+  <defs>
+    <linearGradient id="mbcov1210-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#101723"/>
+      <stop offset="1" stop-color="#14201a"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="630" fill="url(#mbcov1210-bg)"/>
+  <text x="80" y="120" font-family="sans-serif" font-size="44" font-weight="700" fill="#e2e8f0">마켓 브리핑</text>
+  <text x="80" y="168" font-family="sans-serif" font-size="22" fill="#94a3b8">2026.12.10 · 나스닥 &amp; 비트코인 5분 요약 · 목요일판</text>
+  <text x="80" y="210" font-family="sans-serif" font-size="20" fill="#86efac">연준 25bp 인상·내년 2~3회 추가 예고 — 나스닥은 버텼고, 비트코인은 5만 달러를 두드렸습니다</text>
+  <g transform="translate(90,280)">
+    <text x="220" y="0" text-anchor="middle" font-family="sans-serif" font-size="22" font-weight="700" fill="#e2e8f0">주식 — 장중 -1.5%에서 회복</text>
+    <rect x="30" y="40" width="180" height="150" rx="10" fill="#22c55e" opacity="0.14"/>
+    <text x="120" y="100" text-anchor="middle" font-family="sans-serif" font-size="25" font-weight="700" fill="#86efac">24,063</text>
+    <text x="120" y="132" text-anchor="middle" font-family="sans-serif" font-size="17" fill="#bbf7d0">+0.16% · 심리 28</text>
+    <rect x="240" y="40" width="180" height="150" rx="10" fill="#eab308" opacity="0.18"/>
+    <text x="330" y="100" text-anchor="middle" font-family="sans-serif" font-size="25" font-weight="700" fill="#facc15">나스닥 관망</text>
+    <text x="330" y="132" text-anchor="middle" font-family="sans-serif" font-size="17" fill="#fef08a">유지 · 1차분 보유</text>
+  </g>
+  <g transform="translate(620,280)">
+    <text x="220" y="0" text-anchor="middle" font-family="sans-serif" font-size="22" font-weight="700" fill="#e2e8f0">코인 — ETF 이틀 연속 유입</text>
+    <rect x="30" y="40" width="180" height="150" rx="10" fill="#22c55e" opacity="0.14"/>
+    <text x="120" y="100" text-anchor="middle" font-family="sans-serif" font-size="25" font-weight="700" fill="#86efac">BTC 50,000</text>
+    <text x="120" y="132" text-anchor="middle" font-family="sans-serif" font-size="17" fill="#bbf7d0">24시간 약 +5.3% · 심리 5</text>
+    <rect x="240" y="40" width="180" height="150" rx="10" fill="#22c55e" opacity="0.2"/>
+    <text x="330" y="100" text-anchor="middle" font-family="sans-serif" font-size="25" font-weight="700" fill="#4ade80">비트코인 매수</text>
+    <text x="330" y="132" text-anchor="middle" font-family="sans-serif" font-size="17" fill="#bbf7d0">관망→1차 분할 매수</text>
+  </g>
+  <text x="80" y="560" font-family="sans-serif" font-size="18" fill="#64748b">KST 12/10 09시 비트코인 일봉 마감 · 22시 30분 11월 CPI · 12/17 마이크론 실적</text>
+  <text x="80" y="596" font-family="sans-serif" font-size="16" fill="#475569">본 글은 정보 제공 목적이며 투자 자문이 아닙니다</text>
+</svg>

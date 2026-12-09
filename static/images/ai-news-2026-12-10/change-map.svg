@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 380" width="760" height="380" role="img" aria-label="오늘의 AI 변화 지도" font-family="Pretendard, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', sans-serif">
+<rect width="760" height="380" rx="14" fill="#ffffff"/>
+<text x="24" y="38" font-size="20" fill="#1f2937" font-weight="700">오늘의 AI 변화 지도 — 2026-12-10</text>
+<text x="24" y="60" font-size="13" fill="#6b7280">연구 창: 12/09 07:00 ~ 12/10 07:00 KST · 공통 키워드: 기다리지 않는 에이전트, 에이전트 조직 운영</text>
+<rect x="24" y="80" width="170" height="236" rx="10" fill="#f9fafb" stroke="#2563eb" stroke-width="1.5"/>
+<rect x="24" y="80" width="170" height="32" rx="10" fill="#2563eb"/>
+<rect x="24" y="100" width="170" height="12" fill="#2563eb"/>
+<text x="36" y="101" font-size="14" fill="#ffffff" font-weight="700">🤖 모델</text>
+<circle cx="38" cy="132" r="3" fill="#2563eb"/>
+<text x="48" y="136" font-size="11.5" fill="#1f2937">Claude API async tools</text>
+<text x="48" y="170" font-size="11.5" fill="#6b7280">(Messages API 정식)</text>
+<circle cx="38" cy="196" r="3" fill="#2563eb"/>
+<text x="48" y="200" font-size="11.5" fill="#1f2937">Managed Agents 베타</text>
+<circle cx="38" cy="230" r="3" fill="#2563eb"/>
+<text x="48" y="234" font-size="11.5" fill="#1f2937">Meta Muse Ember 1.1</text>
+<text x="48" y="268" font-size="11.5" fill="#6b7280">(OpenRouter 무료)</text>
+<rect x="206" y="80" width="170" height="236" rx="10" fill="#f9fafb" stroke="#059669" stroke-width="1.5"/>
+<rect x="206" y="80" width="170" height="32" rx="10" fill="#059669"/>
+<rect x="206" y="100" width="170" height="12" fill="#059669"/>
+<text x="218" y="101" font-size="14" fill="#ffffff" font-weight="700">🦾 코딩 에이전트</text>
+<circle cx="220" cy="132" r="3" fill="#059669"/>
+<text x="230" y="136" font-size="11.5" fill="#1f2937">Claude Code 2.1.341</text>
+<circle cx="220" cy="166" r="3" fill="#059669"/>
+<text x="230" y="170" font-size="11.5" fill="#1f2937">Copilot CLI 1.0.124</text>
+<circle cx="220" cy="200" r="3" fill="#059669"/>
+<text x="230" y="204" font-size="11.5" fill="#1f2937">ADK for Kotlin 2.0</text>
+<circle cx="220" cy="234" r="3" fill="#059669"/>
+<text x="230" y="238" font-size="11.5" fill="#1f2937">Zword 0.2.0 (MCP)</text>
+<circle cx="220" cy="268" r="3" fill="#059669"/>
+<text x="230" y="272" font-size="11.5" fill="#1f2937">Anneal (HN 728점)</text>
+<rect x="388" y="80" width="170" height="236" rx="10" fill="#f9fafb" stroke="#7c3aed" stroke-width="1.5"/>
+<rect x="388" y="80" width="170" height="32" rx="10" fill="#7c3aed"/>
+<rect x="388" y="100" width="170" height="12" fill="#7c3aed"/>
+<text x="400" y="101" font-size="14" fill="#ffffff" font-weight="700">🧩 에이전트 동향</text>
+<circle cx="402" cy="132" r="3" fill="#7c3aed"/>
+<text x="412" y="136" font-size="11.5" fill="#1f2937">Gemini agent 전 세계 기업</text>
+<text x="412" y="170" font-size="11.5" fill="#6b7280">+ minis, Claude 모델</text>
+<circle cx="402" cy="196" r="3" fill="#7c3aed"/>
+<text x="412" y="200" font-size="11.5" fill="#1f2937">Claude Explore 베타</text>
+<circle cx="402" cy="230" r="3" fill="#7c3aed"/>
+<text x="412" y="234" font-size="11.5" fill="#1f2937">M365 쓰기 도구 기본 ON</text>
+<circle cx="402" cy="264" r="3" fill="#7c3aed"/>
+<text x="412" y="268" font-size="11.5" fill="#1f2937">ChatGPT Health 연동</text>
+<rect x="570" y="80" width="170" height="236" rx="10" fill="#f9fafb" stroke="#dc2626" stroke-width="1.5"/>
+<rect x="570" y="80" width="170" height="32" rx="10" fill="#dc2626"/>
+<rect x="570" y="100" width="170" height="12" fill="#dc2626"/>
+<text x="582" y="101" font-size="14" fill="#ffffff" font-weight="700">🌍 글로벌</text>
+<circle cx="584" cy="132" r="3" fill="#dc2626"/>
+<text x="594" y="136" font-size="11.5" fill="#1f2937">Anthropic 멀티 에이전트</text>
+<text x="594" y="170" font-size="11.5" fill="#6b7280">거버넌스 연구</text>
+<circle cx="584" cy="196" r="3" fill="#dc2626"/>
+<text x="594" y="200" font-size="10.5" fill="#1f2937">RSI-Exam·EconSecBench</text>
+<circle cx="584" cy="230" r="3" fill="#dc2626"/>
+<text x="594" y="234" font-size="11.5" fill="#1f2937">KeyholeBench</text>
+<circle cx="584" cy="264" r="3" fill="#dc2626"/>
+<text x="594" y="268" font-size="11.5" fill="#1f2937">HF recall-eval</text>
+<rect x="24" y="328" width="712" height="34" rx="8" fill="#eff6ff"/>
+<text x="38" y="350" font-size="12.5" fill="#1e3a8a">공통 흐름: 기다리지 않는 루프(async tools) + 여러 에이전트를 다스리는 규칙(거버넌스·minis·관리자 통제)</text>
+</svg>

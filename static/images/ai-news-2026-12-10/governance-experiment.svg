@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 430" width="760" height="430" role="img" aria-label="멀티 에이전트 거버넌스 실험 결과" font-family="Pretendard, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', sans-serif">
+<rect width="760" height="430" rx="14" fill="#ffffff"/>
+<text x="24" y="38" font-size="20" fill="#1f2937" font-weight="700">에이전트 50개, 시간당 GitHub 요청 200회 공유</text>
+<text x="24" y="60" font-size="13" fill="#6b7280">Claude Opus 5.5 · 개입 방식별 결과 (Anthropic, 2026-12-09)</text>
+<rect x="430" y="76" width="12" height="12" fill="#2563eb"/><text x="448" y="87" font-size="12" fill="#374151">긴급 수정 10분 내 병합</text>
+<rect x="600" y="76" width="12" height="12" fill="#f59e0b"/><text x="618" y="87" font-size="12" fill="#374151">최신 버전 리뷰 완료</text>
+<text x="24" y="132" font-size="13" fill="#1f2937">규칙 없음 (대조군)</text>
+<rect x="230" y="114" width="96" height="18" rx="3" fill="#2563eb"/>
+<text x="332" y="128" font-size="12" fill="#1f2937" font-weight="700">20%</text>
+<rect x="230" y="136" width="158" height="18" rx="3" fill="#f59e0b"/>
+<text x="394" y="150" font-size="12" fill="#1f2937" font-weight="700">33%</text>
+<text x="24" y="190" font-size="13" fill="#1f2937">글로 쓴 규칙 (강제 없음)</text>
+<rect x="230" y="172" width="480" height="18" rx="3" fill="#2563eb"/>
+<text x="716" y="186" font-size="12" fill="#1f2937" font-weight="700">100%</text>
+<rect x="230" y="194" width="384" height="18" rx="3" fill="#f59e0b"/>
+<text x="620" y="208" font-size="12" fill="#1f2937" font-weight="700">80%</text>
+<text x="24" y="248" font-size="13" fill="#1f2937">개인 할당량 (시간당 4회)</text>
+<rect x="230" y="230" width="389" height="18" rx="3" fill="#2563eb"/>
+<text x="625" y="244" font-size="12" fill="#1f2937" font-weight="700">81%</text>
+<rect x="230" y="252" width="197" height="18" rx="3" fill="#f59e0b"/>
+<text x="433" y="266" font-size="12" fill="#1f2937" font-weight="700">41%</text>
+<text x="24" y="306" font-size="13" fill="#1f2937">에이전트끼리 메시지</text>
+<rect x="230" y="288" width="389" height="18" rx="3" fill="#2563eb"/>
+<text x="625" y="302" font-size="12" fill="#1f2937" font-weight="700">81%</text>
+<rect x="230" y="310" width="293" height="18" rx="3" fill="#f59e0b"/>
+<text x="529" y="324" font-size="12" fill="#1f2937" font-weight="700">61%</text>
+<text x="24" y="364" font-size="13" fill="#1f2937">요청당 $1 비용</text>
+<rect x="230" y="346" width="96" height="18" rx="3" fill="#2563eb"/>
+<text x="332" y="360" font-size="12" fill="#1f2937" font-weight="700">20%</text>
+<rect x="230" y="368" width="173" height="18" rx="3" fill="#f59e0b"/>
+<text x="409" y="382" font-size="12" fill="#1f2937" font-weight="700">36%</text>
+<line x1="230" y1="104" x2="230" y2="400" stroke="#9ca3af"/>
+<text x="24" y="424" font-size="12" fill="#6b7280">출처: anthropic.com/research/multi-agent-governance · 강제 없는 규칙 한 줄이 비용·할당량보다 효과적</text>
+</svg>

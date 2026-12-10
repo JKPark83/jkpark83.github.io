@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" role="img" aria-label="턴 단위 모델 라우팅 커버. 에이전트 세션의 턴이 왼쪽에서 오른쪽으로 이어지고, 각 턴은 Single, Cascade, Critique 중 하나로 처리된다. 아래로 루트 모델 하나가 캐시를 유지하며 세션 전체를 붙잡고 있다">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0f172a"/>
+      <stop offset="1" stop-color="#1e1b4b"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="630" fill="url(#bg)"/>
+  <text x="70" y="110" fill="#e2e8f0" font-family="sans-serif" font-size="46" font-weight="700">턴마다 모델을 고르는 에이전트</text>
+  <text x="70" y="162" fill="#94a3b8" font-family="sans-serif" font-size="26">Single · Cascade · Critique, 그리고 캐시를 지키는 루트 모델</text>
+
+  <!-- turns -->
+  <g font-family="sans-serif" font-size="22" text-anchor="middle">
+    <rect x="70" y="240" width="230" height="130" rx="18" fill="#134e4a" stroke="#2dd4bf" stroke-width="3"/>
+    <text x="185" y="290" fill="#5eead4" font-weight="700">턴 1 · Single</text>
+    <text x="185" y="330" fill="#e2e8f0">모델 하나로 끝</text>
+
+    <rect x="350" y="240" width="230" height="130" rx="18" fill="#451a03" stroke="#fbbf24" stroke-width="3"/>
+    <text x="465" y="290" fill="#fcd34d" font-weight="700">턴 2 · Cascade</text>
+    <text x="465" y="330" fill="#e2e8f0">싼 초안 → judge</text>
+
+    <rect x="630" y="240" width="230" height="130" rx="18" fill="#3b0764" stroke="#a78bfa" stroke-width="3"/>
+    <text x="745" y="290" fill="#c4b5fd" font-weight="700">턴 3 · Critique</text>
+    <text x="745" y="330" fill="#e2e8f0">다른 계열이 비평</text>
+
+    <rect x="910" y="240" width="220" height="130" rx="18" fill="#134e4a" stroke="#2dd4bf" stroke-width="3"/>
+    <text x="1020" y="290" fill="#5eead4" font-weight="700">턴 4 · Single</text>
+    <text x="1020" y="330" fill="#e2e8f0">다시 루트로</text>
+  </g>
+  <g stroke="#64748b" stroke-width="3" fill="none">
+    <path d="M300 305 H350"/><path d="M580 305 H630"/><path d="M860 305 H910"/>
+  </g>
+
+  <!-- root bar -->
+  <rect x="70" y="440" width="1060" height="70" rx="35" fill="#0c4a6e" stroke="#38bdf8" stroke-width="3"/>
+  <text x="600" y="484" fill="#e0f2fe" font-family="sans-serif" font-size="26" font-weight="700" text-anchor="middle">루트 모델 = 대화 소유자 · 프롬프트 캐시 유지</text>
+  <g stroke="#38bdf8" stroke-width="2" stroke-dasharray="6 6">
+    <path d="M185 370 V440"/><path d="M465 370 V440"/><path d="M745 370 V440"/><path d="M1020 370 V440"/>
+  </g>
+  <text x="600" y="575" fill="#94a3b8" font-family="sans-serif" font-size="22" text-anchor="middle">모델을 바꾸면 긴 이력 전체를 다시 계산한다 — 라우팅의 진짜 비용은 캐시다</text>
+</svg>

@@ -1,0 +1,554 @@
+---
+title: "모델 고르기를 에이전트에게 맡기면 — GitHub Copilot Fusion으로 배우는 '턴 단위 모델 라우팅'"
+date: 2026-12-11T07:30:00+09:00
+draft: false
+tags: ["AI", "LLM", "에이전트", "모델 라우팅", "캐스케이드", "Copilot Fusion", "GitHub Copilot", "프롬프트 캐시", "LLM-as-a-judge", "하네스 엔지니어링", "AI 엔지니어링"]
+categories: ["AI 엔지니어링"]
+summary: "12월 7일 GitHub가 Copilot Fusion의 설계와 벤치마크를 공개했습니다. 사용자가 모델을 고르는 대신, 코딩 에이전트가 턴마다 '모델 하나로 끝낼지, 싼 모델 초안을 judge가 검사할지, 다른 계열 모델들이 비평할지'를 정합니다. Artificial Analysis 코딩 에이전트 지수 1위를 Claude Code(Opus 5.5 max)의 3분의 1 비용으로 찍었다는 주장에 HN에서는 '라우터가 복잡도를 어떻게 미리 아느냐', '모델을 바꾸면 캐시가 깨진다'는 반론이 붙었습니다. 요청 단위 라우팅과 무엇이 다른지, 왜 캐시가 라우팅의 진짜 비용인지, Single·Cascade·Critique 세 패턴과 운영 장치(결정 테이블·헬스 체크·폴백 로그)를 주니어 눈높이로 풀고, 파이썬으로 작은 턴 라우터와 전환 비용 계산기를 직접 만들어 봅니다."
+ShowToc: false
+cover:
+  image: "turn-level-model-routing-copilot-fusion-cover.svg"
+  alt: "커버 그림. 에이전트 세션의 턴들이 Single, Cascade, Critique, Single 순서로 처리되고, 그 아래 루트 모델 하나가 프롬프트 캐시를 유지하며 세션 전체를 붙잡고 있다"
+  caption: "턴마다 모델과 협업 방식을 고르되, 대화의 주인(루트 모델)은 웬만하면 바꾸지 않는다"
+  relative: false
+---
+
+<style>
+/* ── 턴 단위 모델 라우팅 포스트 전용 스타일 (tr- 접두사) ── */
+.tr-fig{
+  --tr-teal:#0d9488; --tr-rose:#e11d48; --tr-amber:#d97706; --tr-sky:#0284c7;
+  --tr-violet:#7c3aed; --tr-slate:#64748b; --tr-ink:#1e293b; --tr-box:#f1f5f9;
+  margin:2rem 0;
+}
+html[data-theme="dark"] .tr-fig{
+  --tr-teal:#2dd4bf; --tr-rose:#fb7185; --tr-amber:#fbbf24; --tr-sky:#38bdf8;
+  --tr-violet:#a78bfa; --tr-slate:#94a3b8; --tr-ink:#e2e8f0; --tr-box:#1e293b;
+}
+@media (prefers-color-scheme:dark){
+  html:not([data-theme]) .tr-fig{
+    --tr-teal:#2dd4bf; --tr-rose:#fb7185; --tr-amber:#fbbf24; --tr-sky:#38bdf8;
+    --tr-violet:#a78bfa; --tr-slate:#94a3b8; --tr-ink:#e2e8f0; --tr-box:#1e293b;
+  }
+}
+.tr-fig svg{width:100%;height:auto;display:block;margin:0 auto}
+.tr-fig text{font-family:inherit;fill:var(--tr-ink)}
+.tr-fig .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.tr-fig figcaption{text-align:center;font-size:.86rem;opacity:.62;margin-top:.7rem;line-height:1.5}
+.tr-toc{border:1px solid var(--border);border-radius:12px;padding:1rem 1.4rem;margin:1.6rem 0 2.2rem;background:var(--entry)}
+.tr-toc-title{font-weight:700;font-size:.95rem;margin-bottom:.55rem;opacity:.92}
+.tr-toc ol{margin:0;padding-left:1.25rem}
+.tr-toc li{margin:.22rem 0;font-size:.95rem}
+.tr-toc a{text-decoration:none}
+.tr-table-wrap{overflow-x:auto;margin:1.4rem 0}
+.tr-table{width:100%;border-collapse:collapse;font-size:.92rem}
+.tr-table th,.tr-table td{border:1px solid var(--border);padding:.55rem .7rem;text-align:left;vertical-align:top}
+.tr-table th{background:var(--entry);font-weight:700}
+.tr-note{border-left:4px solid var(--primary);background:var(--entry);border-radius:0 10px 10px 0;padding:.9rem 1.2rem;margin:1.4rem 0;font-size:.95rem;line-height:1.7}
+.tr-warn{border-left:4px solid #d97706;background:var(--entry);border-radius:0 10px 10px 0;padding:.9rem 1.2rem;margin:1.4rem 0;font-size:.95rem;line-height:1.7}
+</style>
+
+<div class="tr-toc">
+  <div class="tr-toc-title">목차</div>
+  <ol>
+    <li><a href="#sec-1">도입 — 모델 선택 드롭다운이 사라졌다</a></li>
+    <li><a href="#sec-2">배경 — 요청 단위 라우팅과 프롬프트 캐시</a></li>
+    <li><a href="#sec-3">턴 단위 라우팅이 어려운 세 가지 이유</a></li>
+    <li><a href="#sec-4">Fusion 해부 — 결정 테이블과 세 가지 실행 패턴</a></li>
+    <li><a href="#sec-5">캐시가 라우팅을 지배한다 — 루트 모델을 붙잡는 이유</a></li>
+    <li><a href="#sec-6">언제 다시 라우팅하나, 그리고 운영 장치</a></li>
+    <li><a href="#sec-7">숫자로 보기 — 어디서 통하고 어디서 안 통하나</a></li>
+    <li><a href="#sec-8">실전 — 작은 턴 라우터와 전환 비용 계산기</a></li>
+    <li><a href="#sec-9">흔한 실수 · 팁</a></li>
+    <li><a href="#sec-10">마무리 (TL;DR)</a></li>
+    <li><a href="#sec-11">참고 자료</a></li>
+  </ol>
+</div>
+
+<h2 id="sec-1">1. 도입 — 모델 선택 드롭다운이 사라졌다</h2>
+
+<p>코딩 에이전트를 쓰다 보면 늘 같은 고민을 합니다. "이 정도 질문에 제일 비싼 모델을 쓸 필요가 있나?" 반대로 싼 모델로 시작했다가 리팩터링이 꼬이면 "처음부터 큰 모델 쓸걸" 하고 후회합니다. 모델 선택은 매번 사람이 하는 작은 도박입니다.</p>
+
+<p>GitHub는 이 도박을 에이전트에게 넘겼습니다. 10월 말 출시한 <strong>Copilot Fusion</strong>은 모델 선택기에서 모델 이름 대신 "Fusion"과 노력 수준(effort level)만 고르게 합니다. 그다음은 Fusion이 <em>턴마다</em> 어떤 모델을 쓸지, 모델 여러 개가 어떻게 협업할지, 각자 얼마나 깊이 추론할지 정합니다. 그리고 12월 7일, GitHub는 <a href="https://blog.github.com/ai-and-ml/copilot-fusion-1-among-coding-agents-at-one-third-the-cost/" target="_blank" rel="noopener">"Copilot Fusion: #1 among coding agents, at one-third the cost"</a>라는 글로 내부 설계와 벤치마크를 공개했습니다.</p>
+
+<p>숫자가 자극적이었습니다. Artificial Analysis 코딩 에이전트 지수(Coding Agent Index) v2.1에서 17개 에이전트 중 1위(60점)인데, 작업당 비용은 $4.13로 Claude Code + Claude Opus 5.5(max)의 $12.61보다 약 67% 쌌다는 주장입니다. <a href="https://news.ycombinator.com/item?id=50811663" target="_blank" rel="noopener">Hacker News 토론</a>은 200점을 넘기며 갈렸습니다. "스레드 시작 시점에는 작업이 얼마나 복잡한지 알 수 없다", "중간에 모델을 바꾸면 캐시가 깨진다", "어떤 모델을 썼는지 안 보여서 불안하다"는 반론이 쏟아졌습니다.</p>
+
+<p>흥미로운 점은 GitHub 글이 바로 그 반론들에 대한 엔지니어링 답을 담고 있다는 것입니다. 이 글에서는 Fusion을 교과서 삼아 <strong>턴 단위 모델 라우팅(turn-level model routing)</strong>, 즉 에이전트 세션 안에서 턴마다 모델과 협업 방식을 고르는 설계를 뜯어봅니다. 핵심 메시지는 하나입니다. <strong>에이전트에서 라우팅의 진짜 비용은 모델 단가가 아니라 캐시입니다.</strong></p>
+
+<h2 id="sec-2">2. 배경 — 요청 단위 라우팅과 프롬프트 캐시</h2>
+
+<h3>요청 단위 라우팅 복습</h3>
+
+<p>LLM 라우팅(LLM routing)은 요청마다 알맞은 모델을 골라 보내는 기법입니다. 쉬운 질문은 싼 모델에, 어려운 질문은 비싼 모델에 보냅니다. 이 블로그에서도 <a href="/posts/llm-model-routing/">LLM 라우팅 입문</a>과 <a href="/posts/model-routing-small-models/">Haiku 5.5로 배우는 라우팅·캐스케이드</a>에서 다뤘습니다. 대표 기법은 두 가지입니다.</p>
+
+<ul>
+  <li><strong>학습된 라우터</strong>: 질문을 보고 "이건 큰 모델이 필요하다"를 예측하는 작은 분류기입니다. <a href="https://arxiv.org/abs/2406.18665" target="_blank" rel="noopener">RouteLLM</a>이 사람 선호 데이터로 이런 라우터를 학습했습니다.</li>
+  <li><strong>캐스케이드(cascade)</strong>: 싼 모델에 먼저 시키고, 답이 미덥지 않으면 더 비싼 모델로 넘깁니다. <a href="https://arxiv.org/abs/2305.05176" target="_blank" rel="noopener">FrugalGPT</a>가 이 방식을 정리했습니다.</li>
+</ul>
+
+<p>둘 다 "요청 하나 = 독립된 문제"라고 가정합니다. 챗봇의 한 번짜리 질문에는 잘 맞습니다. 그런데 코딩 에이전트의 한 턴은 독립적이지 않습니다. 앞선 수십 턴의 대화, 파일 내용, 도구 실행 결과가 전부 다음 턴의 입력으로 다시 들어갑니다.</p>
+
+<h3>프롬프트 캐시 한 줄 정리</h3>
+
+<p>프롬프트 캐시(prompt cache)는 이미 처리한 프롬프트 앞부분(prefix)의 계산 결과를 공급자가 저장해 두었다가, 다음 요청의 앞부분이 똑같으면 재사용하는 기능입니다. GitHub 글은 이렇게 요약합니다. "Providers cache each model's processed conversation and bill cached reads at about a tenth of the fresh price." 캐시에서 읽은 토큰은 새 입력의 약 10분의 1 가격이라는 뜻입니다. Anthropic 문서 기준으로도 캐시 읽기는 기본 입력 단가의 0.1배(일부 최신 모델은 더 낮음)이고, 5분 TTL 캐시 쓰기는 1.25배입니다.</p>
+
+<p>여기서 중요한 사실이 하나 있습니다. 캐시는 <strong>모델마다 따로</strong> 있습니다. 모델 A가 계산해 둔 결과를 모델 B가 쓸 수는 없습니다. 가중치가 다르니 당연합니다. 그래서 GitHub는 이렇게 경고합니다. "Moving a long session to a different model re-bills its entire history." 긴 세션을 다른 모델로 옮기면 이력 전체를 처음부터 다시 청구한다는 말입니다. 캐시 TTL이 왜 비용을 좌우하는지는 <a href="/posts/prompt-cache-ttl-pause-economics/">프롬프트 캐시 TTL 글</a>에서 자세히 다뤘습니다.</p>
+
+<h2 id="sec-3">3. 턴 단위 라우팅이 어려운 세 가지 이유</h2>
+
+<p>요청 단위 라우팅을 에이전트 세션에 그대로 옮기면 세 가지 문제가 생깁니다.</p>
+
+<p><strong>① 복잡도는 처음에 모릅니다.</strong> HN에서 가장 많이 나온 지적입니다. "버그 하나 고쳐줘"로 시작한 세션이 알고 보니 인증 모듈 전체를 건드려야 하는 일일 수 있습니다. 세션 시작 시점에 한 번만 라우팅하면 이런 변화를 놓칩니다.</p>
+
+<p><strong>② 바꾸는 순간 캐시가 날아갑니다.</strong> 그렇다고 턴마다 자유롭게 모델을 바꾸면 ②번 함정에 빠집니다. 8만 토큰짜리 대화를 다른 모델로 넘기면 그 8만 토큰을 새 가격으로 다시 냅니다. 싼 모델로 갈아탔는데 오히려 비싸지는 일이 생깁니다. 5장에서 직접 계산해 봅니다.</p>
+
+<p><strong>③ 실패한 초안에도 부작용이 남습니다.</strong> 챗봇의 캐스케이드는 싼 모델 답이 별로면 버리면 끝입니다. 코딩 에이전트는 다릅니다. 싼 모델이 초안을 만들면서 이미 파일을 고쳤을 수 있습니다. Copilot 공식 문서도 "changes that the draft already made in your workspace, such as file edits, aren't undone automatically"라고 적어 두었습니다. 초안을 버려도 파일 변경은 그대로 남는다는 뜻입니다.</p>
+
+<p>Fusion의 설계는 이 세 문제에 각각 답하는 방식으로 읽으면 이해가 쉽습니다.</p>
+
+<h2 id="sec-4">4. Fusion 해부 — 결정 테이블과 세 가지 실행 패턴</h2>
+
+<h3>노력 수준 = 비용 가중치 + 허용된 계획 목록</h3>
+
+<p>사용자가 고르는 노력 수준은 Standard, High, Max 세 가지입니다(VS Code 인라인 채팅 전용인 Fast도 있지만 사용자가 고를 수는 없습니다). GitHub 글에 따르면 "Each level is a cost weight plus a set of allowed plans." 각 수준은 비용 가중치와 허용된 계획(plan) 목록의 묶음입니다.</p>
+
+<p>여기서 <strong>계획</strong>은 "워크플로 패턴 + 역할별 모델 + 역할별 추론 강도"의 조합입니다. 모델과 추론 강도를 역할마다 곱하면 가능한 계획은 수만 개에 이릅니다. Standard는 효율적인 계획 몇 개만 허용하고, Max는 최강 모델의 최고 추론 강도까지 포함해 150개 넘게 엽니다.</p>
+
+<p>한 수준 안에서는 이렇게 고릅니다. "Copilot Fusion scores the turn's requirements and walks an ordered decision table to pick the plan." 턴의 요구 사항에 점수를 매기고, <strong>순서가 있는 결정 테이블</strong>을 위에서부터 훑어 처음 맞는 계획을 씁니다. 거대한 신경망 라우터가 아니라 사람이 읽을 수 있는 표라는 점이 중요합니다. 디버깅과 롤백이 쉬워지기 때문입니다.</p>
+
+<h3>세 가지 실행 패턴</h3>
+
+<figure class="tr-fig" role="img" aria-label="세 가지 실행 패턴 비교. Single은 루트 모델 하나가 턴을 끝낸다. Cascade는 효율적인 모델이 초안을 만들고 읽기 전용 judge가 1에서 5점으로 채점해 3점 이상이면 채택, 3점 미만이면 더 강한 모델이 고친다. Critique는 한 모델이 초안을 만들고 다른 모델 계열의 비평가 최대 3명이 병렬로 리뷰한 뒤 원래 모델이 수정한다">
+<svg viewBox="0 0 760 400" xmlns="http://www.w3.org/2000/svg">
+  <!-- Single -->
+  <rect x="10" y="10" width="240" height="380" rx="14" fill="var(--tr-box)" stroke="var(--tr-teal)" stroke-width="2"/>
+  <text x="130" y="42" text-anchor="middle" font-size="17" font-weight="700" style="fill:var(--tr-teal)">Single</text>
+  <text x="130" y="64" text-anchor="middle" font-size="12" style="fill:var(--tr-slate)">대부분의 턴은 여기서 끝</text>
+  <rect x="40" y="100" width="180" height="46" rx="10" fill="none" stroke="var(--tr-ink)" stroke-width="1.5"/>
+  <text x="130" y="128" text-anchor="middle" font-size="14">사용자 턴</text>
+  <path d="M130 146 V186" stroke="var(--tr-slate)" stroke-width="2" marker-end="url(#tr-a1)"/>
+  <rect x="40" y="190" width="180" height="56" rx="10" fill="none" stroke="var(--tr-teal)" stroke-width="2.5"/>
+  <text x="130" y="214" text-anchor="middle" font-size="14" font-weight="700">루트 모델</text>
+  <text x="130" y="234" text-anchor="middle" font-size="12" style="fill:var(--tr-slate)">캐시 그대로 사용</text>
+  <path d="M130 246 V286" stroke="var(--tr-slate)" stroke-width="2" marker-end="url(#tr-a1)"/>
+  <rect x="40" y="290" width="180" height="46" rx="10" fill="none" stroke="var(--tr-ink)" stroke-width="1.5"/>
+  <text x="130" y="318" text-anchor="middle" font-size="14">최종 응답</text>
+  <text x="130" y="370" text-anchor="middle" font-size="12" style="fill:var(--tr-slate)">호출 1회</text>
+
+  <!-- Cascade -->
+  <rect x="260" y="10" width="240" height="380" rx="14" fill="var(--tr-box)" stroke="var(--tr-amber)" stroke-width="2"/>
+  <text x="380" y="42" text-anchor="middle" font-size="17" font-weight="700" style="fill:var(--tr-amber)">Cascade</text>
+  <text x="380" y="64" text-anchor="middle" font-size="12" style="fill:var(--tr-slate)">싸게 시도 → 검사 → 필요 시 승격</text>
+  <rect x="290" y="88" width="180" height="46" rx="10" fill="none" stroke="var(--tr-ink)" stroke-width="1.5"/>
+  <text x="380" y="116" text-anchor="middle" font-size="14">효율적 모델 초안</text>
+  <path d="M380 134 V164" stroke="var(--tr-slate)" stroke-width="2" marker-end="url(#tr-a1)"/>
+  <rect x="290" y="168" width="180" height="56" rx="10" fill="none" stroke="var(--tr-amber)" stroke-width="2.5"/>
+  <text x="380" y="192" text-anchor="middle" font-size="14" font-weight="700">judge (읽기 전용)</text>
+  <text x="380" y="212" text-anchor="middle" font-size="12" style="fill:var(--tr-slate)">1~5점 채점</text>
+  <path d="M340 224 L310 266" stroke="var(--tr-teal)" stroke-width="2" marker-end="url(#tr-a1)"/>
+  <path d="M420 224 L450 266" stroke="var(--tr-rose)" stroke-width="2" marker-end="url(#tr-a1)"/>
+  <text x="300" y="250" text-anchor="middle" font-size="12" style="fill:var(--tr-teal)">≥3</text>
+  <text x="462" y="250" text-anchor="middle" font-size="12" style="fill:var(--tr-rose)">&lt;3</text>
+  <rect x="268" y="270" width="100" height="46" rx="10" fill="none" stroke="var(--tr-teal)" stroke-width="1.5"/>
+  <text x="318" y="298" text-anchor="middle" font-size="13">초안 채택</text>
+  <rect x="384" y="270" width="110" height="46" rx="10" fill="none" stroke="var(--tr-rose)" stroke-width="1.5"/>
+  <text x="439" y="292" text-anchor="middle" font-size="13">강한 모델이</text>
+  <text x="439" y="308" text-anchor="middle" font-size="13">수리</text>
+  <text x="380" y="370" text-anchor="middle" font-size="12" style="fill:var(--tr-slate)">호출 2~3회</text>
+
+  <!-- Critique -->
+  <rect x="510" y="10" width="240" height="380" rx="14" fill="var(--tr-box)" stroke="var(--tr-violet)" stroke-width="2"/>
+  <text x="630" y="42" text-anchor="middle" font-size="17" font-weight="700" style="fill:var(--tr-violet)">Critique</text>
+  <text x="630" y="64" text-anchor="middle" font-size="12" style="fill:var(--tr-slate)">초안 → 다른 계열이 비평 → 수정</text>
+  <rect x="540" y="88" width="180" height="46" rx="10" fill="none" stroke="var(--tr-ink)" stroke-width="1.5"/>
+  <text x="630" y="116" text-anchor="middle" font-size="14">모델 X 초안</text>
+  <path d="M600 134 L560 166" stroke="var(--tr-slate)" stroke-width="2" marker-end="url(#tr-a1)"/>
+  <path d="M630 134 V166" stroke="var(--tr-slate)" stroke-width="2" marker-end="url(#tr-a1)"/>
+  <path d="M660 134 L700 166" stroke="var(--tr-slate)" stroke-width="2" marker-end="url(#tr-a1)"/>
+  <rect x="520" y="170" width="66" height="44" rx="8" fill="none" stroke="var(--tr-violet)" stroke-width="2"/>
+  <rect x="597" y="170" width="66" height="44" rx="8" fill="none" stroke="var(--tr-violet)" stroke-width="2"/>
+  <rect x="674" y="170" width="66" height="44" rx="8" fill="none" stroke="var(--tr-violet)" stroke-width="2"/>
+  <text x="553" y="197" text-anchor="middle" font-size="12">비평 1</text>
+  <text x="630" y="197" text-anchor="middle" font-size="12">비평 2</text>
+  <text x="707" y="197" text-anchor="middle" font-size="12">비평 3</text>
+  <text x="630" y="236" text-anchor="middle" font-size="11" style="fill:var(--tr-slate)">다른 모델 계열 · 병렬 · 최대 3</text>
+  <path d="M630 244 V270" stroke="var(--tr-slate)" stroke-width="2" marker-end="url(#tr-a1)"/>
+  <rect x="540" y="274" width="180" height="46" rx="10" fill="none" stroke="var(--tr-violet)" stroke-width="2.5"/>
+  <text x="630" y="302" text-anchor="middle" font-size="14" font-weight="700">모델 X가 수정</text>
+  <text x="630" y="370" text-anchor="middle" font-size="12" style="fill:var(--tr-slate)">호출 최대 5회</text>
+  <defs>
+    <marker id="tr-a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" style="fill:var(--tr-slate)"/>
+    </marker>
+  </defs>
+</svg>
+<figcaption>그림 1. Fusion의 세 가지 실행 패턴. judge와 비평가는 피드백만 돌려주고 메인 컨텍스트를 가져가지 않는다. (GitHub 블로그·Copilot 문서 기반으로 재구성)</figcaption>
+</figure>
+
+<ul>
+  <li><strong>Single</strong>: 모델 하나가 턴을 끝냅니다. GitHub에 따르면 대부분의 턴이 여기서 끝납니다.</li>
+  <li><strong>Cascade</strong>: 효율적인 모델이 먼저 시도하고, 읽기 전용 judge가 결과를 1~5점으로 채점합니다. "A score of 3 or more accepts the draft. Anything lower sends the work to a stronger model to repair." 3점 이상이면 채택, 미만이면 더 강한 모델이 고칩니다. FrugalGPT식 캐스케이드에 LLM-as-a-judge를 판정기로 붙인 형태입니다.</li>
+  <li><strong>Critique</strong>: 한 모델이 초안을 쓰고, <em>다른 모델 계열</em>의 비평가가 최대 3명까지 병렬로 리뷰한 뒤, 원래 모델이 수정합니다.</li>
+</ul>
+
+<p>Critique에서 "다른 계열"을 고집하는 데는 이유가 있습니다. LLM 평가자는 자기가 만든 글에 점수를 후하게 주는 경향이 있습니다. <a href="https://arxiv.org/abs/2404.13076" target="_blank" rel="noopener">"LLM Evaluators Recognize and Favor Their Own Generations"</a> 논문이 이 자기 선호 편향(self-preference bias)을 보고했습니다. 같은 집안 모델끼리 리뷰하면 같은 맹점을 공유할 가능성도 큽니다. 다른 계열이 봐야 진짜 "두 번째 의견"이 됩니다.</p>
+
+<h3>루트 모델과 보조 역할</h3>
+
+<p>세 패턴 모두에 공통된 규칙이 있습니다. 대화를 소유하는 <strong>루트 모델(root model)</strong>은 하나입니다. judge와 비평가는 "read the work and return feedback. They don't take over the main context." 작업을 읽고 피드백만 줄 뿐 메인 컨텍스트를 넘겨받지 않습니다. 이 규칙이 바로 다음 장의 주제인 캐시를 지키는 장치입니다.</p>
+
+<h2 id="sec-5">5. 캐시가 라우팅을 지배한다 — 루트 모델을 붙잡는 이유</h2>
+
+<p>GitHub 글에서 가장 솔직한 대목은 초기 실패담입니다. 멀티 모델 시스템 안에서 한 모델 계열의 같은 모델 연속 턴 중 캐시가 완전히 적중한 비율은 <strong>약 10분의 1</strong>이었습니다. 같은 모델을 단독으로 돌렸을 때는 <strong>거의 10분의 9</strong>였습니다. 원인은 "the conversation prefix changing as work moved between roles", 즉 역할이 바뀔 때마다 대화 앞부분이 달라졌기 때문입니다.</p>
+
+<p>캐시는 앞부분이 100% 똑같아야 적중합니다. 역할마다 시스템 프롬프트나 도구 목록이 조금만 달라도 그 뒤 전부가 미스입니다. 그래서 GitHub는 캐시 안정성을 핵심 설계 요구 사항으로 올렸고, 루트 모델을 기본적으로 유지하게 바꿨습니다. 온라인 실험에서 루트 모델이 바뀌는 턴의 비율은 <strong>52%에서 37%로</strong> 줄었습니다.</p>
+
+<h3>직접 계산해 보기</h3>
+
+<p>감을 잡기 위해 가정한 숫자로 계산해 보겠습니다(실제 단가가 아니라 설명용입니다). 큰 모델은 입력 $5·출력 $25(100만 토큰당), 작은 모델은 입력 $1·출력 $5입니다. 캐시 읽기는 0.1배, 쓰기는 1.25배로 둡니다. 지금 대화 이력이 8만 토큰이고, 턴마다 새 입력 4,000토큰·출력 1,500토큰이 붙는다고 하겠습니다. 계산 코드는 8장에 있습니다.</p>
+
+<figure class="tr-fig" role="img" aria-label="전환 비용 계산 막대그래프. 가정 단가 기준, 이력 8만 토큰에서 다음 1턴 비용은 큰 모델 유지 0.102달러, 5배 싼 작은 모델로 전환 0.113달러, 같은 가격대 다른 모델로 전환 0.562달러다. 5턴 누적으로는 큰 모델 유지 0.540달러, 작은 모델 전환 0.200달러로 전환이 이득이다">
+<svg viewBox="0 0 760 330" xmlns="http://www.w3.org/2000/svg">
+  <text x="20" y="30" font-size="15" font-weight="700">다음 1턴 비용 (이력 8만 토큰)</text>
+  <text x="20" y="72" font-size="13">큰 모델 유지</text>
+  <rect x="230" y="56" width="82" height="24" rx="4" style="fill:var(--tr-teal)"/>
+  <text x="320" y="73" font-size="13" class="mono">$0.102</text>
+  <text x="20" y="108" font-size="13">작은 모델로 전환</text>
+  <rect x="230" y="92" width="90" height="24" rx="4" style="fill:var(--tr-amber)"/>
+  <text x="328" y="109" font-size="13" class="mono">$0.113</text>
+  <text x="20" y="144" font-size="13">같은 가격대 다른 모델로 전환</text>
+  <rect x="230" y="128" width="450" height="24" rx="4" style="fill:var(--tr-rose)"/>
+  <text x="688" y="145" font-size="13" class="mono">$0.562</text>
+
+  <line x1="20" y1="176" x2="740" y2="176" stroke="var(--tr-slate)" stroke-width="1" stroke-dasharray="4 4"/>
+
+  <text x="20" y="206" font-size="15" font-weight="700">5턴 누적 비용</text>
+  <text x="20" y="246" font-size="13">큰 모델 유지</text>
+  <rect x="230" y="230" width="432" height="24" rx="4" style="fill:var(--tr-teal)"/>
+  <text x="670" y="247" font-size="13" class="mono">$0.540</text>
+  <text x="20" y="282" font-size="13">작은 모델로 전환</text>
+  <rect x="230" y="266" width="160" height="24" rx="4" style="fill:var(--tr-amber)"/>
+  <text x="398" y="283" font-size="13" class="mono">$0.200</text>
+  <text x="20" y="318" font-size="12" style="fill:var(--tr-slate)">가정: 큰 모델 입력 $5·출력 $25, 작은 모델 $1·$5 (100만 토큰당), 캐시 읽기 0.1배·쓰기 1.25배, 턴당 입력 4천·출력 1.5천</text>
+</svg>
+<figcaption>그림 2. 전환 비용 계산(가정값). 5배 싼 모델로 옮겨도 첫 턴은 오히려 비싸고, 같은 가격대 모델 사이를 오가면 한 턴 비용이 5배 넘게 뛴다.</figcaption>
+</figure>
+
+<p>세 가지를 읽을 수 있습니다.</p>
+
+<ul>
+  <li><strong>같은 가격대 모델끼리 오가는 건 거의 항상 손해입니다.</strong> 이력 8만 토큰을 다시 쓰느라 한 턴 비용이 $0.102에서 $0.562로 뜁니다. "이 턴은 B 모델이 조금 더 잘할 것 같다" 정도로는 본전을 못 뽑습니다.</li>
+  <li><strong>5배 싼 모델로 옮겨도 첫 턴은 손해입니다.</strong> 이 가정에서는 둘째 턴부터 이득이 납니다. 전환한 뒤 그 모델로 <em>여러 턴</em>을 머물 때만 의미가 있습니다.</li>
+  <li><strong>이력이 길수록 전환은 비싸집니다.</strong> 세션 후반에 갈아타는 비용이 초반보다 훨씬 큽니다.</li>
+</ul>
+
+<p>이게 Fusion이 "루트는 웬만하면 유지, judge·비평가는 메인 컨텍스트를 건드리지 않기"를 택한 이유입니다. 공식 문서도 "Routing occurs along natural cache boundaries and large changes in conversation complexity"라고 씁니다. 라우팅은 캐시가 어차피 끊기는 지점이나 일이 크게 바뀌는 지점에서만 일어납니다.</p>
+
+<h2 id="sec-6">6. 언제 다시 라우팅하나, 그리고 운영 장치</h2>
+
+<h3>마지막 메시지가 아니라 대화 전체를 본다</h3>
+
+<p>3장의 ①번 문제, "복잡도는 처음에 모른다"에 대한 Fusion의 답은 <em>다시 보기</em>입니다. GitHub는 "Routing on the conversation, not just the last message, makes a difference."라고 씁니다. 그리고 "re-routes when the task has genuinely changed", 일이 진짜로 바뀌었을 때만 다시 라우팅합니다. 글의 예시는 간단한 수정에서 여러 파일에 걸친 리팩터링으로 넘어가는 순간입니다.</p>
+
+<p>효과도 숫자로 공개했습니다. 세션 중에 최근 사용자 메시지로 과제를 다시 확인하자, 세션당 한 번만 라우팅할 때보다 사용자 이탈(churn)이 10.5% 줄었고 비용은 7% 늘었습니다. 7%의 비용으로 "처음 판단이 틀렸을 때" 보험을 든 셈입니다.</p>
+
+<figure class="tr-fig" role="img" aria-label="턴 처리 흐름도. 새 턴이 오면 먼저 대화 전체를 보고 일이 진짜 바뀌었는지 판단한다. 바뀌었으면 루트 모델을 다시 고르고, 아니면 루트를 유지한다. 그다음 결정 테이블을 위에서부터 훑어 계획을 고른다. 계획의 모든 모델이 접근 권한, 엔드포인트, 오류율, 용량 검사를 통과하면 실행하고, 하나라도 실패하면 랭커가 고른 건강한 단일 모델로 폴백하며 그 사실을 로그에 남긴다">
+<svg viewBox="0 0 760 420" xmlns="http://www.w3.org/2000/svg">
+  <rect x="280" y="10" width="200" height="44" rx="22" fill="none" stroke="var(--tr-ink)" stroke-width="1.8"/>
+  <text x="380" y="37" text-anchor="middle" font-size="14" font-weight="700">새 턴 도착</text>
+  <path d="M380 54 V80" stroke="var(--tr-slate)" stroke-width="2" marker-end="url(#tr-a3)"/>
+  <polygon points="380,84 530,124 380,164 230,124" fill="var(--tr-box)" stroke="var(--tr-sky)" stroke-width="2"/>
+  <text x="380" y="120" text-anchor="middle" font-size="13" font-weight="700">대화 전체로 봤을 때</text>
+  <text x="380" y="138" text-anchor="middle" font-size="13" font-weight="700">일이 진짜 바뀌었나?</text>
+  <path d="M530 124 H600" stroke="var(--tr-rose)" stroke-width="2" marker-end="url(#tr-a3)"/>
+  <text x="565" y="114" text-anchor="middle" font-size="12" style="fill:var(--tr-rose)">예</text>
+  <rect x="604" y="100" width="146" height="48" rx="10" fill="none" stroke="var(--tr-rose)" stroke-width="1.8"/>
+  <text x="677" y="120" text-anchor="middle" font-size="12">루트 재선택</text>
+  <text x="677" y="137" text-anchor="middle" font-size="11" style="fill:var(--tr-slate)">전환 비용 1회 지불</text>
+  <path d="M230 124 H160" stroke="var(--tr-teal)" stroke-width="2" marker-end="url(#tr-a3)"/>
+  <text x="195" y="114" text-anchor="middle" font-size="12" style="fill:var(--tr-teal)">아니오</text>
+  <rect x="10" y="100" width="146" height="48" rx="10" fill="none" stroke="var(--tr-teal)" stroke-width="1.8"/>
+  <text x="83" y="120" text-anchor="middle" font-size="12">루트 유지</text>
+  <text x="83" y="137" text-anchor="middle" font-size="11" style="fill:var(--tr-slate)">캐시 적중</text>
+  <path d="M83 148 V200 H300" stroke="var(--tr-slate)" stroke-width="1.8" fill="none" marker-end="url(#tr-a3)"/>
+  <path d="M677 148 V200 H460" stroke="var(--tr-slate)" stroke-width="1.8" fill="none" marker-end="url(#tr-a3)"/>
+  <rect x="300" y="180" width="160" height="44" rx="10" fill="none" stroke="var(--tr-amber)" stroke-width="2"/>
+  <text x="380" y="200" text-anchor="middle" font-size="13" font-weight="700">결정 테이블</text>
+  <text x="380" y="216" text-anchor="middle" font-size="11" style="fill:var(--tr-slate)">버전 있는 파일 · 위에서부터</text>
+  <path d="M380 224 V250" stroke="var(--tr-slate)" stroke-width="2" marker-end="url(#tr-a3)"/>
+  <polygon points="380,254 540,294 380,334 220,294" fill="var(--tr-box)" stroke="var(--tr-violet)" stroke-width="2"/>
+  <text x="380" y="290" text-anchor="middle" font-size="13" font-weight="700">계획의 모든 모델이</text>
+  <text x="380" y="308" text-anchor="middle" font-size="13" font-weight="700">헬스 체크 통과?</text>
+  <path d="M220 294 H160" stroke="var(--tr-teal)" stroke-width="2" marker-end="url(#tr-a3)"/>
+  <text x="190" y="284" text-anchor="middle" font-size="12" style="fill:var(--tr-teal)">예</text>
+  <rect x="10" y="270" width="146" height="48" rx="10" fill="none" stroke="var(--tr-teal)" stroke-width="1.8"/>
+  <text x="83" y="292" text-anchor="middle" font-size="12">계획대로 실행</text>
+  <text x="83" y="308" text-anchor="middle" font-size="11" style="fill:var(--tr-slate)">Single/Cascade/Critique</text>
+  <path d="M540 294 H600" stroke="var(--tr-rose)" stroke-width="2" marker-end="url(#tr-a3)"/>
+  <text x="570" y="284" text-anchor="middle" font-size="12" style="fill:var(--tr-rose)">아니오</text>
+  <rect x="604" y="264" width="146" height="60" rx="10" fill="none" stroke="var(--tr-rose)" stroke-width="1.8"/>
+  <text x="677" y="286" text-anchor="middle" font-size="12">건강한 단일 모델로</text>
+  <text x="677" y="302" text-anchor="middle" font-size="12">폴백(랭커가 선택)</text>
+  <text x="677" y="317" text-anchor="middle" font-size="11" style="fill:var(--tr-slate)">+ 로그·카운트</text>
+  <text x="380" y="372" text-anchor="middle" font-size="12" style="fill:var(--tr-slate)">헬스 체크: 사용자 접근 권한 · 엔드포인트 가용성 · 오류율 · 용량</text>
+  <text x="380" y="396" text-anchor="middle" font-size="12" style="fill:var(--tr-slate)">관리자 정책으로 제외된 모델은 처음부터 후보에서 빠진다</text>
+  <defs>
+    <marker id="tr-a3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" style="fill:var(--tr-slate)"/>
+    </marker>
+  </defs>
+</svg>
+<figcaption>그림 3. 한 턴의 처리 흐름. 루트 재선택은 드물게, 계획 선택은 표로, 장애는 단일 모델 폴백으로 처리한다. (GitHub 블로그 설명을 바탕으로 재구성)</figcaption>
+</figure>
+
+<h3>정책은 코드가 아니라 데이터</h3>
+
+<p>Fusion의 운영 장치 중 주니어가 가장 먼저 따라 할 만한 것은 이것입니다. "Each effort level's decision table is a versioned file." 결정 테이블이 버전 붙은 파일이라서, 라우팅이 이상하면 코드 배포 없이 이전 버전으로 되돌릴 수 있습니다. 라우팅 규칙을 <code>if</code>문으로 코드에 박아 두면 롤백하려고 배포를 다시 해야 합니다.</p>
+
+<h3>헬스 체크와 폴백, 그리고 로그</h3>
+
+<p>계획에 들어간 모델은 실행 전에 전부 검사를 받습니다. 사용자의 접근 권한, 엔드포인트 가용성, 그리고 오류율·용량 같은 실시간 신호입니다. 하나라도 실패하면 "the request falls back to a single healthy model chosen by a fine-tuned ranker", 과제와 모델별 강점·비용을 저울질하는 미세 조정된 랭커가 고른 건강한 단일 모델로 내려갑니다.</p>
+
+<p>그리고 "Every skipped model and every fallback is logged and counted." 건너뛴 모델과 폴백은 전부 기록하고 셉니다. 폴백은 사용자가 눈치채지 못하는 품질 저하라서, 로그가 없으면 팀도 모릅니다. HN에서 "제품 버전이 점점 약한 모델을 고르기 시작했다"는 불만이 나왔는데, 이런 체감 저하를 숫자로 잡아내는 장치가 바로 폴백 카운트입니다.</p>
+
+<h2 id="sec-7">7. 숫자로 보기 — 어디서 통하고 어디서 안 통하나</h2>
+
+<p>GitHub가 공개한 Artificial Analysis 코딩 에이전트 지수 v2.1(12월 4일 기준) 상위 5개입니다.</p>
+
+<div class="tr-table-wrap">
+<table class="tr-table">
+  <thead><tr><th>에이전트</th><th>지수</th><th>작업당 비용</th><th>작업당 토큰</th><th>작업당 시간</th></tr></thead>
+  <tbody>
+    <tr><td>GitHub Copilot Fusion Max</td><td>60</td><td>$4.13</td><td>7.7M</td><td>30분</td></tr>
+    <tr><td>Antigravity CLI, Gemini 4 Neon (xhigh)</td><td>59</td><td>$6.86</td><td>13.8M</td><td>31분</td></tr>
+    <tr><td>Claude Code, Claude Fable 5.2 (xhigh)</td><td>58</td><td>$15.47</td><td>9.8M</td><td>53분</td></tr>
+    <tr><td>Devin Fusion, Claude Opus 5.5 (max) + GPT-6 Luna (high)</td><td>58</td><td>$8.75</td><td>12.4M</td><td>55분</td></tr>
+    <tr><td>Claude Code, Claude Opus 5.5 (max)</td><td>58</td><td>$12.61</td><td>15.9M</td><td>66분</td></tr>
+  </tbody>
+</table>
+</div>
+
+<p>Terminal-Bench 4.1에서는 Fusion Max가 71.2%로 1위였고, Claude Code + Opus 5.5(max)나 Fable 5.2(max)보다 5.4%p 높았다고 합니다. 전체 평가 비용은 $2.0k로, 각각 $4.7k·$16.5k보다 57%·88% 적었습니다. Fusion Max의 프롬프트 캐시 적중률은 95%였습니다.</p>
+
+<p>더 쓸모 있는 건 GitHub가 스스로 밝힌 한계입니다.</p>
+
+<ul>
+  <li>"On long, multi-step terminal tasks, every cost-quality-optimal configuration we measured was a multi-model workflow." <strong>길고, 여러 단계이고, 검증 가능한 작업</strong>에서는 비용 대비 품질이 가장 좋은 구성이 모두 멀티 모델이었습니다.</li>
+  <li>"On multi-turn conversational tasks, no workflow beat the best single model." <strong>대화형 멀티턴 작업</strong>에서는 어떤 워크플로도 최고의 단일 모델을 이기지 못했습니다. 그래서 대부분의 턴이 Single로 돕니다.</li>
+</ul>
+
+<p>이 결과는 이 블로그의 <a href="/posts/agent-architecture-cost-success-tradeoffs/">에이전트 아키텍처 비용-성공 트레이드오프 글</a>과도 맞물립니다. 구조를 더하는 건 기본값이 아니라 <em>예외</em>여야 하고, 예외가 이득인 곳은 결과를 검증할 수 있는 긴 작업입니다. Cascade의 judge나 Critique의 비평가가 힘을 쓰려면 "맞았는지"를 판단할 근거(테스트 통과, 명령 실행 결과)가 있어야 하기 때문입니다.</p>
+
+<div class="tr-warn">
+<strong>숫자를 읽을 때 주의할 점.</strong> 비교표는 GitHub가 자기 제품 글에 실은 수치입니다. 비용은 API 정가 기준이고 프로모션·구독 요금은 빠져 있습니다. 측정 대상도 Copilot CLI에서 돌린 Fusion Max입니다. HN에서는 "max가 아니라 medium 설정과 비교해 보라"는 반론도 나왔습니다. 지수 1~2점 차이는 오차 범위일 수 있으니, "같은 점수대에서 비용이 3배까지 벌어진다"는 쪽이 더 단단한 교훈입니다.
+</div>
+
+<h2 id="sec-8">8. 실전 — 작은 턴 라우터와 전환 비용 계산기</h2>
+
+<p>Fusion 내부 코드는 공개되지 않았습니다. 그래도 공개된 원칙만으로 뼈대는 만들 수 있습니다. 아래 두 파일은 표준 라이브러리만 쓰고, 그대로 실행됩니다.</p>
+
+<h3>① 전환 비용 계산기</h3>
+
+<p>"이 턴에서 모델을 바꿀 만한가?"를 숫자로 답하는 계산기입니다. 그림 2의 숫자가 여기서 나왔습니다.</p>
+
+{{< highlight python >}}
+# switch_cost.py — 모델을 바꿀 때와 유지할 때의 비용 비교 (단가는 가정값, 100만 토큰당 달러)
+from dataclasses import dataclass
+
+@dataclass
+class Price:
+    inp: float          # 신규 입력 단가
+    out: float          # 출력 단가
+    read: float = 0.1   # 캐시 읽기 배수
+    write: float = 1.25 # 캐시 쓰기 배수 (5분 TTL)
+
+def turn_cost(p: Price, cached: int, new_in: int, out: int) -> float:
+    """한 턴 비용. cached=캐시 적중 토큰, new_in=새로 들어간 토큰(캐시에 새로 쓴다)"""
+    return (cached * p.inp * p.read + new_in * p.inp * p.write + out * p.out) / 1e6
+
+def session_cost(p: Price, history: int, turns: int,
+                 per_turn_in=4_000, per_turn_out=1_500, switched=False) -> float:
+    total, h = 0.0, history
+    for t in range(turns):
+        if t == 0 and switched:
+            # 새 모델의 캐시는 비어 있다 → 이력 전체를 다시 써야 한다
+            total += turn_cost(p, cached=0, new_in=h + per_turn_in, out=per_turn_out)
+        else:
+            total += turn_cost(p, cached=h, new_in=per_turn_in, out=per_turn_out)
+        h += per_turn_in + per_turn_out   # 이번 턴의 입출력이 다음 턴의 이력이 된다
+    return total
+
+BIG = Price(inp=5.0, out=25.0)
+SMALL = Price(inp=1.0, out=5.0)
+
+if __name__ == "__main__":
+    H = 80_000
+    for n in (1, 2, 3, 5, 10):
+        stay = session_cost(BIG, H, n)
+        sw = session_cost(SMALL, H, n, switched=True)
+        print(f"{n:>2}턴: 유지 ${stay:.3f} vs 작은 모델로 전환 ${sw:.3f}"
+              f" -> {'전환 이득' if sw < stay else '유지 이득'}")
+{{< /highlight >}}
+
+{{< highlight text >}}
+ 1턴: 유지 $0.102 vs 작은 모델로 전환 $0.113 -> 유지 이득
+ 2턴: 유지 $0.208 vs 작은 모델로 전환 $0.134 -> 전환 이득
+ 3턴: 유지 $0.316 vs 작은 모델로 전환 $0.155 -> 전환 이득
+ 5턴: 유지 $0.540 vs 작은 모델로 전환 $0.200 -> 전환 이득
+10턴: 유지 $1.149 vs 작은 모델로 전환 $0.322 -> 전환 이득
+{{< /highlight >}}
+
+<p>자기 서비스의 실제 단가와 평균 턴 크기를 넣어 보세요. "전환 후 최소 몇 턴을 머물러야 본전인가"가 나오면, 그 숫자가 라우터의 전환 문턱이 됩니다. 이력 <code>H</code>를 20만으로 올려 보면 문턱이 어떻게 움직이는지도 바로 보입니다.</p>
+
+<h3>② 결정 테이블 기반 턴 라우터</h3>
+
+<p>Fusion의 원칙 다섯 가지를 그대로 옮긴 미니 라우터입니다. 정책은 데이터, 결정 테이블은 위에서부터, 루트는 일이 바뀔 때만 교체, 헬스 체크 실패 시 단일 모델 폴백과 로그, 비평가는 다른 계열입니다. <code>call</code>과 <code>judge_score</code>는 실제 API 호출 자리를 흉내 낸 스텁입니다.</p>
+
+{{< highlight python >}}
+# turn_router.py
+import json, random
+
+# 1) 정책은 코드가 아니라 '데이터'로 둔다 — 버전을 붙여 두면 롤백이 쉽다
+POLICY = json.loads("""
+{
+  "version": "2026-12-11.1",
+  "root_for": {"refactor": "big-a", "*": "small-a"},
+  "rules": [
+    {"if": {"kind": "edit", "verifiable": true},
+     "plan": {"pattern": "cascade", "draft": "small-a", "judge": "small-b", "repair": "big-a"}},
+    {"if": {"kind": "refactor"},
+     "plan": {"pattern": "critique", "draft": "ROOT", "critics": ["big-b", "small-b"]}},
+    {"if": {},
+     "plan": {"pattern": "single", "model": "ROOT"}}
+  ]
+}
+""")
+FAMILY = {"big-a": "A", "small-a": "A", "big-b": "B", "small-b": "B"}
+HEALTHY = {"big-a": True, "small-a": True, "big-b": True, "small-b": True}
+
+def call(model, prompt):          # 실제로는 LLM API 호출 자리
+    return f"<{model}: {prompt[:20]}>"
+
+def judge_score(judge, draft):    # 실제로는 judge 프롬프트로 1~5점을 받는다
+    return random.choice([2, 3, 4, 5])
+
+def pick_plan(turn, root):
+    # 2) 순서 있는 결정 테이블 — 위에서부터 처음 맞는 규칙 하나만 쓴다
+    for rule in POLICY["rules"]:
+        if all(turn.get(k) == v for k, v in rule["if"].items()):
+            return json.loads(json.dumps(rule["plan"]).replace('"ROOT"', f'"{root}"'))
+
+def models_in(plan):
+    vals = [v for k, v in plan.items() if k != "pattern"]
+    return [m for v in vals for m in (v if isinstance(v, list) else [v])]
+
+def run_turn(session, turn):
+    # 3) 루트는 세션 시작이나 '일이 진짜로 바뀐' 순간에만 고른다 (캐시 보호)
+    if session["root"] is None or turn.get("task_changed"):
+        new_root = POLICY["root_for"].get(turn["kind"], POLICY["root_for"]["*"])
+        if new_root != session["root"]:
+            session["log"].append({"event": "root_switch", "from": session["root"], "to": new_root})
+        session["root"] = new_root
+    root = session["root"]
+    plan = pick_plan(turn, root)
+
+    # 4) 계획에 든 모델이 하나라도 아프면 건강한 단일 모델로 강등 — 그리고 꼭 기록한다
+    if not all(HEALTHY[m] for m in models_in(plan)):
+        session["log"].append({"event": "fallback", "skipped": models_in(plan)})
+        plan = {"pattern": "single", "model": root}
+
+    p, note = plan["pattern"], None
+    if p == "single":
+        out = call(plan["model"], turn["prompt"])
+    elif p == "cascade":
+        draft = call(plan["draft"], turn["prompt"])
+        score = judge_score(plan["judge"], draft)          # judge는 읽기 전용
+        out = draft if score >= 3 else call(plan["repair"], "고쳐줘: " + draft)
+        note = f"judge={score}"
+    else:  # critique
+        drafter = plan["draft"]
+        # 5) 비평가는 초안 작성자와 다른 계열만, 최대 3명
+        critics = [c for c in plan["critics"] if FAMILY[c] != FAMILY[drafter]][:3]
+        draft = call(drafter, turn["prompt"])
+        reviews = [call(c, "비평: " + draft) for c in critics]   # 병렬로 돌려도 된다
+        out = call(drafter, f"리뷰 {len(reviews)}개 반영해 수정")   # 수정은 초안 작성자가
+        note = f"critics={critics}"
+    session["log"].append({"policy": POLICY["version"], "pattern": p, "note": note})
+    return out
+
+if __name__ == "__main__":
+    random.seed(1)
+    s = {"root": None, "log": []}
+    turns = [
+        {"kind": "question", "prompt": "이 함수는 뭘 하나요?"},
+        {"kind": "edit", "verifiable": True, "prompt": "깨진 테스트 고쳐줘"},
+        {"kind": "refactor", "prompt": "인증 모듈 전체 리팩터링", "task_changed": True},
+    ]
+    for t in turns:
+        print(run_turn(s, t))
+    for row in s["log"]:
+        print(json.dumps(row, ensure_ascii=False))
+{{< /highlight >}}
+
+{{< highlight text >}}
+<small-a: 이 함수는 뭘 하나요?>
+<small-a: 깨진 테스트 고쳐줘>
+<big-a: 리뷰 2개 반영해 수정>
+{"event": "root_switch", "from": null, "to": "small-a"}
+{"policy": "2026-12-11.1", "pattern": "single", "note": null}
+{"policy": "2026-12-11.1", "pattern": "cascade", "note": "judge=3"}
+{"event": "root_switch", "from": "small-a", "to": "big-a"}
+{"policy": "2026-12-11.1", "pattern": "critique", "note": "critics=['big-b', 'small-b']"}
+{{< /highlight >}}
+
+<p>로그를 보면 루트 전환은 두 번뿐입니다. 세션 시작, 그리고 일이 리팩터링으로 바뀐 순간입니다. 셋째 턴의 Critique는 새 루트(<code>big-a</code>)가 초안을 쓰고 B 계열 두 모델이 비평합니다. 실제 서비스로 키운다면 다음을 바꿔 보세요.</p>
+
+<ul>
+  <li><code>HEALTHY</code>를 실제 오류율·지연 지표로 채우고, <code>"big-a": False</code>로 바꿔 폴백 로그가 찍히는지 확인합니다.</li>
+  <li><code>task_changed</code>를 사람이 넣는 대신, 최근 사용자 메시지 몇 개를 작은 모델에 보내 "과제가 바뀌었나?"를 판정하게 합니다. GitHub가 7% 비용으로 이탈을 10.5% 줄인 바로 그 단계입니다.</li>
+  <li>루트를 바꾸기 전에 ①번 계산기로 "남은 예상 턴 수 × 절감액 &gt; 전환 비용"인지 검사하는 조건을 추가합니다.</li>
+  <li><code>judge_score</code>를 LLM 호출로 바꾸되, 가능하면 테스트 실행 결과를 judge 입력에 같이 넣습니다.</li>
+</ul>
+
+<h2 id="sec-9">9. 흔한 실수 · 팁</h2>
+
+<ul>
+  <li><strong>Cascade 초안이 남긴 파일 변경을 잊지 마세요.</strong> judge가 초안을 탈락시켜도 초안이 이미 고친 파일은 그대로입니다(Copilot 문서의 명시적 경고). 강한 모델이 수리할 때 "깨진 상태에서 출발"하게 됩니다. 초안은 git worktree나 샌드박스에서 돌리고, 채택될 때만 반영하세요. 최소한 수리 단계 프롬프트에 "앞선 초안이 바꾼 파일 목록"을 넣어야 합니다.</li>
+  <li><strong>judge를 초안과 같은 계열로 두지 마세요.</strong> 자기 선호 편향 때문에 같은 계열 judge는 점수를 후하게 줍니다. 계열을 다르게 두거나, 테스트 통과 여부 같은 결정론적 신호를 함께 쓰세요.</li>
+  <li><strong>역할별로 시스템 프롬프트를 바꾸면 캐시가 깨집니다.</strong> GitHub 초기 캐시 적중률이 10분의 1로 떨어진 원인이 이것이었습니다. 메인 대화의 앞부분(시스템 프롬프트, 도구 정의)은 고정하고, 역할별 지시는 뒤쪽 메시지로 붙이세요.</li>
+  <li><strong>호출 단위가 아니라 작업 단위로 비용을 재세요.</strong> Critique 한 턴은 호출이 최대 5번입니다. 호출당 단가만 보면 비싸 보이지만, 재작업이 줄어 작업당 비용이 내려갈 수 있습니다. 반대로 대화형 작업에서는 그냥 손해입니다.</li>
+  <li><strong>"어떤 모델을 썼나"를 보여주고 기록하세요.</strong> HN에서 가장 많은 불만은 불투명성이었습니다. Copilot은 응답 아래 노력 수준 이름에 마우스를 올리면 사용한 모델 목록을 보여줍니다. 직접 만든 라우터라면 턴마다 정책 버전·패턴·모델을 로그에 남기세요. 그래야 eval 회귀나 간헐적 실패를 재현할 수 있습니다.</li>
+  <li><strong>캐시가 아예 안 되는 짧은 프롬프트도 있습니다.</strong> 공급자마다 최소 캐시 길이가 있습니다(Anthropic은 모델에 따라 512~4,096토큰). 그보다 짧으면 <code>cache_control</code>을 붙여도 오류 없이 캐시가 안 됩니다. 짧은 세션에서는 전환 비용 계산이 달라집니다.</li>
+  <li><strong>라우터도 서브에이전트를 대신하지 않습니다.</strong> Copilot 문서는 Fusion이 서브에이전트와 별개로 동작하며 서브에이전트를 띄우지 않는다고 명시합니다. "모델 고르기"와 "일 나누기"는 다른 문제입니다.</li>
+</ul>
+
+<h2 id="sec-10">10. 마무리 (TL;DR)</h2>
+
+<ul>
+  <li><strong>턴 단위 모델 라우팅</strong>은 에이전트 세션 안에서 턴마다 모델과 협업 방식을 고르는 설계입니다. GitHub Copilot Fusion이 대표 사례이고, 12월 7일 내부 설계와 벤치마크가 공개되며 화제가 됐습니다.</li>
+  <li>실행 패턴은 세 가지입니다. <strong>Single</strong>(대부분), <strong>Cascade</strong>(싼 초안 → 읽기 전용 judge 1~5점 → 3점 미만이면 강한 모델이 수리), <strong>Critique</strong>(다른 계열 비평가 최대 3명 → 원 작성자가 수정).</li>
+  <li>에이전트에서 라우팅의 진짜 비용은 <strong>캐시</strong>입니다. 모델을 바꾸면 이력 전체를 다시 청구합니다. Fusion은 루트 모델을 기본 유지해 루트 변경 턴을 52%→37%로 줄였고, judge·비평가는 메인 컨텍스트를 가져가지 않습니다.</li>
+  <li>다시 라우팅하는 시점은 <strong>일이 진짜로 바뀌었을 때</strong>이고, 판단은 마지막 메시지가 아니라 대화 전체로 합니다(이탈 −10.5%, 비용 +7%).</li>
+  <li>운영 장치: 버전 있는 결정 테이블 파일, 실행 전 헬스 체크, 랭커 기반 단일 모델 폴백, 모든 폴백의 로그·카운트.</li>
+  <li>멀티 모델은 <strong>길고 검증 가능한 작업</strong>에서만 이겼고, 대화형 멀티턴에서는 최고의 단일 모델을 못 이겼습니다. 구조는 기본값이 아니라 예외입니다.</li>
+</ul>
+
+<h2 id="sec-11">11. 참고 자료</h2>
+
+<ul>
+  <li><a href="https://blog.github.com/ai-and-ml/copilot-fusion-1-among-coding-agents-at-one-third-the-cost/" target="_blank" rel="noopener">Copilot Fusion: #1 among coding agents, at one-third the cost — The GitHub Blog (2026-12-07)</a></li>
+  <li><a href="https://docs.github.com/en/copilot/concepts/models/copilot-fusion" target="_blank" rel="noopener">Copilot Fusion — GitHub Docs</a></li>
+  <li><a href="https://blog.github.com/changelog/2026-10-28-route-and-orchestrate-models-with-github-copilot-fusion/" target="_blank" rel="noopener">Route and orchestrate models with GitHub Copilot Fusion — GitHub Changelog (2026-10-28)</a></li>
+  <li><a href="https://news.ycombinator.com/item?id=50811663" target="_blank" rel="noopener">Hacker News 토론 — Copilot Fusion</a></li>
+  <li><a href="https://github.com/duanyytop/agents-radar/issues/4685" target="_blank" rel="noopener">Hacker News AI Digest 2026-12-09 (agents-radar)</a></li>
+  <li><a href="https://www.vibeleaderboard.ai/articles/github-copilot-fusion-ga-routes-each-turn-across-models" target="_blank" rel="noopener">GitHub Copilot Fusion goes GA, routing each turn across models — VibeLeaderboard</a></li>
+  <li><a href="https://alphasignal.ai/news/github-s-copilot-fusion-tops-coding-agent-rankings-at-one-third-the-cost" target="_blank" rel="noopener">GitHub's Copilot Fusion Tops Coding Agent Rankings at One-Third the Cost — AlphaSignal</a></li>
+  <li><a href="https://maxlibin.com/copilot-fusion-github-stopped-letting-you-pick-a-model/" target="_blank" rel="noopener">Copilot Fusion: GitHub Stopped Letting You Pick a Model — 재현성·비용 비판</a></li>
+  <li><a href="https://platform.claude.com/docs/en/build-with-claude/prompt-caching" target="_blank" rel="noopener">Prompt caching — Claude API 문서</a></li>
+  <li><a href="https://arxiv.org/abs/2305.05176" target="_blank" rel="noopener">FrugalGPT: How to Use Large Language Models While Reducing Cost and Improving Performance (arXiv:2305.05176)</a></li>
+  <li><a href="https://arxiv.org/abs/2406.18665" target="_blank" rel="noopener">RouteLLM: Learning to Route LLMs with Preference Data (arXiv:2406.18665)</a></li>
+  <li><a href="https://arxiv.org/abs/2404.13076" target="_blank" rel="noopener">LLM Evaluators Recognize and Favor Their Own Generations (arXiv:2404.13076)</a></li>
+  <li>🇰🇷 <a href="/posts/llm-model-routing/">모든 질문을 최고 모델에 보내지 마라 — LLM 라우팅 입문 — 이 블로그의 이전 글</a></li>
+  <li>🇰🇷 <a href="/posts/model-routing-small-models/">40배 싼 모델은 언제 믿어도 될까 — 라우팅·캐스케이드 엔지니어링 — 이 블로그의 이전 글</a></li>
+  <li>🇰🇷 <a href="/posts/prompt-cache-ttl-pause-economics/">8분 쉬었더니 4센트가 1달러가 됐다 — 프롬프트 캐시 TTL — 이 블로그의 이전 글</a></li>
+  <li>🇰🇷 <a href="/posts/agent-architecture-cost-success-tradeoffs/">멀티 에이전트를 붙이기 전에 영수증부터 — 이 블로그의 이전 글</a></li>
+</ul>

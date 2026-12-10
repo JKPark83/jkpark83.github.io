@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 780 360" width="780" height="360" role="img" aria-label="오늘의 AI 변화 지도" font-family="Pretendard, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', sans-serif">
+<rect width="780" height="360" rx="14" fill="#ffffff"/>
+<text x="24" y="38" font-size="20" fill="#1f2937" font-weight="700">오늘의 AI 변화 지도 — 2026-12-11</text>
+<text x="24" y="60" font-size="13" fill="#6b7280">연구 창: 12/10 07:00 ~ 12/11 07:00 KST · 키워드: 먼저 움직이는 에이전트, 음성 모델, 플랫폼이 심는 지시</text>
+<rect x="24" y="80" width="178" height="250" rx="10" fill="#f9fafb" stroke="#2563eb" stroke-width="1.5"/>
+<rect x="24" y="80" width="178" height="32" rx="10" fill="#2563eb"/>
+<rect x="24" y="100" width="178" height="12" fill="#2563eb"/>
+<text x="36" y="101" font-size="14" fill="#ffffff" font-weight="700">🤖 모델</text>
+<circle cx="38" cy="136" r="3" fill="#2563eb"/>
+<text x="48" y="140" font-size="11.5" fill="#1f2937">Gemini Transcribe 1</text>
+<circle cx="38" cy="176" r="3" fill="#2563eb"/>
+<text x="48" y="180" font-size="11.5" fill="#1f2937">Transcribe Live 1</text>
+<circle cx="38" cy="216" r="3" fill="#2563eb"/>
+<text x="48" y="220" font-size="11.5" fill="#1f2937">kanana-2-o-1.3b 🇰🇷</text>
+<circle cx="38" cy="256" r="3" fill="#2563eb"/>
+<text x="48" y="260" font-size="11.5" fill="#1f2937">Grafana O11y-1 Flash</text>
+<circle cx="38" cy="296" r="3" fill="#2563eb"/>
+<text x="48" y="300" font-size="11.5" fill="#1f2937">Gavel-1 (판정 모델)</text>
+<rect x="214" y="80" width="178" height="250" rx="10" fill="#f9fafb" stroke="#059669" stroke-width="1.5"/>
+<rect x="214" y="80" width="178" height="32" rx="10" fill="#059669"/>
+<rect x="214" y="100" width="178" height="12" fill="#059669"/>
+<text x="226" y="101" font-size="14" fill="#ffffff" font-weight="700">🦾 코딩 에이전트</text>
+<circle cx="228" cy="136" r="3" fill="#059669"/>
+<text x="238" y="140" font-size="11.5" fill="#1f2937">Claude Code 2.1.345</text>
+<circle cx="228" cy="176" r="3" fill="#059669"/>
+<text x="238" y="180" font-size="11.5" fill="#1f2937">Codex 0.176 / 0.177</text>
+<circle cx="228" cy="216" r="3" fill="#059669"/>
+<text x="238" y="220" font-size="11.5" fill="#1f2937">AI Ultra → 서드파티 7종</text>
+<circle cx="228" cy="256" r="3" fill="#059669"/>
+<text x="238" y="260" font-size="11.5" fill="#1f2937">Managed Agents auto</text>
+<circle cx="228" cy="296" r="3" fill="#059669"/>
+<text x="238" y="300" font-size="11.5" fill="#1f2937">Google AX v0.4.0</text>
+<rect x="404" y="80" width="178" height="250" rx="10" fill="#f9fafb" stroke="#d97706" stroke-width="1.5"/>
+<rect x="404" y="80" width="178" height="32" rx="10" fill="#d97706"/>
+<rect x="404" y="100" width="178" height="12" fill="#d97706"/>
+<text x="416" y="101" font-size="14" fill="#ffffff" font-weight="700">🧩 에이전트 동향</text>
+<circle cx="418" cy="136" r="3" fill="#d97706"/>
+<text x="428" y="140" font-size="11.5" fill="#1f2937">Claude Duet 정식 출시</text>
+<circle cx="418" cy="176" r="3" fill="#d97706"/>
+<text x="428" y="180" font-size="11.5" fill="#1f2937">Gemini 안경 (美·韓)</text>
+<circle cx="418" cy="216" r="3" fill="#d97706"/>
+<text x="428" y="220" font-size="11.5" fill="#1f2937">Chrome skills SKILL.md</text>
+<circle cx="418" cy="256" r="3" fill="#d97706"/>
+<text x="428" y="260" font-size="11.5" fill="#1f2937">Gemini 연결 앱 70+</text>
+<circle cx="418" cy="296" r="3" fill="#d97706"/>
+<text x="428" y="300" font-size="11.5" fill="#1f2937">UCP 결제 확장</text>
+<rect x="594" y="80" width="178" height="250" rx="10" fill="#f9fafb" stroke="#7c3aed" stroke-width="1.5"/>
+<rect x="594" y="80" width="178" height="32" rx="10" fill="#7c3aed"/>
+<rect x="594" y="100" width="178" height="12" fill="#7c3aed"/>
+<text x="606" y="101" font-size="14" fill="#ffffff" font-weight="700">🌍 글로벌 · 시그널</text>
+<circle cx="608" cy="136" r="3" fill="#7c3aed"/>
+<text x="618" y="140" font-size="11.5" fill="#1f2937">GitLab 숨은 지시 (HN 222)</text>
+<circle cx="608" cy="176" r="3" fill="#7c3aed"/>
+<text x="618" y="180" font-size="11.5" fill="#1f2937">Spec2Repo 8.7%</text>
+<circle cx="608" cy="216" r="3" fill="#7c3aed"/>
+<text x="618" y="220" font-size="11.5" fill="#1f2937">OpticsLab 18개 모델</text>
+<circle cx="608" cy="256" r="3" fill="#7c3aed"/>
+<text x="618" y="260" font-size="11.5" fill="#1f2937">사전학습 오정렬 연구</text>
+<circle cx="608" cy="296" r="3" fill="#7c3aed"/>
+<text x="618" y="300" font-size="11.5" fill="#1f2937">CryoAnalysisBench</text>
+<text x="24" y="350" font-size="11" fill="#9ca3af">출처: 각 항목의 공식 발표·changelog·arXiv·HN Algolia (본문 링크 참조)</text></svg>

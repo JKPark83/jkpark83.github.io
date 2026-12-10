@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 780 250" width="780" height="250" role="img" aria-label="Spec2Repo 결과" font-family="Pretendard, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', sans-serif">
+<rect width="780" height="250" rx="14" fill="#ffffff"/>
+<text x="24" y="38" font-size="20" fill="#1f2937" font-weight="700">Spec2Repo: 기능은 채우는데, 레포는 거의 못 끝낸다</text>
+<text x="24" y="60" font-size="13" fill="#6b7280">150개 과제 · 5개 언어 · 테스트 16,597개 · 최고 성적 에이전트 기준</text>
+<text x="24" y="114" font-size="14" fill="#1f2937">기능 완성률</text>
+<rect x="170" y="90" width="520" height="36" rx="6" fill="#f3f4f6"/>
+<rect x="170" y="90" width="380.6" height="36" rx="6" fill="#2563eb"/>
+<text x="558.6" y="114" font-size="15" fill="#2563eb" font-weight="700">73.2%</text>
+<text x="24" y="174" font-size="14" fill="#1f2937">레포 전체 해결률</text>
+<rect x="170" y="150" width="520" height="36" rx="6" fill="#f3f4f6"/>
+<rect x="170" y="150" width="45.2" height="36" rx="6" fill="#dc2626"/>
+<text x="223.2" y="174" font-size="15" fill="#dc2626" font-weight="700">8.7%</text>
+<text x="24" y="232" font-size="11" fill="#9ca3af">출처: arXiv 2612.13254 초록 (HF Daily Papers 2026-12-10 소개)</text></svg>

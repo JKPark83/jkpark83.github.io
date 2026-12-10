@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 780 380" width="780" height="380" role="img" aria-label="에이전트 동향 지도" font-family="Pretendard, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', sans-serif">
+<rect width="780" height="380" rx="14" fill="#ffffff"/>
+<text x="24" y="38" font-size="20" fill="#1f2937" font-weight="700">에이전트 동향 지도 — 개인 vs 기업</text>
+<text x="24" y="60" font-size="13" fill="#6b7280">12/10 발표 기준 · 오늘은 Google 발표가 대부분, Anthropic은 Duet 하나로 양쪽에 걸침</text>
+<rect x="24" y="80" width="356" height="270" rx="10" fill="#f9fafb" stroke="#d97706" stroke-width="1.5"/>
+<text x="38" y="106" font-size="15" fill="#d97706" font-weight="700">👤 개인용 에이전트</text>
+<rect x="36" y="124" width="332" height="46" rx="8" fill="#ffffff" stroke="#e5e7eb"/>
+<text x="48" y="143" font-size="13" fill="#1f2937" font-weight="700">Claude Duet <tspan font-weight="400" fill="#6b7280" font-size="11">· Anthropic</tspan></text>
+<text x="48" y="161" font-size="11.5" fill="#374151">정식 출시 · 150개국+ · 대기열 해제</text>
+<rect x="36" y="180" width="332" height="46" rx="8" fill="#ffffff" stroke="#e5e7eb"/>
+<text x="48" y="199" font-size="13" fill="#1f2937" font-weight="700">Gemini 스마트 안경 <tspan font-weight="400" fill="#6b7280" font-size="11">· Google·Samsung</tspan></text>
+<text x="48" y="217" font-size="11.5" fill="#374151">미국·한국 판매 · 네이버지도/카톡</text>
+<rect x="36" y="236" width="332" height="46" rx="8" fill="#ffffff" stroke="#e5e7eb"/>
+<text x="48" y="255" font-size="13" fill="#1f2937" font-weight="700">Gemini in Chrome skills <tspan font-weight="400" fill="#6b7280" font-size="11">· Google</tspan></text>
+<text x="48" y="273" font-size="11.5" fill="#374151">SKILL.md 가져오기 · 자동 적용</text>
+<rect x="36" y="292" width="332" height="46" rx="8" fill="#ffffff" stroke="#e5e7eb"/>
+<text x="48" y="311" font-size="13" fill="#1f2937" font-weight="700">Gemini 연결 앱 <tspan font-weight="400" fill="#6b7280" font-size="11">· Google</tspan></text>
+<text x="48" y="329" font-size="11.5" fill="#374151">70개 이상 · any.do·ReadAI 등</text>
+<rect x="400" y="80" width="356" height="270" rx="10" fill="#f9fafb" stroke="#0f766e" stroke-width="1.5"/>
+<text x="414" y="106" font-size="15" fill="#0f766e" font-weight="700">🏢 기업용 에이전트</text>
+<rect x="412" y="124" width="332" height="46" rx="8" fill="#ffffff" stroke="#e5e7eb"/>
+<text x="424" y="143" font-size="13" fill="#1f2937" font-weight="700">Claude Duet (Team) <tspan font-weight="400" fill="#6b7280" font-size="11">· Anthropic</tspan></text>
+<text x="424" y="161" font-size="11.5" fill="#374151">12/17 Team 플랜 기본 활성화</text>
+<rect x="412" y="180" width="332" height="46" rx="8" fill="#ffffff" stroke="#e5e7eb"/>
+<text x="424" y="199" font-size="13" fill="#1f2937" font-weight="700">UCP 에이전트 결제 <tspan font-weight="400" fill="#6b7280" font-size="11">· Google</tspan></text>
+<text x="424" y="217" font-size="11.5" fill="#374151">Shopify·Stripe·BigCommerce · YouTube 광고</text>
+<line x1="380" y1="152" x2="400" y2="152" stroke="#9ca3af" stroke-dasharray="3 3"/>
+<text x="24" y="370" font-size="11" fill="#9ca3af">출처: claude.com changelog, blog.google (Chrome·안경·Gemini 앱·쇼핑) · 2026-12-10</text></svg>

@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" role="img" aria-label="에이전트를 위한 티켓 시스템 커버. 사람과 에이전트 사이에 티켓 보드가 놓여 있고, 할 일, 진행 중, 사람 대기, 완료 네 칸으로 티켓이 흘러간다">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0f172a"/>
+      <stop offset="1" stop-color="#172554"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="630" fill="url(#bg)"/>
+  <text x="70" y="108" fill="#e2e8f0" font-family="sans-serif" font-size="46" font-weight="700">에이전트에게 일을 맡기는 가장 오래된 방법</text>
+  <text x="70" y="158" fill="#94a3b8" font-family="sans-serif" font-size="26">티켓 = 스펙 + 상태 + 비동기 소통 채널</text>
+
+  <g font-family="sans-serif" text-anchor="middle">
+    <!-- columns -->
+    <rect x="70" y="215" width="250" height="340" rx="16" fill="#1e293b" stroke="#334155" stroke-width="2"/>
+    <rect x="345" y="215" width="250" height="340" rx="16" fill="#1e293b" stroke="#334155" stroke-width="2"/>
+    <rect x="620" y="215" width="250" height="340" rx="16" fill="#1e293b" stroke="#334155" stroke-width="2"/>
+    <rect x="895" y="215" width="235" height="340" rx="16" fill="#1e293b" stroke="#334155" stroke-width="2"/>
+    <text x="195" y="252" fill="#94a3b8" font-size="22" font-weight="700">할 일 (open)</text>
+    <text x="470" y="252" fill="#5eead4" font-size="22" font-weight="700">진행 중</text>
+    <text x="745" y="252" fill="#fbbf24" font-size="22" font-weight="700">사람 대기</text>
+    <text x="1012" y="252" fill="#a5b4fc" font-size="22" font-weight="700">완료</text>
+
+    <!-- cards -->
+    <rect x="95" y="280" width="200" height="70" rx="10" fill="#334155"/>
+    <text x="195" y="312" fill="#e2e8f0" font-size="19">#41 환불 문의</text>
+    <text x="195" y="336" fill="#94a3b8" font-size="15">완료 조건: 정책 확인</text>
+    <rect x="95" y="365" width="200" height="70" rx="10" fill="#334155"/>
+    <text x="195" y="397" fill="#e2e8f0" font-size="19">#42 로그인 버그</text>
+    <text x="195" y="421" fill="#94a3b8" font-size="15">의존: #39</text>
+
+    <rect x="370" y="280" width="200" height="70" rx="10" fill="#134e4a" stroke="#2dd4bf" stroke-width="2"/>
+    <text x="470" y="312" fill="#e2e8f0" font-size="19">#38 API 연동</text>
+    <text x="470" y="336" fill="#5eead4" font-size="15">담당: agent-2</text>
+
+    <rect x="645" y="280" width="200" height="70" rx="10" fill="#451a03" stroke="#fbbf24" stroke-width="2"/>
+    <text x="745" y="312" fill="#e2e8f0" font-size="19">#36 메일 발송</text>
+    <text x="745" y="336" fill="#fcd34d" font-size="15">승인 필요 → 영업 담당</text>
+
+    <rect x="917" y="280" width="190" height="70" rx="10" fill="#312e81"/>
+    <text x="1012" y="312" fill="#e2e8f0" font-size="19">#35 문서 갱신</text>
+    <text x="1012" y="336" fill="#a5b4fc" font-size="15">테스트 통과</text>
+    <rect x="917" y="365" width="190" height="70" rx="10" fill="#312e81"/>
+    <text x="1012" y="397" fill="#e2e8f0" font-size="19">#39 DB 마이그</text>
+    <text x="1012" y="421" fill="#a5b4fc" font-size="15">테스트 통과</text>
+  </g>
+  <text x="70" y="600" fill="#64748b" font-family="sans-serif" font-size="20">사람 → 에이전트 · 에이전트 → 사람 · 에이전트 → 에이전트</text>
+</svg>

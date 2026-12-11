@@ -1,0 +1,531 @@
+---
+title: "에이전트에게 일을 맡기는 가장 오래된 방법 — 티켓 시스템으로 풀어 보는 에이전트 소통 설계"
+date: 2026-12-12T07:30:00+09:00
+draft: false
+tags: ["AI", "LLM", "에이전트", "티켓 시스템", "human-in-the-loop", "멀티 에이전트", "장기 실행 에이전트", "eval", "Beads", "Claude Code", "LangChain", "AI 엔지니어링"]
+categories: ["AI 엔지니어링"]
+summary: "12월 6일 LangChain의 Harrison Chase가 '에이전트 엔지니어링에서 가장 어려운 건 결국 소통이고, 티켓 시스템이 그 답'이라는 글을 올렸습니다. 사람이 만들고 에이전트가 처리하는 티켓은 스펙과 eval이 되고, 에이전트가 사람에게 넘기는 티켓은 비동기 승인 창구가 되며, 에이전트끼리 주고받는 티켓은 긴 작업의 상태 저장소가 됩니다. 세 가지 패턴을 고객 지원·GTM 에이전트·Factory Workstreams 사례로 풀고, Anthropic의 기능 목록 JSON, Beads, Claude Code Tasks가 왜 같은 발상인지 짚은 뒤, 파이썬과 SQLite로 의존성·원자적 claim·사람 대기 상태를 갖춘 작은 티켓 보드를 직접 만들어 봅니다."
+ShowToc: false
+cover:
+  image: "ticketing-systems-for-agents-cover.svg"
+  alt: "커버 그림. 할 일, 진행 중, 사람 대기, 완료 네 칸으로 나뉜 티켓 보드 위로 에이전트와 사람의 작업 티켓이 흘러간다"
+  caption: "에이전트와 사람, 에이전트와 에이전트 사이의 소통을 티켓 하나로 묶는다"
+  relative: false
+---
+
+<style>
+/* ── 에이전트 티켓 시스템 포스트 전용 스타일 (tk- 접두사) ── */
+.tk-fig{
+  --tk-teal:#0d9488; --tk-rose:#e11d48; --tk-amber:#d97706; --tk-sky:#0284c7;
+  --tk-violet:#7c3aed; --tk-slate:#64748b; --tk-ink:#1e293b; --tk-box:#f1f5f9;
+  margin:2rem 0;
+}
+html[data-theme="dark"] .tk-fig{
+  --tk-teal:#2dd4bf; --tk-rose:#fb7185; --tk-amber:#fbbf24; --tk-sky:#38bdf8;
+  --tk-violet:#a78bfa; --tk-slate:#94a3b8; --tk-ink:#e2e8f0; --tk-box:#1e293b;
+}
+@media (prefers-color-scheme:dark){
+  html:not([data-theme]) .tk-fig{
+    --tk-teal:#2dd4bf; --tk-rose:#fb7185; --tk-amber:#fbbf24; --tk-sky:#38bdf8;
+    --tk-violet:#a78bfa; --tk-slate:#94a3b8; --tk-ink:#e2e8f0; --tk-box:#1e293b;
+  }
+}
+.tk-fig svg{width:100%;height:auto;display:block;margin:0 auto}
+.tk-fig text{font-family:inherit;fill:var(--tk-ink)}
+.tk-fig .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.tk-fig figcaption{text-align:center;font-size:.86rem;opacity:.62;margin-top:.7rem;line-height:1.5}
+.tk-toc{border:1px solid var(--border);border-radius:12px;padding:1rem 1.4rem;margin:1.6rem 0 2.2rem;background:var(--entry)}
+.tk-toc-title{font-weight:700;font-size:.95rem;margin-bottom:.55rem;opacity:.92}
+.tk-toc ol{margin:0;padding-left:1.25rem}
+.tk-toc li{margin:.22rem 0;font-size:.95rem}
+.tk-toc a{text-decoration:none}
+.tk-table-wrap{overflow-x:auto;margin:1.4rem 0}
+.tk-table{width:100%;border-collapse:collapse;font-size:.92rem}
+.tk-table th,.tk-table td{border:1px solid var(--border);padding:.55rem .7rem;text-align:left;vertical-align:top}
+.tk-table th{background:var(--entry);font-weight:700}
+.tk-note{border-left:4px solid var(--primary);background:var(--entry);border-radius:0 10px 10px 0;padding:.9rem 1.2rem;margin:1.4rem 0;font-size:.95rem;line-height:1.7}
+.tk-warn{border-left:4px solid #d97706;background:var(--entry);border-radius:0 10px 10px 0;padding:.9rem 1.2rem;margin:1.4rem 0;font-size:.95rem;line-height:1.7}
+</style>
+
+<div class="tk-toc">
+  <div class="tk-toc-title">목차</div>
+  <ol>
+    <li><a href="#sec-1">도입 — 에이전트 엔지니어링의 진짜 난제는 '소통'</a></li>
+    <li><a href="#sec-2">배경 — 티켓이란 무엇이고, 에이전트에게 왜 필요한가</a></li>
+    <li><a href="#sec-3">세 가지 패턴 — 누가 만들고 누가 처리하나</a></li>
+    <li><a href="#sec-4">패턴 ① 사람 → 에이전트: 티켓이 곧 스펙이자 eval</a></li>
+    <li><a href="#sec-5">패턴 ② 에이전트 → 사람: 비동기 human-in-the-loop</a></li>
+    <li><a href="#sec-6">패턴 ③ 에이전트 → 에이전트: 긴 작업의 상태 저장소</a></li>
+    <li><a href="#sec-7">실전 — SQLite로 만드는 작은 에이전트 티켓 보드</a></li>
+    <li><a href="#sec-8">흔한 실수 · 팁</a></li>
+    <li><a href="#sec-9">마무리 (TL;DR)</a></li>
+    <li><a href="#sec-10">참고 자료</a></li>
+  </ol>
+</div>
+
+<h2 id="sec-1">1. 도입 — 에이전트 엔지니어링의 진짜 난제는 '소통'</h2>
+
+<p>에이전트에게 일을 맡겨 본 적이 있다면 이런 장면이 익숙할 겁니다. 채팅창에 긴 요구사항을 적어 보내고, 에이전트가 한참 일하다가 중간에 질문을 던지고, 그 사이 다른 일을 하다 돌아오면 세션은 이미 멈춰 있습니다. 다음 날 새 세션을 열면 어제 무엇을 어디까지 했는지 다시 설명해야 합니다. 모델이 똑똑해져도 이 불편함은 크게 줄지 않습니다.</p>
+
+<p>12월 6일 LangChain 창업자 Harrison Chase가 이 문제를 정면으로 다룬 글 <a href="https://www.langchain.com/blog/unreasonable-effectiveness-of-ticketing-systems-for-agents" target="_blank" rel="noopener">"The unreasonable effectiveness of ticketing systems for agents"</a>를 올렸습니다. 핵심 주장은 한 문장입니다. <em>"Communication is the hardest part of both human companies and working with agents."</em> 사람 회사든 에이전트든 가장 어려운 건 소통이고, 사람 조직이 오래전에 찾은 답인 <strong>티켓 시스템</strong>이 에이전트에게도 잘 통한다는 겁니다.</p>
+
+<p>글은 <a href="https://x.com/hwchase17/status/2129260263098679585" target="_blank" rel="noopener">X</a>와 <a href="https://daily.dev/posts/ticketing-systems-as-a-coordination-layer-for-ai-agents-h5udwhpvn" target="_blank" rel="noopener">daily.dev</a>, 여러 AI 뉴스 요약으로 퍼졌고, X에서는 Claude Code에 티켓 48개를 큐로 넘겨 앱을 만들게 했다는 <a href="https://x.com/0xarcos/status/2129643026964246672" target="_blank" rel="noopener">"Queue Engineering"</a> 같은 실습 글이 뒤따랐습니다. 이 글에서는 Chase가 정리한 세 가지 패턴을 따라가면서, 티켓이 왜 에이전트의 스펙·상태·승인 창구를 한꺼번에 해결하는지 풀어 봅니다. 마지막에는 파이썬과 SQLite로 작은 티켓 보드를 직접 만듭니다.</p>
+
+<h2 id="sec-2">2. 배경 — 티켓이란 무엇이고, 에이전트에게 왜 필요한가</h2>
+
+<p>티켓(ticket)은 Jira, Linear, 고객 지원 헬프데스크에서 쓰는 "작업 한 건"의 기록입니다. 형식은 도구마다 달라도 대개 다음을 담습니다.</p>
+
+<ul>
+  <li><strong>범위</strong> — 무엇을 해야 하나 (제목, 설명)</li>
+  <li><strong>완료 조건</strong> — 언제 끝난 것으로 보나 (acceptance criteria)</li>
+  <li><strong>담당자와 상태</strong> — 누가 잡고 있고 지금 어디까지 왔나 (할 일 / 진행 중 / 막힘 / 완료)</li>
+  <li><strong>관계</strong> — 무엇이 먼저 끝나야 하나 (의존성, 상위·하위 티켓)</li>
+  <li><strong>이력</strong> — 누가 언제 무엇을 했나 (댓글, 상태 변경 기록)</li>
+</ul>
+
+<p>사람 팀에서 티켓이 하는 일은 "머릿속에만 있는 상태를 밖으로 꺼내 두기"입니다. 담당자가 휴가를 가도, 새 팀원이 와도 티켓만 읽으면 일을 이어받을 수 있습니다. 비유하자면 식당 주방의 주문서와 같습니다. 홀 직원과 요리사가 말로만 주문을 주고받으면 바쁠 때 반드시 빠뜨리지만, 주문서를 레일에 꽂아 두면 누가 어떤 요리를 하고 있는지 한눈에 보입니다.</p>
+
+<p>에이전트는 이 문제가 사람보다 훨씬 심합니다. 에이전트의 "머릿속"은 컨텍스트 창(context window)뿐이고, 세션이 끝나거나 컨텍스트 압축(compaction)이 일어나면 그 안의 세부 사항은 사라집니다. 그래서 에이전트에게 티켓은 있으면 좋은 도구가 아니라 <strong>바깥에 둔 기억</strong>에 가깝습니다.</p>
+
+<figure class="tk-fig" role="img" aria-label="상태를 어디에 두는지 비교하는 그림. 왼쪽은 대화 이력에 모든 상태를 두는 방식으로, 요구사항과 진행 상황과 사람의 답변이 하나의 긴 컨텍스트에 쌓이다가 압축이나 세션 종료 때 일부가 사라진다. 오른쪽은 티켓 보드에 상태를 두는 방식으로, 각 세션은 티켓 하나를 읽고 시작해 결과를 다시 티켓에 적고 끝난다">
+<svg viewBox="0 0 760 380" xmlns="http://www.w3.org/2000/svg">
+  <!-- left -->
+  <text x="190" y="28" text-anchor="middle" font-size="17" font-weight="700">대화 이력에 상태를 둘 때</text>
+  <rect x="40" y="48" width="300" height="230" rx="12" fill="var(--tk-box)" stroke="var(--tk-slate)" stroke-width="1.5"/>
+  <text x="60" y="76" font-size="13" style="fill:var(--tk-slate)">컨텍스트 창 (세션 하나)</text>
+  <rect x="60" y="88" width="260" height="26" rx="6" fill="none" stroke="var(--tk-sky)"/>
+  <text x="190" y="106" text-anchor="middle" font-size="13">요구사항 (첫 메시지)</text>
+  <rect x="60" y="120" width="260" height="26" rx="6" fill="none" stroke="var(--tk-slate)"/>
+  <text x="190" y="138" text-anchor="middle" font-size="13">도구 호출 · 결과 · 도구 호출 …</text>
+  <rect x="60" y="152" width="260" height="26" rx="6" fill="none" stroke="var(--tk-amber)"/>
+  <text x="190" y="170" text-anchor="middle" font-size="13">질문 → (사람이 올 때까지 멈춤)</text>
+  <rect x="60" y="184" width="260" height="26" rx="6" fill="none" stroke="var(--tk-slate)"/>
+  <text x="190" y="202" text-anchor="middle" font-size="13">도구 호출 · 결과 …</text>
+  <rect x="60" y="216" width="260" height="46" rx="6" fill="none" stroke="var(--tk-rose)" stroke-dasharray="5 4"/>
+  <text x="190" y="236" text-anchor="middle" font-size="13" style="fill:var(--tk-rose)">압축 · 세션 종료</text>
+  <text x="190" y="254" text-anchor="middle" font-size="12" style="fill:var(--tk-rose)">"어디까지 했더라?"</text>
+  <text x="190" y="306" text-anchor="middle" font-size="13" style="fill:var(--tk-slate)">상태 = 모델이 기억하는 것</text>
+  <text x="190" y="326" text-anchor="middle" font-size="13" style="fill:var(--tk-slate)">사람은 세션 안에 들어와야 답할 수 있음</text>
+
+  <line x1="380" y1="48" x2="380" y2="330" stroke="var(--tk-slate)" stroke-dasharray="3 5"/>
+
+  <!-- right -->
+  <text x="570" y="28" text-anchor="middle" font-size="17" font-weight="700">티켓에 상태를 둘 때</text>
+  <rect x="420" y="48" width="300" height="100" rx="12" fill="var(--tk-box)" stroke="var(--tk-teal)" stroke-width="2"/>
+  <text x="440" y="74" font-size="13" style="fill:var(--tk-teal)" font-weight="700">티켓 보드 (DB · 파일 · 트래커)</text>
+  <rect x="440" y="86" width="80" height="46" rx="6" fill="none" stroke="var(--tk-slate)"/>
+  <text x="480" y="114" text-anchor="middle" font-size="12">#1 완료</text>
+  <rect x="530" y="86" width="80" height="46" rx="6" fill="none" stroke="var(--tk-teal)"/>
+  <text x="570" y="114" text-anchor="middle" font-size="12">#2 진행</text>
+  <rect x="620" y="86" width="80" height="46" rx="6" fill="none" stroke="var(--tk-amber)"/>
+  <text x="660" y="114" text-anchor="middle" font-size="12">#3 사람 대기</text>
+
+  <rect x="430" y="200" width="120" height="56" rx="10" fill="none" stroke="var(--tk-sky)" stroke-width="1.5"/>
+  <text x="490" y="224" text-anchor="middle" font-size="13">에이전트 세션</text>
+  <text x="490" y="243" text-anchor="middle" font-size="12" style="fill:var(--tk-slate)">티켓 #2만 읽음</text>
+  <rect x="600" y="200" width="120" height="56" rx="10" fill="none" stroke="var(--tk-amber)" stroke-width="1.5"/>
+  <text x="660" y="224" text-anchor="middle" font-size="13">사람</text>
+  <text x="660" y="243" text-anchor="middle" font-size="12" style="fill:var(--tk-slate)">대기 목록에서 답함</text>
+  <line x1="490" y1="198" x2="560" y2="140" stroke="var(--tk-sky)" stroke-width="1.5" marker-end="url(#tkA)"/>
+  <line x1="660" y1="198" x2="660" y2="140" stroke="var(--tk-amber)" stroke-width="1.5" marker-end="url(#tkA)"/>
+  <defs><marker id="tkA" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" style="fill:var(--tk-slate)"/></marker></defs>
+  <text x="570" y="306" text-anchor="middle" font-size="13" style="fill:var(--tk-slate)">상태 = 바깥에 적힌 것</text>
+  <text x="570" y="326" text-anchor="middle" font-size="13" style="fill:var(--tk-slate)">세션은 짧게, 사람은 아무 때나 답함</text>
+</svg>
+<figcaption>그림 1. 같은 일을 해도 "상태를 어디에 두는가"에 따라 장기 작업과 사람 개입의 난이도가 달라집니다.</figcaption>
+</figure>
+
+<h2 id="sec-3">3. 세 가지 패턴 — 누가 만들고 누가 처리하나</h2>
+
+<p>Chase는 티켓을 <strong>누가 만들고 누가 처리하느냐</strong>로 나눕니다. 사람이 만들고 사람이 처리하는 기존 방식(Jira, Linear, IT 헬프데스크)을 출발점으로 두고, 에이전트가 낀 세 가지 조합을 살핍니다. 각 조합은 에이전트 엔지니어링의 서로 다른 난제를 하나씩 풀어 줍니다.</p>
+
+<figure class="tk-fig" role="img" aria-label="세 가지 티켓 패턴 비교표. 사람이 만들고 에이전트가 처리하는 패턴은 작업 범위와 완료 정의를 전달하고, 비슷하고 검증 가능한 작업에 맞으며, eval과 스펙 문제를 풀고, 예시는 고객 지원이다. 에이전트가 만들고 사람이 처리하는 패턴은 막힌 지점과 승인 요청을 전달하고, 승인이 필요한 능동형 에이전트에 맞으며, 비동기 human-in-the-loop 문제를 풀고, 예시는 LangChain GTM 에이전트다. 에이전트가 만들고 에이전트가 처리하는 패턴은 작업 분해를 전달하고, 장기 자율 목표에 맞으며, 장기 상태 문제를 풀고, 예시는 Factory Workstreams다">
+<svg viewBox="0 0 760 360" xmlns="http://www.w3.org/2000/svg">
+  <g font-size="13">
+    <text x="20" y="120" font-weight="700" style="fill:var(--tk-slate)">전달하는 것</text>
+    <text x="20" y="180" font-weight="700" style="fill:var(--tk-slate)">잘 맞는 곳</text>
+    <text x="20" y="240" font-weight="700" style="fill:var(--tk-slate)">푸는 난제</text>
+    <text x="20" y="300" font-weight="700" style="fill:var(--tk-slate)">예시</text>
+  </g>
+  <!-- col 1 -->
+  <rect x="130" y="20" width="200" height="320" rx="12" fill="var(--tk-box)" stroke="var(--tk-sky)" stroke-width="2"/>
+  <text x="230" y="50" text-anchor="middle" font-size="15" font-weight="700" style="fill:var(--tk-sky)">① 사람 → 에이전트</text>
+  <text x="230" y="70" text-anchor="middle" font-size="12" style="fill:var(--tk-slate)">사람이 만들고 에이전트가 처리</text>
+  <text x="230" y="120" text-anchor="middle" font-size="13">작업 범위와 '완료'의 정의</text>
+  <text x="230" y="172" text-anchor="middle" font-size="13">비슷하고 독립적이며</text>
+  <text x="230" y="190" text-anchor="middle" font-size="13">검증 가능한 작업이 많을 때</text>
+  <text x="230" y="240" text-anchor="middle" font-size="14" font-weight="700">eval · 스펙</text>
+  <text x="230" y="300" text-anchor="middle" font-size="13">고객 지원 (Decagon 등)</text>
+  <!-- col 2 -->
+  <rect x="345" y="20" width="200" height="320" rx="12" fill="var(--tk-box)" stroke="var(--tk-amber)" stroke-width="2"/>
+  <text x="445" y="50" text-anchor="middle" font-size="15" font-weight="700" style="fill:var(--tk-amber)">② 에이전트 → 사람</text>
+  <text x="445" y="70" text-anchor="middle" font-size="12" style="fill:var(--tk-slate)">에이전트가 만들고 사람이 처리</text>
+  <text x="445" y="120" text-anchor="middle" font-size="13">막힌 지점 · 승인 요청</text>
+  <text x="445" y="172" text-anchor="middle" font-size="13">민감한 행동에 승인이</text>
+  <text x="445" y="190" text-anchor="middle" font-size="13">필요한 능동형 에이전트</text>
+  <text x="445" y="240" text-anchor="middle" font-size="14" font-weight="700">비동기 HITL</text>
+  <text x="445" y="300" text-anchor="middle" font-size="13">LangChain GTM 에이전트</text>
+  <!-- col 3 -->
+  <rect x="560" y="20" width="190" height="320" rx="12" fill="var(--tk-box)" stroke="var(--tk-teal)" stroke-width="2"/>
+  <text x="655" y="50" text-anchor="middle" font-size="15" font-weight="700" style="fill:var(--tk-teal)">③ 에이전트 → 에이전트</text>
+  <text x="655" y="70" text-anchor="middle" font-size="12" style="fill:var(--tk-slate)">에이전트끼리 만들고 처리</text>
+  <text x="655" y="120" text-anchor="middle" font-size="13">작업 분해</text>
+  <text x="655" y="172" text-anchor="middle" font-size="13">서브에이전트를 띄우는</text>
+  <text x="655" y="190" text-anchor="middle" font-size="13">장기 자율 작업</text>
+  <text x="655" y="240" text-anchor="middle" font-size="14" font-weight="700">장기 상태</text>
+  <text x="655" y="300" text-anchor="middle" font-size="13">Factory Workstreams</text>
+</svg>
+<figcaption>그림 2. Harrison Chase가 정리한 세 가지 패턴. 표의 구성은 원문 표를 바탕으로 우리말로 옮겼습니다.</figcaption>
+</figure>
+
+<p>Chase는 이 구분이 고정되지 않는다고도 말합니다. 처음에는 사람이 처리하던 티켓을, 사람이 푼 기록을 보고 배운 에이전트가 점점 넘겨받는 식으로 역할이 옮겨 갈 수 있습니다. 하나씩 살펴보겠습니다.</p>
+
+<h2 id="sec-4">4. 패턴 ① 사람 → 에이전트: 티켓이 곧 스펙이자 eval</h2>
+
+<p>가장 익숙한 형태입니다. 사람이 티켓을 만들면 에이전트가 처리합니다. 대표 사례는 고객 지원이고, 원문은 에이전트 기반 고객 지원 회사로 Decagon을 예로 듭니다.</p>
+
+<p>이 패턴이 강력한 이유는 <strong>평가가 공짜로 따라오기</strong> 때문입니다. 티켓 하나에는 "무엇을 요청했는지"와 "어떻게 끝났는지"가 함께 남습니다. 해결됐는지, 다시 열렸는지, 사람에게 넘어갔는지가 모두 기록됩니다. 이 기록을 모으면 그대로 eval 데이터셋이 되고, 해결률 같은 지표는 곧바로 ROI(투자 대비 효과)와 연결됩니다. Chase는 이를 두고 엔터프라이즈가 겪는 가장 어려운 에이전트 문제인 eval과 스펙을 푼다고 표현합니다.</p>
+
+<p>잘 맞는 조건도 분명합니다. 원문 표현으로는 "사람이 쉽게 나열하고 검증할 수 있는, 비슷하고 독립적인 작업이 많을 때"입니다. 환불 문의, 비밀번호 초기화, 정형화된 버그 리포트처럼 한 건 한 건이 서로 얽히지 않고 결과를 확인하기 쉬운 일이 여기에 해당합니다.</p>
+
+<div class="tk-note">
+<strong>티켓 시스템이 없어도 됩니다.</strong> 원문은 "기존 티켓 시스템이 없어도 된다. 그냥 하나 만들면 된다"고 강조합니다. 거창한 도구가 아니어도 됩니다. 테이블 하나, JSON 파일 하나로도 시작할 수 있고, 7장에서 실제로 그렇게 만들어 봅니다.
+</div>
+
+<h2 id="sec-5">5. 패턴 ② 에이전트 → 사람: 비동기 human-in-the-loop</h2>
+
+<p>방향을 뒤집으면 에이전트가 티켓을 만들고 사람이 처리합니다. 이 패턴은 사람의 지시를 기다리지 않고 스스로 일을 찾아 하는 <strong>능동형(proactive) 에이전트</strong>에 잘 맞습니다.</p>
+
+<p>예시는 LangChain 사내 GTM(go-to-market, 영업·마케팅) 에이전트입니다. 이 에이전트는 영업 담당자의 아웃바운드·인바운드 영업과 계정 관리를 돕는데, 이메일이나 LinkedIn 메시지 발송처럼 민감한 행동은 사람 승인을 받습니다. 원문에 따르면 각 담당자에게는 <em>"에이전트가 자기 때문에 막혀 있는 작업을 모두 볼 수 있는 대시보드"</em>가 있습니다.</p>
+
+<p>여기서 중요한 단어가 <strong>비동기</strong>입니다. 흔한 human-in-the-loop(HITL, 사람이 중간에 확인·승인하는 구조) 구현은 에이전트가 질문을 던지고 그 자리에서 답을 기다립니다. 사람이 자리에 없으면 에이전트도 멈춥니다. 티켓으로 바꾸면 이야기가 달라집니다.</p>
+
+<ul>
+  <li>에이전트는 "승인 필요" 티켓을 남기고 <strong>다른 일</strong>로 넘어갑니다.</li>
+  <li>사람은 편한 시간에 대기 목록을 훑어 한꺼번에 처리합니다.</li>
+  <li>사람이 답하면 그 티켓은 다시 "할 일"이 되고, 어떤 에이전트든 이어서 처리합니다.</li>
+</ul>
+
+<p>Chase는 이 패턴이 비동기 HITL이라는 난제를 푼다고 말합니다. 승인 요청이 채팅 메시지가 아니라 티켓이라서 쌓이고, 정렬되고, 누가 언제 승인했는지 기록으로 남는다는 점도 운영에서 큰 차이를 만듭니다.</p>
+
+<h2 id="sec-6">6. 패턴 ③ 에이전트 → 에이전트: 긴 작업의 상태 저장소</h2>
+
+<p>마지막은 에이전트가 티켓을 만들고 에이전트가 처리하는 패턴입니다. 이 티켓은 사람이 보라고 만든 게 아니라 <strong>에이전트 시스템 자신을 위한 것</strong>입니다. 오래 걸리는 목표를 쪼개고, 서브에이전트에게 나눠 주고, 어디까지 왔는지 추적하는 데 씁니다.</p>
+
+<p>원문의 사례는 Factory의 <a href="https://docs.factory.com/workstreams/overview" target="_blank" rel="noopener">Workstreams</a>입니다. Chase의 표현으로는 <em>"Factory는 에이전트에게 자기만의 티켓 시스템을 줬다"</em>. Factory 문서를 보면 구조가 더 분명합니다. 사용자가 대화하는 오케스트레이터(orchestrator)가 결과물마다 태스크를 기록하고, 영역별로 에이전트를 띄워 일을 맡깁니다. 각 에이전트는 자기 몫을 책임지고 오케스트레이터에 진행 상황·막힌 점·완료 결과를 보고합니다. 에이전트 목록은 "사용자 대기(Waiting on you)", "작업 중", "유휴" 세 그룹으로 나뉘고, 계획·메모·결과물은 모든 에이전트가 읽고 쓰는 공유 파일시스템에 둡니다.</p>
+
+<p>Chase는 이 패턴이 장기 상태(long-horizon state)와 에이전트 간 소통이라는 두 난제를 함께 푼다고 봅니다. 사실 이 발상은 이번 주에 처음 나온 게 아닙니다. 이미 여러 곳에서 같은 결론에 도달해 있었습니다.</p>
+
+<div class="tk-table-wrap">
+<table class="tk-table">
+  <thead><tr><th>사례</th><th>티켓 역할을 하는 것</th><th>눈여겨볼 설계</th></tr></thead>
+  <tbody>
+    <tr><td><a href="https://www.anthropic.com/engineering/effective-harnesses-for-long-running-agents" target="_blank" rel="noopener">Anthropic 장기 실행 하네스</a> (2025-11)</td><td>기능 목록 JSON (claude.ai 클론 예시에서 200개 이상)</td><td>항목마다 <code>passes: false</code>로 시작하고, 코딩 에이전트는 <code>passes</code>만 바꿀 수 있습니다. 모델이 JSON을 마크다운보다 덜 함부로 고친다는 이유로 JSON을 택했습니다.</td></tr>
+    <tr><td><a href="https://github.com/steveyegge/beads" target="_blank" rel="noopener">Beads</a> (<code>bd</code>, MIT)</td><td>에이전트용 의존성 그래프 이슈 트래커</td><td><code>bd ready</code>가 막힌 것 없는 작업만 보여 주고, <code>bd update &lt;id&gt; --claim</code>으로 원자적으로 가져갑니다. 권장 <code>AGENTS.md</code>는 "마크다운 TODO 목록으로 작업을 추적하지 말라"고 적습니다.</td></tr>
+    <tr><td><a href="https://code.claude.com/docs/en/interactive-mode" target="_blank" rel="noopener">Claude Code 태스크 목록</a></td><td><code>~/.claude/tasks/</code> 아래 파일</td><td>컨텍스트 압축을 거쳐도 유지되고, <code>CLAUDE_CODE_TASK_LIST_ID</code>를 같게 주면 여러 세션이 한 목록을 공유합니다.</td></tr>
+  </tbody>
+</table>
+</div>
+
+<p>셋 다 공통점이 있습니다. 상태를 대화가 아니라 <strong>구조화된 외부 저장소</strong>에 두고, 에이전트가 고칠 수 있는 범위를 좁히며, "다음에 할 일"을 계산으로 뽑아냅니다. 이 세 가지를 직접 구현해 보면 감이 잡힙니다.</p>
+
+<figure class="tk-fig" role="img" aria-label="에이전트 티켓의 상태 전이도. 할 일 상태의 티켓은 의존 티켓이 모두 완료되면 준비된 것으로 간주되고, 에이전트가 원자적으로 claim하면 진행 중이 된다. 진행 중에서 완료 근거를 붙여 close하면 완료가 된다. 진행 중에 사람의 판단이 필요하면 사람 대기 상태로 넘어가고, 사람이 답하면 다시 할 일로 돌아간다. 담당 에이전트가 죽어 lease가 만료되면 진행 중 티켓은 다시 다른 에이전트가 가져갈 수 있다. 진행 중 에이전트는 하위 티켓을 만들 수도 있다">
+<svg viewBox="0 0 760 400" xmlns="http://www.w3.org/2000/svg">
+  <defs><marker id="tkB" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" style="fill:var(--tk-slate)"/></marker></defs>
+  <!-- nodes -->
+  <rect x="30" y="150" width="140" height="70" rx="35" fill="var(--tk-box)" stroke="var(--tk-slate)" stroke-width="2"/>
+  <text x="100" y="182" text-anchor="middle" font-size="15" font-weight="700">할 일</text>
+  <text x="100" y="202" text-anchor="middle" font-size="12" class="mono" style="fill:var(--tk-slate)">open</text>
+
+  <rect x="310" y="150" width="140" height="70" rx="35" fill="var(--tk-box)" stroke="var(--tk-teal)" stroke-width="2"/>
+  <text x="380" y="182" text-anchor="middle" font-size="15" font-weight="700">진행 중</text>
+  <text x="380" y="202" text-anchor="middle" font-size="12" class="mono" style="fill:var(--tk-teal)">claimed</text>
+
+  <rect x="590" y="150" width="140" height="70" rx="35" fill="var(--tk-box)" stroke="var(--tk-violet)" stroke-width="2"/>
+  <text x="660" y="182" text-anchor="middle" font-size="15" font-weight="700">완료</text>
+  <text x="660" y="202" text-anchor="middle" font-size="12" class="mono" style="fill:var(--tk-violet)">done</text>
+
+  <rect x="310" y="300" width="140" height="70" rx="35" fill="var(--tk-box)" stroke="var(--tk-amber)" stroke-width="2"/>
+  <text x="380" y="332" text-anchor="middle" font-size="15" font-weight="700">사람 대기</text>
+  <text x="380" y="352" text-anchor="middle" font-size="12" class="mono" style="fill:var(--tk-amber)">blocked_human</text>
+
+  <!-- edges -->
+  <line x1="172" y1="175" x2="306" y2="175" stroke="var(--tk-slate)" stroke-width="1.6" marker-end="url(#tkB)"/>
+  <text x="239" y="165" text-anchor="middle" font-size="12">claim (원자적)</text>
+
+  <line x1="452" y1="185" x2="586" y2="185" stroke="var(--tk-slate)" stroke-width="1.6" marker-end="url(#tkB)"/>
+  <text x="519" y="175" text-anchor="middle" font-size="12">close + 근거</text>
+
+  <line x1="400" y1="222" x2="400" y2="296" stroke="var(--tk-amber)" stroke-width="1.6" marker-end="url(#tkB)"/>
+  <text x="408" y="264" font-size="12" style="fill:var(--tk-amber)">ask_human</text>
+
+  <path d="M308,335 C200,335 120,300 100,224" fill="none" stroke="var(--tk-amber)" stroke-width="1.6" marker-end="url(#tkB)"/>
+  <text x="150" y="330" text-anchor="middle" font-size="12" style="fill:var(--tk-amber)">사람이 답함</text>
+
+  <path d="M370,148 C340,90 160,90 110,146" fill="none" stroke="var(--tk-rose)" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#tkB)"/>
+  <text x="240" y="84" text-anchor="middle" font-size="12" style="fill:var(--tk-rose)">lease 만료 (담당 에이전트가 죽음)</text>
+
+  <path d="M430,148 C470,90 540,90 520,60" fill="none" stroke="var(--tk-sky)" stroke-width="1.4" marker-end="url(#tkB)"/>
+  <rect x="470" y="20" width="160" height="38" rx="8" fill="none" stroke="var(--tk-sky)" stroke-dasharray="4 3"/>
+  <text x="550" y="44" text-anchor="middle" font-size="12" style="fill:var(--tk-sky)">하위 티켓 생성 (깊이 제한)</text>
+
+  <text x="30" y="374" font-size="11" style="fill:var(--tk-slate)">※ blocked_by의 티켓이 모두 done인</text>
+  <text x="30" y="390" font-size="11" style="fill:var(--tk-slate)">'할 일'만 ready 목록에 노출</text>
+</svg>
+<figcaption>그림 3. 7장에서 만들 티켓 보드의 상태 전이. 실선은 정상 흐름, 점선은 장애 복구 경로입니다.</figcaption>
+</figure>
+
+<h2 id="sec-7">7. 실전 — SQLite로 만드는 작은 에이전트 티켓 보드</h2>
+
+<p>이제 직접 만들어 봅니다. 목표는 세 가지 패턴을 모두 담을 수 있는 최소한의 티켓 보드입니다. 외부 라이브러리 없이 파이썬 표준 라이브러리의 <code>sqlite3</code>만 씁니다. 그림 3의 상태 전이를 그대로 코드로 옮긴다고 생각하면 됩니다.</p>
+
+<p>설계 원칙은 앞의 사례들에서 가져왔습니다.</p>
+
+<ul>
+  <li><strong>완료 조건 없이는 티켓을 만들 수 없다</strong> — 패턴 ①의 "완료의 정의"를 강제합니다.</li>
+  <li><strong>근거 없이는 닫을 수 없다</strong> — Anthropic 하네스가 겪은 "너무 일찍 완료 선언" 문제를 막습니다.</li>
+  <li><strong>claim은 원자적으로, lease와 함께</strong> — 두 에이전트가 같은 일을 하지 않고, 죽은 에이전트가 티켓을 영원히 붙잡지 않게 합니다.</li>
+  <li><strong>사람 대기는 별도 상태</strong> — 패턴 ②의 비동기 승인 창구입니다.</li>
+</ul>
+
+<h3>7-1. 티켓 보드 (<code>board.py</code>)</h3>
+
+{{< highlight python >}}
+import json, sqlite3, time, uuid
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS tickets (
+  id          TEXT PRIMARY KEY,
+  title       TEXT NOT NULL,
+  done_when   TEXT NOT NULL,          -- 완료 조건: 없으면 티켓을 만들 수 없다
+  status      TEXT NOT NULL DEFAULT 'open',  -- open | claimed | blocked_human | done
+  assignee    TEXT,
+  lease_until REAL,                   -- 담당자가 죽으면 이 시각 이후 다시 풀린다
+  parent      TEXT,                   -- 에이전트가 쪼갠 하위 티켓이면 부모 id
+  blocked_by  TEXT NOT NULL DEFAULT '[]',  -- 먼저 끝나야 하는 티켓 id 목록(JSON)
+  question    TEXT,                   -- 사람에게 묻는 내용
+  answer      TEXT,
+  log         TEXT NOT NULL DEFAULT '[]'
+);
+"""
+
+class TicketBoard:
+    def __init__(self, path="tickets.db"):
+        self.db = sqlite3.connect(path, isolation_level=None)  # autocommit
+        self.db.row_factory = sqlite3.Row
+        self.db.executescript(SCHEMA)
+
+    def create(self, title, done_when, blocked_by=(), parent=None):
+        if not done_when.strip():
+            raise ValueError("done_when(완료 조건)이 비어 있습니다")
+        if parent:  # 에이전트가 티켓을 무한히 쪼개지 못하게 깊이를 제한
+            depth, p = 1, parent
+            while p:
+                p = self.db.execute("SELECT parent FROM tickets WHERE id=?", (p,)).fetchone()[0]
+                depth += 1
+            if depth > 3:
+                raise ValueError("하위 티켓은 3단계까지만 만들 수 있습니다")
+        tid = "t-" + uuid.uuid4().hex[:6]
+        self.db.execute(
+            "INSERT INTO tickets(id,title,done_when,blocked_by,parent) VALUES(?,?,?,?,?)",
+            (tid, title, done_when, json.dumps(list(blocked_by)), parent))
+        return tid
+
+    def ready(self):
+        """의존 티켓이 모두 done이고, 아무도 잡고 있지 않은 티켓만 돌려준다."""
+        done = {r[0] for r in self.db.execute("SELECT id FROM tickets WHERE status='done'")}
+        now = time.time()
+        rows = self.db.execute(
+            "SELECT * FROM tickets WHERE status='open' "
+            "OR (status='claimed' AND lease_until < ?)", (now,)).fetchall()
+        return [r for r in rows if set(json.loads(r["blocked_by"])) <= done]
+
+    def claim(self, tid, agent, lease_sec=600):
+        """조건부 UPDATE 한 번으로 '확인 후 가져가기'를 원자적으로 처리한다."""
+        now = time.time()
+        cur = self.db.execute(
+            "UPDATE tickets SET status='claimed', assignee=?, lease_until=? "
+            "WHERE id=? AND (status='open' OR (status='claimed' AND lease_until < ?))",
+            (agent, now + lease_sec, tid, now))
+        return cur.rowcount == 1   # False면 다른 에이전트가 먼저 가져갔다
+
+    def ask_human(self, tid, question):
+        self.db.execute("UPDATE tickets SET status='blocked_human', question=? WHERE id=?",
+                        (question, tid))
+
+    def answer(self, tid, text):   # 사람 쪽 대시보드에서 호출
+        self.db.execute("UPDATE tickets SET status='open', answer=?, assignee=NULL WHERE id=?",
+                        (text, tid))
+
+    def close(self, tid, evidence):
+        if not evidence:
+            raise ValueError("완료 근거(테스트 결과 등) 없이 닫을 수 없습니다")
+        row = self.db.execute("SELECT log FROM tickets WHERE id=?", (tid,)).fetchone()
+        log = json.loads(row["log"]) + [{"t": time.time(), "evidence": evidence}]
+        self.db.execute("UPDATE tickets SET status='done', log=? WHERE id=?",
+                        (json.dumps(log, ensure_ascii=False), tid))
+
+    def waiting_on_humans(self):
+        return self.db.execute(
+            "SELECT id,title,question FROM tickets WHERE status='blocked_human'").fetchall()
+{{< /highlight >}}
+
+<p>핵심은 <code>claim()</code>입니다. "상태가 open인지 확인한다 → 내 것으로 바꾼다"를 두 번의 쿼리로 나누면, 그 사이에 다른 에이전트가 끼어들어 둘 다 같은 티켓을 가져갈 수 있습니다. 조건을 <code>WHERE</code> 절에 넣은 <code>UPDATE</code> 한 번으로 처리하고, 바뀐 행 수(<code>rowcount</code>)로 성공 여부를 판단하면 이 경쟁 상태(race condition)가 사라집니다. Beads의 <code>--claim</code>이 "원자적으로" 가져간다고 강조하는 것도 같은 이유입니다.</p>
+
+<h3>7-2. 세 패턴을 한 번에 돌려 보기 (<code>demo.py</code>)</h3>
+
+{{< highlight python >}}
+from board import TicketBoard
+
+board = TicketBoard(":memory:")
+schema = board.create("users 테이블에 email_verified 컬럼 추가",
+                      done_when="마이그레이션 up/down 테스트 통과")
+api = board.create("인증 메일 재발송 API", done_when="tests/test_resend.py 통과",
+                   blocked_by=[schema])
+mail = board.create("미인증 사용자 2,000명에게 안내 메일 발송",
+                    done_when="발송 로그 2,000건", blocked_by=[api])
+
+print("ready:", [r["title"] for r in board.ready()])
+
+# 두 에이전트가 같은 티켓을 동시에 노린다
+print("agent-1 claim:", board.claim(schema, "agent-1"))
+print("agent-2 claim:", board.claim(schema, "agent-2"))
+
+board.close(schema, evidence="pytest tests/test_migration.py: 4 passed")
+print("ready:", [r["title"] for r in board.ready()])
+
+board.claim(api, "agent-2")
+board.close(api, evidence="pytest tests/test_resend.py: 7 passed")
+
+# 메일 발송은 되돌릴 수 없는 작업 → 사람 승인을 티켓으로 요청
+board.claim(mail, "agent-1")
+board.ask_human(mail, "제목/본문 초안 확인 후 발송해도 될까요?")
+print("사람 대기:", [(r["title"], r["question"]) for r in board.waiting_on_humans()])
+print("ready:", [r["title"] for r in board.ready()])
+
+board.answer(mail, "승인. 단, 제목에 [안내] 접두사 추가")
+print("ready:", [r["title"] for r in board.ready()])
+{{< /highlight >}}
+
+<p>실행 결과는 다음과 같습니다(파이썬 3.13에서 확인).</p>
+
+{{< highlight text >}}
+ready: ['users 테이블에 email_verified 컬럼 추가']
+agent-1 claim: True
+agent-2 claim: False
+ready: ['인증 메일 재발송 API']
+사람 대기: [('미인증 사용자 2,000명에게 안내 메일 발송', '제목/본문 초안 확인 후 발송해도 될까요?')]
+ready: []
+ready: ['미인증 사용자 2,000명에게 안내 메일 발송']
+{{< /highlight >}}
+
+<p>흐름을 따라가 보면 세 가지가 보입니다. 의존성 때문에 처음에는 스키마 작업 하나만 준비 상태입니다. agent-2는 경쟁에서 져서 <code>False</code>를 받습니다. 메일 발송 티켓은 사람이 답하기 전까지 준비 목록에서 빠져 있다가, 답을 받은 뒤에야 다시 나타납니다. 그동안 에이전트는 다른 티켓을 처리하면 됩니다.</p>
+
+<h3>7-3. 에이전트 워커 루프 (<code>worker.py</code>)</h3>
+
+<p>보드를 에이전트와 연결하는 루프입니다. <code>run_agent()</code>는 실제로는 도구 호출을 포함한 LLM 에이전트 루프가 들어갈 자리이고, 여기서는 흉내만 냅니다.</p>
+
+{{< highlight python >}}
+from board import TicketBoard
+
+def build_prompt(t):
+    # 에이전트는 '대화 이력'이 아니라 '티켓'에서 출발한다 → 새 세션도 바로 이어서 일할 수 있다
+    parts = [f"# 작업: {t['title']}", f"완료 조건: {t['done_when']}"]
+    if t["answer"]:
+        parts.append(f"사람의 답변: {t['answer']}")
+    return "\n".join(parts)
+
+def run_agent(prompt):
+    """실제로는 LLM 에이전트 루프(도구 호출 포함)를 돌린다. 여기서는 흉내만 낸다."""
+    if "발송" in prompt and "사람의 답변" not in prompt:
+        return {"kind": "need_human", "question": "발송 전 본문을 확인해 주세요"}
+    return {"kind": "done", "evidence": "pytest: all passed"}
+
+def worker(board, name, max_rounds=10):
+    for _ in range(max_rounds):
+        ready = board.ready()
+        if not ready:
+            break                                   # 할 일이 없으면 쉰다(실제로는 sleep 후 재시도)
+        t = ready[0]
+        if not board.claim(t["id"], name):          # 경쟁에서 지면 다음 티켓으로
+            continue
+        result = run_agent(build_prompt(t))
+        if result["kind"] == "need_human":
+            board.ask_human(t["id"], result["question"])   # 막히면 기다리지 말고 티켓을 넘긴다
+        else:
+            board.close(t["id"], result["evidence"])
+        print(f"[{name}] {t['title']} → {result['kind']}")
+
+if __name__ == "__main__":
+    b = TicketBoard(":memory:")
+    a = b.create("README 갱신", done_when="링크 검사 통과")
+    m = b.create("공지 메일 발송", done_when="발송 로그 확인", blocked_by=[a])
+    worker(b, "agent-1")
+    print("사람 대기:", [r["title"] for r in b.waiting_on_humans()])
+    b.answer(m, "승인")
+    worker(b, "agent-1")
+{{< /highlight >}}
+
+{{< highlight text >}}
+[agent-1] README 갱신 → done
+[agent-1] 공지 메일 발송 → need_human
+사람 대기: ['공지 메일 발송']
+[agent-1] 공지 메일 발송 → done
+{{< /highlight >}}
+
+<p><code>build_prompt()</code>를 눈여겨보세요. 에이전트는 매번 <strong>티켓 하나만</strong> 읽고 시작합니다. 앞선 세션의 대화 이력이 없어도 제목·완료 조건·사람의 답변만으로 일을 이어갈 수 있습니다. 컨텍스트가 짧게 유지되니 비용도 줄고, 압축 때문에 중요한 지시를 잃을 일도 없습니다.</p>
+
+<p>여기서 더 나아가려면 다음을 붙이면 됩니다.</p>
+
+<ul>
+  <li><strong>에이전트 → 에이전트</strong>: <code>create(..., parent=t["id"])</code>를 에이전트 도구로 노출하면, 큰 티켓을 받은 에이전트가 스스로 하위 티켓을 만듭니다. 깊이 제한은 이미 들어 있습니다.</li>
+  <li><strong>여러 워커</strong>: 프로세스를 여러 개 띄우고 같은 DB 파일을 쓰면 됩니다. 원자적 claim 덕분에 일이 겹치지 않습니다. 동시 쓰기가 많아지면 SQLite 대신 Postgres를 쓰세요.</li>
+  <li><strong>사람 대시보드</strong>: <code>waiting_on_humans()</code> 결과를 슬랙 메시지나 간단한 웹 페이지로 보여 주면 GTM 에이전트의 대시보드와 같은 구조가 됩니다.</li>
+</ul>
+
+<h2 id="sec-8">8. 흔한 실수 · 팁</h2>
+
+<ul>
+  <li><strong>완료 조건이 모호한 티켓.</strong> "로그인 개선"처럼 끝이 없는 티켓은 사람에게도 나쁘지만, 에이전트에게는 더 나쁩니다. 에이전트는 멈출 근거가 없으면 일을 부풀리거나, 반대로 대충 끝났다고 선언합니다. 완료 조건은 테스트 이름, 명령 결과처럼 <strong>기계가 확인할 수 있는 형태</strong>로 쓰세요.</li>
+  <li><strong>에이전트가 완료 조건을 고칠 수 있게 두기.</strong> 테스트를 지우거나 조건을 바꾸면 무엇이든 "통과"합니다. Anthropic 하네스가 코딩 에이전트에게 <code>passes</code> 필드만 바꾸도록 한 이유입니다. 에이전트용 도구에는 상태와 근거를 쓰는 권한만 주고, <code>done_when</code>은 읽기 전용으로 두세요.</li>
+  <li><strong>"확인 후 가져가기"를 두 단계로 구현하기.</strong> 7장에서 본 경쟁 상태입니다. 워커가 하나일 때는 문제가 안 보이다가, 병렬로 늘리는 순간 같은 PR이 두 개 올라옵니다.</li>
+  <li><strong>lease 없는 claim.</strong> 에이전트 프로세스는 생각보다 자주 죽습니다(타임아웃, 요금 한도, 컨테이너 재시작). 만료 시간이 없으면 그 티켓은 영원히 "진행 중"으로 남습니다. 긴 작업이라면 중간중간 lease를 연장하는 하트비트를 넣으세요.</li>
+  <li><strong>티켓 폭증.</strong> 하위 티켓을 마음대로 만들 수 있게 하면 에이전트가 일을 끝없이 쪼개거나 비슷한 티켓을 중복으로 만듭니다. 깊이·개수 제한을 두고, 새 티켓을 만들기 전에 기존 티켓을 검색하는 도구를 함께 주세요.</li>
+  <li><strong>사람 대기를 "실패"로 처리하기.</strong> 승인 요청은 에러가 아니라 정상 상태입니다. 재시도 로직이 사람 대기 티켓을 다시 집어 가면 같은 질문이 여러 번 쌓입니다. <code>ready()</code>에서 확실히 빼 두세요.</li>
+  <li><strong>마크다운 TODO 파일에 의존하기.</strong> 사람이 읽기는 편하지만 의존성 계산, 동시 수정, 이력 추적이 안 됩니다. Beads가 권장 지침에 굳이 "마크다운 TODO 목록을 쓰지 말라"고 적어 둔 이유입니다. 사람이 볼 화면이 필요하면 구조화된 저장소에서 마크다운으로 <em>내보내기</em>를 하세요.</li>
+  <li><strong>Claude Code 태스크 목록을 프로젝트끼리 섞기.</strong> <code>CLAUDE_CODE_TASK_LIST_ID</code>를 여러 저장소에서 같은 값으로 쓰면 목록이 섞입니다. 저장소마다 다른 ID를 쓰세요. 또 공식 문서에 따르면 태스크 추적 도구는 일부 모델에서만 기본 제공되고, 그 밖의 모델에서는 <code>CLAUDE_CODE_ENABLE_TODO_TOOLS=1</code>로 직접 켜야 목록이 채워집니다.</li>
+</ul>
+
+<div class="tk-warn">
+<strong>티켓은 만능이 아닙니다.</strong> 원문도 수치나 벤치마크를 제시하지 않는 의견 글이고, 비용이나 실패 사례는 다루지 않습니다. 대화형으로 빠르게 주고받아야 하는 탐색 작업, 한 번에 끝나는 짧은 질문에 티켓을 끼우면 오히려 느려집니다. Factory 문서도 Workstreams가 단일 세션보다 토큰을 더 쓰니 큰 작업에만 쓰라고 권합니다. "여러 세션·여러 주체에 걸치는 일"부터 적용하세요.
+</div>
+
+<h2 id="sec-9">9. 마무리 (TL;DR)</h2>
+
+<ul>
+  <li>Harrison Chase(12/6)의 주장: 에이전트 엔지니어링에서 가장 어려운 건 <strong>소통</strong>이고, 사람 조직이 쓰던 <strong>티켓 시스템</strong>이 에이전트에게도 잘 통합니다.</li>
+  <li><strong>사람 → 에이전트</strong> 티켓은 스펙과 eval이 됩니다. 비슷하고 검증 가능한 작업(고객 지원 등)에 맞습니다.</li>
+  <li><strong>에이전트 → 사람</strong> 티켓은 비동기 HITL 창구가 됩니다. 에이전트는 승인 요청을 남기고 다른 일을 하며, 사람은 대기 목록에서 몰아서 답합니다.</li>
+  <li><strong>에이전트 → 에이전트</strong> 티켓은 장기 상태 저장소가 됩니다. Factory Workstreams, Anthropic의 기능 목록 JSON, Beads, Claude Code 태스크 목록이 같은 발상입니다.</li>
+  <li>직접 만들 때는 네 가지를 지키세요: <strong>완료 조건 필수</strong>, <strong>근거 있어야 close</strong>, <strong>원자적 claim + lease</strong>, <strong>사람 대기는 별도 상태</strong>.</li>
+  <li>에이전트는 대화 이력이 아니라 <strong>티켓 하나</strong>에서 출발하게 하세요. 컨텍스트가 짧아지고, 세션이 끊겨도 일이 이어집니다.</li>
+</ul>
+
+<h2 id="sec-10">10. 참고 자료</h2>
+
+<ul>
+  <li><a href="https://www.langchain.com/blog/unreasonable-effectiveness-of-ticketing-systems-for-agents" target="_blank" rel="noopener">The unreasonable effectiveness of ticketing systems for agents — Harrison Chase, LangChain Blog (2026-12-06)</a></li>
+  <li><a href="https://x.com/hwchase17/status/2129260263098679585" target="_blank" rel="noopener">Harrison Chase의 X 게시물</a></li>
+  <li><a href="https://x.com/0xarcos/status/2129643026964246672" target="_blank" rel="noopener">Queue Engineering: Claude Code Took 48 Tickets… — Arcos (X)</a></li>
+  <li><a href="https://daily.dev/posts/ticketing-systems-as-a-coordination-layer-for-ai-agents-h5udwhpvn" target="_blank" rel="noopener">Ticketing systems as a coordination layer for AI agents — daily.dev</a></li>
+  <li><a href="https://ai.info/news/langchain-ticketing-systems-ai-agents" target="_blank" rel="noopener">LangChain argues ticket systems can organize work for AI agents — ai.info</a></li>
+  <li><a href="https://docs.factory.com/workstreams/overview" target="_blank" rel="noopener">Workstreams overview — Factory 문서</a></li>
+  <li><a href="https://www.langchain.com/blog/building-persistent-agents" target="_blank" rel="noopener">Building Persistent Agents — LangChain Blog (2026-12-08)</a></li>
+  <li><a href="https://www.anthropic.com/engineering/effective-harnesses-for-long-running-agents" target="_blank" rel="noopener">Effective harnesses for long-running agents — Anthropic Engineering (2025-11-26)</a></li>
+  <li><a href="https://github.com/steveyegge/beads" target="_blank" rel="noopener">steveyegge/beads — 에이전트용 의존성 그래프 이슈 트래커 (GitHub)</a></li>
+  <li><a href="https://code.claude.com/docs/en/interactive-mode" target="_blank" rel="noopener">Interactive mode — Task list, Claude Code 문서</a></li>
+  <li><a href="https://www.langchain.com/blog/introducing-ambient-agents" target="_blank" rel="noopener">Introducing ambient agents — LangChain Blog (비동기 HITL 배경)</a></li>
+  <li>🇰🇷 <a href="https://daleseo.com/claude-code-tasks/" target="_blank" rel="noopener">클로드 코드 Tasks: 세션을 넘나드는 작업 관리 — DaleSeo</a></li>
+  <li>🇰🇷 <a href="/posts/always-on-agents-reference-architecture/">상시 실행 에이전트 레퍼런스 아키텍처 — 이 블로그의 이전 글</a></li>
+  <li>🇰🇷 <a href="/posts/agent-handoff-constraint-weakening/">멀티에이전트 핸드오프에서 제약이 새는 이유 — 이 블로그의 이전 글</a></li>
+</ul>

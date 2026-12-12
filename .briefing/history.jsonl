@@ -2176,3 +2176,15 @@
 {"date":"2026-12-12","type":"visual","path":"/images/ai-news-2026-12-12/change-map.svg","topic":"오늘의 AI 변화 지도","source":"generated"}
 {"date":"2026-12-12","type":"visual","path":"/images/ai-news-2026-12-12/terminal-bench.svg","topic":"terminal-bench 4.1 score and cost per task","source":"generated"}
 {"date":"2026-12-12","type":"visual","path":"/images/ai-news-2026-12-12/hook-fail-open.svg","topic":"pre-tool hook failure semantics","source":"generated"}
+{"date":"2026-12-13","type":"model","source":"https://huggingface.co/RWKV/RWKV7-G1n-13.3B-20261212","topic":"rwkv7-g1n 20261212 checkpoint 1.5b-13.3b apache 2.0 65k ctx","vendor":"RWKV"}
+{"date":"2026-12-13","type":"agent","source":"https://github.com/openai/codex/releases/tag/rust-v0.177.4","topic":"codex 0.177.4 composer prediction fix + 0.178.0-alpha.5 /persistent /goal plan-based default model agents.md ordering","version":"rust-v0.177.4 / rust-v0.178.0-alpha.5"}
+{"date":"2026-12-13","type":"agent","source":"https://github.com/hejingzhouai/geminidock","topic":"geminidock gemini.app task mode mcp subagent macos 402 stars","version":"new repo"}
+{"date":"2026-12-13","type":"global","source":"https://posthog.com/blog/posthog-attack-dec-2026","topic":"posthog breach via mcp server bug sqli 329 ai provider keys from traces","company":"PostHog","category":"security"}
+{"date":"2026-12-13","type":"global","source":"https://www.danshapiro.com/blog/2026/12/search-smuggling/","topic":"search smuggling research agents put guessed answers in queries hn 667","company":"Dan Shapiro","category":"research"}
+{"date":"2026-12-13","type":"global","source":"https://arxiv.org/abs/2612.15230","topic":"searchevo harness evolution search agent draco +10.1 cost -57%","company":"SearchEvo","category":"research"}
+{"date":"2026-12-13","type":"global","source":"https://arxiv.org/abs/2612.16984","topic":"search-engine bench 47 tasks coding agents build search engines","company":"VectorSpaceLab","category":"research"}
+{"date":"2026-12-13","type":"social","source":"https://news.ycombinator.com/item?id=50867875","topic":"openai/math 12 manuscripts abc schanuel erh dedekind reply to alpoge","handle":"openai","platform":"x","popularity":"HN 387 points / 385 comments","watchlist":false}
+{"date":"2026-12-13","type":"social","source":"https://news.ycombinator.com/item?id=50862859","topic":"notes on the trace act follow-up","handle":"neilmacintyre","platform":"x","popularity":"HN 331 points / 141 comments","watchlist":false}
+{"date":"2026-12-13","type":"visual","path":"/images/ai-news-2026-12-13/change-map.svg","topic":"오늘의 AI 변화 지도","source":"generated"}
+{"date":"2026-12-13","type":"visual","path":"/images/ai-news-2026-12-13/posthog-chain.svg","topic":"posthog 침해 경로와 유출 키","source":"generated"}
+{"date":"2026-12-13","type":"visual","path":"/images/ai-news-2026-12-13/hn-ranking.svg","topic":"AI 관련 HN 화제 글 순위","source":"generated"}

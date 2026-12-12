@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" role="img" aria-label="eval 기반 CI 게이트 커버. PR 하나가 규칙 검사, LLM 리뷰어, LLM 심판, 하이브리드 네 갈래 게이트를 지나고, 각 게이트의 정확도 69, 71, 61, 75퍼센트가 표시되어 있다">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0f172a"/>
+      <stop offset="1" stop-color="#1e1b4b"/>
+    </linearGradient>
+    <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#64748b"/></marker>
+  </defs>
+  <rect width="1200" height="630" fill="url(#bg)"/>
+  <text x="70" y="104" fill="#e2e8f0" font-family="sans-serif" font-size="46" font-weight="700">PR은 누가 막아야 할까</text>
+  <text x="70" y="154" fill="#94a3b8" font-family="sans-serif" font-size="26">규칙 · LLM 리뷰어 · LLM 심판 · 하이브리드 — CI 설계도 eval로 고른다</text>
+
+  <g font-family="sans-serif">
+    <rect x="70" y="330" width="170" height="90" rx="14" fill="#1e293b" stroke="#38bdf8" stroke-width="3"/>
+    <text x="155" y="368" fill="#e2e8f0" font-size="26" font-weight="700" text-anchor="middle">PR</text>
+    <text x="155" y="398" fill="#94a3b8" font-size="18" text-anchor="middle">diff +30줄 (중앙값)</text>
+
+    <line x1="240" y1="375" x2="420" y2="240" stroke="#64748b" stroke-width="2.5" marker-end="url(#ar)"/>
+    <line x1="240" y1="375" x2="420" y2="330" stroke="#64748b" stroke-width="2.5" marker-end="url(#ar)"/>
+    <line x1="240" y1="375" x2="420" y2="420" stroke="#64748b" stroke-width="2.5" marker-end="url(#ar)"/>
+    <line x1="240" y1="375" x2="420" y2="510" stroke="#64748b" stroke-width="2.5" marker-end="url(#ar)"/>
+
+    <rect x="425" y="205" width="420" height="70" rx="12" fill="#1e293b" stroke="#94a3b8" stroke-width="2"/>
+    <text x="450" y="248" fill="#e2e8f0" font-size="24" font-weight="700">rules · 결정적 검사</text>
+    <rect x="425" y="295" width="420" height="70" rx="12" fill="#1e293b" stroke="#a78bfa" stroke-width="2"/>
+    <text x="450" y="338" fill="#e2e8f0" font-size="24" font-weight="700">reviewer · 도구 쓰는 에이전트</text>
+    <rect x="425" y="385" width="420" height="70" rx="12" fill="#1e293b" stroke="#fbbf24" stroke-width="2"/>
+    <text x="450" y="428" fill="#e2e8f0" font-size="24" font-weight="700">judge · 한 번에 판정</text>
+    <rect x="425" y="475" width="420" height="70" rx="12" fill="#1e293b" stroke="#2dd4bf" stroke-width="3"/>
+    <text x="450" y="518" fill="#e2e8f0" font-size="24" font-weight="700">hybrid · 규칙 + 리뷰어 + 검증</text>
+
+    <text x="900" y="250" fill="#94a3b8" font-size="34" font-weight="700">69%</text>
+    <text x="900" y="340" fill="#a78bfa" font-size="34" font-weight="700">71%</text>
+    <text x="900" y="430" fill="#fbbf24" font-size="34" font-weight="700">61%</text>
+    <text x="900" y="520" fill="#2dd4bf" font-size="34" font-weight="700">75%</text>
+    <text x="1010" y="250" fill="#64748b" font-size="18">정확도</text>
+    <text x="70" y="590" fill="#64748b" font-size="18">수치: Arize, "The case for eval-driven CI/CD" (2026-12-07), 문서 저장소 PR 144개 × 3회 실행 평균</text>
+  </g>
+</svg>

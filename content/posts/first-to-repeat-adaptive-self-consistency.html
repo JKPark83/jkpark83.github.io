@@ -1,0 +1,449 @@
+---
+title: "같은 답이 두 번 나오면 멈춰라 — First-to-Repeat(F2R)로 배우는 '적응형 다수결' 엔지니어링"
+date: 2026-12-14T07:30:00+09:00
+draft: false
+tags: ["AI", "LLM", "self-consistency", "다수결", "test-time compute", "추론 비용", "F2R", "샘플링", "AI 엔지니어링"]
+categories: ["AI 엔지니어링"]
+summary: "LLM 답변의 신뢰도를 올리는 가장 오래된 방법은 '여러 번 물어 다수결'입니다. 문제는 비용입니다. 12월 5일 arXiv에 올라온 First-to-Repeat Sampling(F2R)은 규칙 하나로 이 비용을 크게 줄입니다. 답을 하나씩 뽑다가 같은 답이 처음 두 번 나오면 바로 멈추는 것입니다. 15개 벤치마크와 8개 모델에서 평균 2.64회 만에 멈췄고, 64표 다수결이 pass@1보다 올린 정확도의 79.5%를 4% 비용으로 되찾았습니다. 왜 이렇게 단순한 규칙이 통하는지 '생일 문제'로 직관을 잡고, m번째 반복으로 일반화하는 법, 답 정규화와 예산 상한 같은 실전 함정, 병렬 배치 구현까지 파이썬 코드로 정리합니다."
+ShowToc: false
+cover:
+  image: "first-to-repeat-adaptive-self-consistency-cover.svg"
+  alt: "커버 그림. 고정 64회 다수결은 칸 64개를 모두 채우지만, F2R은 42, 17, 42 세 번 만에 같은 답이 다시 나와 멈춘다"
+  caption: "다수결은 64번을 다 물어보고, F2R은 같은 답이 처음 다시 나오는 순간 멈춥니다 (수치: arXiv:2612.08857)"
+  relative: false
+---
+
+<style>
+/* ── F2R 포스트 전용 스타일 (fr- 접두사) ── */
+.fr-fig{
+  --fr-teal:#0d9488; --fr-rose:#e11d48; --fr-amber:#d97706; --fr-sky:#0284c7;
+  --fr-violet:#7c3aed; --fr-slate:#64748b; --fr-ink:#1e293b; --fr-box:#f1f5f9;
+  margin:2rem 0;
+}
+html[data-theme="dark"] .fr-fig{
+  --fr-teal:#2dd4bf; --fr-rose:#fb7185; --fr-amber:#fbbf24; --fr-sky:#38bdf8;
+  --fr-violet:#a78bfa; --fr-slate:#94a3b8; --fr-ink:#e2e8f0; --fr-box:#1e293b;
+}
+@media (prefers-color-scheme:dark){
+  html:not([data-theme]) .fr-fig{
+    --fr-teal:#2dd4bf; --fr-rose:#fb7185; --fr-amber:#fbbf24; --fr-sky:#38bdf8;
+    --fr-violet:#a78bfa; --fr-slate:#94a3b8; --fr-ink:#e2e8f0; --fr-box:#1e293b;
+  }
+}
+.fr-fig svg{width:100%;height:auto;display:block;margin:0 auto}
+.fr-fig text{font-family:inherit;fill:var(--fr-ink)}
+.fr-fig .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.fr-fig figcaption{text-align:center;font-size:.86rem;opacity:.62;margin-top:.7rem;line-height:1.5}
+.fr-toc{border:1px solid var(--border);border-radius:12px;padding:1rem 1.4rem;margin:1.6rem 0 2.2rem;background:var(--entry)}
+.fr-toc-title{font-weight:700;font-size:.95rem;margin-bottom:.55rem;opacity:.92}
+.fr-toc ol{margin:0;padding-left:1.25rem}
+.fr-toc li{margin:.22rem 0;font-size:.95rem}
+.fr-toc a{text-decoration:none}
+.fr-table-wrap{overflow-x:auto;margin:1.4rem 0}
+.fr-table{width:100%;border-collapse:collapse;font-size:.92rem}
+.fr-table th,.fr-table td{border:1px solid var(--border);padding:.55rem .7rem;text-align:left;vertical-align:top}
+.fr-table th{background:var(--entry);font-weight:700}
+.fr-table td.num{text-align:right;font-variant-numeric:tabular-nums}
+.fr-note{border-left:4px solid var(--primary);background:var(--entry);border-radius:0 10px 10px 0;padding:.9rem 1.2rem;margin:1.4rem 0;font-size:.95rem;line-height:1.7}
+.fr-warn{border-left:4px solid #d97706;background:var(--entry);border-radius:0 10px 10px 0;padding:.9rem 1.2rem;margin:1.4rem 0;font-size:.95rem;line-height:1.7}
+</style>
+
+<div class="fr-toc">
+  <div class="fr-toc-title">목차</div>
+  <ol>
+    <li><a href="#sec-1">도입 — 64번 물어볼 돈이 없다면</a></li>
+    <li><a href="#sec-2">배경 — self-consistency와 test-time compute</a></li>
+    <li><a href="#sec-3">F2R — 규칙은 딱 한 줄</a></li>
+    <li><a href="#sec-4">왜 통할까 — 생일 문제로 보는 직관</a></li>
+    <li><a href="#sec-5">숫자로 보기 — 논문 결과 해부</a></li>
+    <li><a href="#sec-6">실전 — 파이썬으로 F2R 붙이기</a></li>
+    <li><a href="#sec-7">흔한 실수 · 팁</a></li>
+    <li><a href="#sec-8">마무리 (TL;DR)</a></li>
+    <li><a href="#sec-9">참고 자료</a></li>
+  </ol>
+</div>
+
+<h2 id="sec-1">1. 도입 — 64번 물어볼 돈이 없다면</h2>
+
+<p>LLM에게 같은 질문을 여러 번 하면 답이 조금씩 달라집니다. 샘플링 온도(temperature)가 0보다 크면 매번 다른 추론 경로를 타기 때문입니다. 이 성질을 거꾸로 이용하는 오래된 기법이 있습니다. <strong>여러 번 물어보고 가장 많이 나온 답을 고르는 것</strong>, 곧 다수결입니다.</p>
+
+<p>다수결은 잘 통합니다. 대신 비싸고 느립니다. 64번 물어보면 토큰 비용도 64배입니다. 그래서 실무에서는 "5번 정도면 되겠지" 하고 숫자를 대충 정하는 경우가 많습니다. 쉬운 질문에는 5번도 낭비이고, 어려운 질문에는 5번이 모자랍니다.</p>
+
+<p>이번 주 Hugging Face Daily Papers에 오른 논문 <a href="https://arxiv.org/abs/2612.08857" target="_blank" rel="noopener">First-to-Repeat Sampling (F2R)</a>(Bar Alon·Din Alon·Lior Wolf, 2026-12-05 제출)이 이 문제를 한 줄짜리 규칙으로 풉니다.</p>
+
+<blockquote><strong>답을 하나씩 뽑다가, 같은 답이 처음으로 두 번 나오면 멈추고 그 답을 반환한다.</strong></blockquote>
+
+<p>임계값도, 신뢰도 추정도, 추가 학습도 없습니다. 그런데 15개 벤치마크와 8개 모델(4B~120B)에서 평균 <strong>2.64회</strong> 만에 멈추면서, 64표 다수결이 올린 정확도의 <strong>79.5%</strong>를 <strong>4% 비용</strong>으로 되찾았습니다. 이 글에서는 이 규칙이 왜 통하는지 이해하고, 언제 쓰면 안 되는지 짚은 뒤, 내 LLM 파이프라인에 직접 붙여 보겠습니다.</p>
+
+<h2 id="sec-2">2. 배경 — self-consistency와 test-time compute</h2>
+
+<h3>self-consistency(자기 일관성)</h3>
+
+<p>"여러 번 뽑아 다수결"에는 이름이 있습니다. 2022년 Google 연구진이 제안한 <a href="https://arxiv.org/abs/2203.11171" target="_blank" rel="noopener">self-consistency</a>입니다. chain-of-thought로 추론 경로를 여러 개 샘플링하고, 최종 답만 모아 투표합니다. 이 논문은 GSM8K에서 +17.9%p, AQuA에서 +12.2%p 같은 큰 향상을 보고했습니다.</p>
+
+<p>직관은 이렇습니다. 맞는 풀이는 여러 길로 가도 같은 답에 도착합니다. 틀린 풀이는 저마다 다른 곳에서 틀리기 때문에 답이 흩어집니다. 그래서 <strong>답이 모이는 곳이 정답일 가능성이 높습니다.</strong></p>
+
+<h3>test-time compute(추론 시점 연산)</h3>
+
+<p>모델을 다시 학습시키지 않고, 추론할 때 연산을 더 써서 품질을 올리는 방법을 통틀어 test-time compute라고 부릅니다. 다수결, best-of-N, 긴 추론(thinking) 모두 여기 속합니다. 엔지니어 입장에서 핵심 질문은 하나입니다. <strong>"연산을 얼마나 쓸지 누가, 어떻게 정하나?"</strong></p>
+
+<p>고정 N 다수결은 모든 질문에 같은 예산을 씁니다. 이걸 질문마다 다르게 쓰자는 흐름이 <strong>적응형(adaptive) 샘플링</strong>입니다. F2R 이전에도 시도가 있었습니다.</p>
+
+<ul>
+  <li><a href="https://arxiv.org/abs/2305.11860" target="_blank" rel="noopener">Adaptive-Consistency</a>(2023): 지금까지 모인 표를 보고 "최빈 답이 바뀌지 않을 확률"을 Beta 분포로 추정해, 임계값을 넘으면 멈춥니다. 샘플 예산을 최대 7.9배 줄이면서 평균 정확도 하락은 0.1% 미만이라고 보고했습니다.</li>
+  <li><a href="https://arxiv.org/abs/2401.10480" target="_blank" rel="noopener">ESC(Early-stopping Self-Consistency)</a>(2024): 샘플을 작은 창(window) 단위로 뽑고, 한 창 안의 답이 모두 같으면 멈춥니다. GSM8K에서 샘플 수를 80.1% 줄였다고 보고했습니다.</li>
+</ul>
+
+<p>둘 다 좋은 방법이지만 임계값이나 창 크기 같은 하이퍼파라미터가 있습니다. F2R은 이것마저 없앴습니다.</p>
+
+<h2 id="sec-3">3. F2R — 규칙은 딱 한 줄</h2>
+
+<figure class="fr-fig" role="img" aria-label="고정 다수결과 F2R의 흐름 비교. 위쪽 고정 다수결은 답 N개를 모두 뽑은 뒤 집계해 최빈 답을 낸다. 아래쪽 F2R은 첫 번째 42, 두 번째 17, 세 번째 42를 뽑는 순간 42가 두 번째로 나왔으므로 멈추고 42를 반환한다. m번째 반복 버전은 같은 답이 m번 나올 때까지 계속 뽑는다">
+<svg viewBox="0 0 800 400" xmlns="http://www.w3.org/2000/svg">
+  <text x="20" y="34" font-size="17" font-weight="700">① 고정 다수결 (N = 8)</text>
+  <g class="mono" font-size="15" text-anchor="middle">
+    <rect x="20" y="50" width="62" height="40" rx="7" fill="var(--fr-box)" stroke="var(--fr-slate)"/><text x="51" y="75">42</text>
+    <rect x="90" y="50" width="62" height="40" rx="7" fill="var(--fr-box)" stroke="var(--fr-slate)"/><text x="121" y="75">17</text>
+    <rect x="160" y="50" width="62" height="40" rx="7" fill="var(--fr-box)" stroke="var(--fr-slate)"/><text x="191" y="75">42</text>
+    <rect x="230" y="50" width="62" height="40" rx="7" fill="var(--fr-box)" stroke="var(--fr-slate)"/><text x="261" y="75">42</text>
+    <rect x="300" y="50" width="62" height="40" rx="7" fill="var(--fr-box)" stroke="var(--fr-slate)"/><text x="331" y="75">9</text>
+    <rect x="370" y="50" width="62" height="40" rx="7" fill="var(--fr-box)" stroke="var(--fr-slate)"/><text x="401" y="75">42</text>
+    <rect x="440" y="50" width="62" height="40" rx="7" fill="var(--fr-box)" stroke="var(--fr-slate)"/><text x="471" y="75">17</text>
+    <rect x="510" y="50" width="62" height="40" rx="7" fill="var(--fr-box)" stroke="var(--fr-slate)"/><text x="541" y="75">42</text>
+  </g>
+  <path d="M582 70 h40" stroke="var(--fr-slate)" stroke-width="2" marker-end="url(#fr-a1)"/>
+  <rect x="630" y="50" width="150" height="40" rx="7" fill="none" stroke="var(--fr-sky)" stroke-width="2"/>
+  <text x="705" y="75" font-size="14" text-anchor="middle">집계 → 42 (5표)</text>
+  <text x="20" y="118" font-size="13" fill="var(--fr-slate)">질문이 쉽든 어렵든 늘 8번 호출합니다. 위 예에서는 3번째에서 이미 답이 보였습니다.</text>
+
+  <text x="20" y="178" font-size="17" font-weight="700">② F2R (m = 2): 같은 답이 처음 두 번 나오면 멈춤</text>
+  <g class="mono" font-size="15" text-anchor="middle">
+    <rect x="20" y="194" width="62" height="40" rx="7" fill="var(--fr-teal)" opacity=".22" stroke="var(--fr-teal)" stroke-width="2"/><text x="51" y="219">42</text>
+    <rect x="90" y="194" width="62" height="40" rx="7" fill="var(--fr-box)" stroke="var(--fr-slate)"/><text x="121" y="219">17</text>
+    <rect x="160" y="194" width="62" height="40" rx="7" fill="var(--fr-teal)" opacity=".22" stroke="var(--fr-teal)" stroke-width="2"/><text x="191" y="219">42</text>
+  </g>
+  <path d="M51 238 C 51 262, 191 262, 191 238" fill="none" stroke="var(--fr-teal)" stroke-width="2" stroke-dasharray="5 4"/>
+  <text x="121" y="276" font-size="13" text-anchor="middle" fill="var(--fr-teal)">첫 반복!</text>
+  <path d="M232 214 h40" stroke="var(--fr-amber)" stroke-width="3" marker-end="url(#fr-a2)"/>
+  <rect x="280" y="194" width="170" height="40" rx="7" fill="none" stroke="var(--fr-amber)" stroke-width="2"/>
+  <text x="365" y="219" font-size="14" text-anchor="middle">STOP → 42 (3회)</text>
+  <g opacity=".35" class="mono" font-size="15" text-anchor="middle">
+    <rect x="470" y="194" width="62" height="40" rx="7" fill="none" stroke="var(--fr-slate)" stroke-dasharray="4 4"/>
+    <rect x="540" y="194" width="62" height="40" rx="7" fill="none" stroke="var(--fr-slate)" stroke-dasharray="4 4"/>
+    <rect x="610" y="194" width="62" height="40" rx="7" fill="none" stroke="var(--fr-slate)" stroke-dasharray="4 4"/>
+    <rect x="680" y="194" width="62" height="40" rx="7" fill="none" stroke="var(--fr-slate)" stroke-dasharray="4 4"/>
+  </g>
+  <text x="606" y="256" font-size="13" text-anchor="middle" fill="var(--fr-slate)">호출하지 않음 (비용 0)</text>
+
+  <text x="20" y="320" font-size="17" font-weight="700">③ F2R<tspan baseline-shift="sub" font-size="12">m</tspan>: 같은 답이 m번 나올 때까지</text>
+  <text x="20" y="348" font-size="14">m = 2 → 가장 싸고 빠름 · m = 5 → 64표 다수결과 거의 같은 정확도 · m → ∞ → 다수결과 같아짐</text>
+  <text x="20" y="376" font-size="13" fill="var(--fr-slate)">상한(cap)에 닿을 때까지 반복이 없으면, 지금까지 뽑은 것 중 최빈 답을 돌려줍니다.</text>
+  <defs>
+    <marker id="fr-a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10z" fill="var(--fr-slate)"/></marker>
+    <marker id="fr-a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10z" fill="var(--fr-amber)"/></marker>
+  </defs>
+</svg>
+<figcaption>그림 1. 고정 다수결은 정해진 횟수를 다 채우고, F2R은 같은 답이 처음 반복되는 순간 멈춥니다. m을 키우면 다수결에 가까워집니다.</figcaption>
+</figure>
+
+<p>알고리즘을 말로 풀면 이렇습니다.</p>
+
+<ol>
+  <li>모델에게 한 번 묻고 최종 답을 뽑습니다.</li>
+  <li>답을 <strong>정규화</strong>해서(소문자, 공백·쉼표 제거, 숫자 형식 통일 등) 키로 만듭니다.</li>
+  <li>그 키가 이미 나온 적 있으면 멈추고 그 답을 반환합니다.</li>
+  <li>아니면 1번으로 돌아갑니다. 상한에 닿으면 지금까지의 최빈 답을 반환합니다.</li>
+</ol>
+
+<p>논문은 이를 <strong>m번째 반복</strong>으로 일반화합니다. 같은 답이 m번 나올 때까지 뽑는 것입니다. 원래 F2R은 m=2이고, m이 커질수록 일반 다수결에 가까워집니다. m 하나만 돌리면 "싸고 빠르게"와 "정확하게" 사이를 고를 수 있습니다.</p>
+
+<h2 id="sec-4">4. 왜 통할까 — 생일 문제로 보는 직관</h2>
+
+<p>"두 번 나왔다고 그게 정답이라는 보장이 있나?" 당연히 드는 의문입니다. 답은 <strong>요즘 모델의 답 분포가 한쪽으로 크게 쏠려 있다</strong>는 데 있습니다.</p>
+
+<h3>쏠린 분포에서는 반복이 금방 온다</h3>
+
+<p>"교실에 몇 명이 있어야 생일이 같은 두 사람이 나올까?"라는 생일 문제를 떠올려 보세요. 생일이 365일에 고르게 퍼져 있어도 23명이면 확률이 50%를 넘습니다. 그런데 LLM의 답은 고르게 퍼져 있지 않습니다. 쉬운 질문이면 90% 확률로 같은 답이 나옵니다. 이러면 2~3번 만에 반복이 생깁니다.</p>
+
+<p>논문은 이를 식으로 보입니다. 두 번 뽑은 답이 서로 같을 확률을 <code>P₂</code>(각 답 확률의 제곱합)라고 하면, 멈출 때까지의 평균 호출 수는 다음을 넘지 않습니다.</p>
+
+<blockquote><code>E[T] ≤ 2 / √P₂</code> — 가장 흔한 답의 확률을 <code>p₁</code>이라 하면 <code>E[T] ≤ 2 / p₁</code>이기도 합니다.</blockquote>
+
+<p>예를 들어 최빈 답의 확률이 50%면 평균 4회를 넘지 않습니다. 확률이 높을수록 더 빨리 멈춥니다. 반대로 상한까지 갈 확률은 기하급수적으로 줄어듭니다. 논문에 따르면 <code>P₂ = 0.2</code>일 때 64회 상한에 닿을 확률은 10<sup>-6</sup> 미만입니다.</p>
+
+<h3>먼저 두 번 나오는 쪽은 대개 1등이다</h3>
+
+<p>두 답 A, B만 경쟁한다고 해 봅시다. A가 나올 확률이 B보다 높다면, 두 번째 A가 두 번째 B보다 먼저 나올 가능성이 높습니다. 논문은 A의 몫을 <code>u</code>라 할 때 A가 먼저 두 번 나올 확률이 <code>u²(3 − 2u)</code>라고 계산합니다. <code>u = 0.7</code>이면 약 78%입니다. 한 표만 뽑아 쓰는 pass@1(70%)보다 높습니다.</p>
+
+<p>직접 확인해 보는 게 가장 빠릅니다. 아래 표는 이 글을 쓰며 돌린 시뮬레이션 결과입니다(각 2만 번 반복). "최빈 답과 일치"는 F2R의 답이 모델이 가장 자주 내는 답, 곧 무한 다수결의 답과 같았던 비율입니다.</p>
+
+<div class="fr-table-wrap">
+<table class="fr-table">
+  <thead><tr><th>상황(답 분포)</th><th>m</th><th>평균 호출 수</th><th>최빈 답과 일치</th></tr></thead>
+  <tbody>
+    <tr><td rowspan="2">쉬운 질문 (90% / 5% / 5%)</td><td>2</td><td class="num">2.20</td><td class="num">98.5%</td></tr>
+    <tr><td>5</td><td class="num">5.56</td><td class="num">100.0%</td></tr>
+    <tr><td rowspan="2">보통 질문 (60% / 25% / 15%)</td><td>2</td><td class="num">2.68</td><td class="num">73.2%</td></tr>
+    <tr><td>5</td><td class="num">7.97</td><td class="num">89.4%</td></tr>
+    <tr><td rowspan="2">어려운 질문 (35% / 30% / 20% / 15%)</td><td>2</td><td class="num">3.14</td><td class="num">41.1%</td></tr>
+    <tr><td>5</td><td class="num">10.90</td><td class="num">51.2%</td></tr>
+  </tbody>
+</table>
+</div>
+
+<p>두 가지가 보입니다. 첫째, 쉬운 질문에서는 2번 남짓으로 거의 확실하게 다수결과 같은 답을 냅니다. 둘째, 분포가 평평한 어려운 질문에서는 F2R이 자주 엇갈립니다. 하지만 이런 질문은 다수결의 1등도 근소한 차이라서, 64번을 다 뽑아도 맞힐지 장담하기 어렵습니다. <strong>F2R은 이 "애매한 질문"에서 정확도를 조금 내주고, "쉬운 질문"에서 큰 비용을 아낍니다.</strong></p>
+
+<div class="fr-note">💡 <strong>핵심 직관</strong>: 고정 다수결은 이미 답이 정해진 쉬운 질문에도 끝까지 표를 셉니다. F2R은 질문의 난이도에 따라 예산이 저절로 달라집니다. 쉬우면 빨리 멈추고, 어려우면 조금 더 뽑습니다. 임계값을 정하지 않아도 질문 분포가 예산을 정합니다.</div>
+
+<h2 id="sec-5">5. 숫자로 보기 — 논문 결과 해부</h2>
+
+<p>실험 규모부터 보겠습니다. 수학(AIME 2024·2025, HMMT 등), 텍스트(GPQA-Diamond, MMLU-Pro, MedQA 등), 비전(ChartQAPro, TextVQA 등) 15개 벤치마크와 Qwen3·Qwen3.5·DeepSeek·gpt-oss 계열 8개 모델을 조합해 96쌍, 4,405문제를 썼습니다. 문제마다 64개 답을 미리 뽑아 두고, 모든 방법을 같은 풀에서 다시 집계했습니다. 그래서 방법 사이의 비교가 공정합니다.</p>
+
+<figure class="fr-fig" role="img" aria-label="방법별 평균 호출 수와 정확도 막대그래프. pass@1은 1회에 75.67퍼센트, F2R m=2는 2.64회에 79.82퍼센트, F2R m=5는 7.10회에 80.72퍼센트, 64표 다수결은 64회에 80.89퍼센트다">
+<svg viewBox="0 0 800 330" xmlns="http://www.w3.org/2000/svg">
+  <text x="20" y="30" font-size="16" font-weight="700">평균 호출 수 (막대) · 정확도 (오른쪽 숫자)</text>
+  <text x="20" y="52" font-size="12" fill="var(--fr-slate)">96개 모델–벤치마크 쌍 평균, 출처: arXiv:2612.08857 Table 2</text>
+  <g font-size="14">
+    <text x="150" y="98" text-anchor="end">pass@1</text>
+    <rect x="160" y="80" width="11" height="28" rx="3" fill="var(--fr-slate)"/>
+    <text x="180" y="99" class="mono" font-size="13">1</text>
+    <text x="780" y="99" text-anchor="end" font-weight="700">75.67%</text>
+
+    <text x="150" y="153" text-anchor="end">F2R (m=2)</text>
+    <rect x="160" y="135" width="29" height="28" rx="3" fill="var(--fr-teal)"/>
+    <text x="198" y="154" class="mono" font-size="13">2.64</text>
+    <text x="780" y="154" text-anchor="end" font-weight="700" fill="var(--fr-teal)">79.82%</text>
+
+    <text x="150" y="208" text-anchor="end">F2R (m=5)</text>
+    <rect x="160" y="190" width="78" height="28" rx="3" fill="var(--fr-sky)"/>
+    <text x="247" y="209" class="mono" font-size="13">7.10</text>
+    <text x="780" y="209" text-anchor="end" font-weight="700" fill="var(--fr-sky)">80.72%</text>
+
+    <text x="150" y="263" text-anchor="end">다수결 (64표)</text>
+    <rect x="160" y="245" width="520" height="28" rx="3" fill="var(--fr-rose)" opacity=".75"/>
+    <text x="670" y="264" text-anchor="end" class="mono" font-size="13" fill="#fff">64</text>
+    <text x="780" y="264" text-anchor="end" font-weight="700" fill="var(--fr-rose)">80.89%</text>
+  </g>
+  <text x="20" y="310" font-size="12" fill="var(--fr-slate)">막대 길이는 호출 수에 비례 (64회 = 520px). F2R은 4%의 호출로 다수결 향상분의 79.5%를 되찾습니다.</text>
+</svg>
+<figcaption>그림 2. 정확도 차이는 1%p 남짓인데 호출 수는 수십 배 차이 납니다. m=5는 64표 다수결과 0.17%p 차이입니다.</figcaption>
+</figure>
+
+<p>표로 정리하면 다음과 같습니다.</p>
+
+<div class="fr-table-wrap">
+<table class="fr-table">
+  <thead><tr><th>방법</th><th>평균 호출 수</th><th>정확도</th><th>메모</th></tr></thead>
+  <tbody>
+    <tr><td>pass@1</td><td class="num">1</td><td class="num">75.67%</td><td>한 번만 묻기</td></tr>
+    <tr><td><strong>F2R (m=2)</strong></td><td class="num">2.64</td><td class="num">79.82%</td><td>향상분의 79.5%를 비용 4%로</td></tr>
+    <tr><td>ESC</td><td class="num">4.39</td><td class="num">—</td><td>F2R보다 늘 늦게 멈춤 (구조상)</td></tr>
+    <tr><td><strong>F2R (m=5)</strong></td><td class="num">7.10</td><td class="num">80.72%</td><td>64표의 11% 호출</td></tr>
+    <tr><td>Adaptive-Consistency</td><td class="num">8.51~13.96</td><td class="num">—</td><td>임계값 0.90~0.98, 기본값 0.95에서 11.41회</td></tr>
+    <tr><td>다수결 (64표)</td><td class="num">64</td><td class="num">80.89%</td><td>기준선</td></tr>
+  </tbody>
+</table>
+</div>
+
+<p>몇 가지 더 볼 만한 결과가 있습니다.</p>
+
+<ul>
+  <li><strong>비슷한 비용의 고정 다수결보다 낫습니다.</strong> 3표 다수결은 F2R보다 더 많이 호출하고도 향상분의 48%만 되찾았습니다. 예산이 같을 때 "언제 멈출지"를 질문마다 정하는 게 그만큼 효과가 있다는 뜻입니다.</li>
+  <li><strong>ESC와의 관계가 깔끔합니다.</strong> ESC는 "창 안의 답이 전부 같을 때" 멈춥니다. 전부 같으면 당연히 반복이 있으니, F2R은 ESC보다 늦게 멈추는 일이 없습니다.</li>
+  <li><strong>어려운 문제에서도 버팁니다.</strong> pass@1 기준 가장 어려운 1/3에서 F2R은 3.85회에 43.05%를 냈습니다. 4표 다수결은 39.46%, 64표는 46.46%였습니다.</li>
+  <li><strong>정답 비교가 문자열이 아니어도 됩니다.</strong> text-to-SQL 벤치마크 BIRD에서는 SQL 문자열 대신 <em>실행 결과</em>를 반복 키로 썼습니다. F2R은 2.37회에 61.08%, 64표는 62.33%였습니다.</li>
+</ul>
+
+<h2 id="sec-6">6. 실전 — 파이썬으로 F2R 붙이기</h2>
+
+<p>이제 직접 만들어 보겠습니다. 외부 의존성 없이 돌아가는 코드입니다. 모델 호출은 <code>sample_fn</code> 하나로 분리해서, 실제로 쓸 때는 이 함수만 원하는 SDK 호출로 바꾸면 됩니다.</p>
+
+{{< highlight python >}}
+# f2r.py — First-to-Repeat 샘플링 (Python 3.10+, 외부 의존성 없음)
+import re
+from collections import Counter
+from typing import Callable, Optional
+
+def normalize(ans: str) -> str:
+    """답을 비교 가능한 키로 바꾼다. 'F2R의 품질 = 정규화의 품질'이다."""
+    s = ans.strip().lower()
+    s = re.sub(r"[\s,]", "", s)        # 공백·천 단위 쉼표 제거: "1, 000" → "1000"
+    s = s.rstrip(".")
+    try:                               # 숫자 형식 통일: "1000.0" → "1000"
+        return str(float(s)).rstrip("0").rstrip(".")
+    except ValueError:
+        return s
+
+def f2r(sample_fn: Callable[[], Optional[str]], m: int = 2, cap: int = 64):
+    """같은 답(키)이 m번 나올 때까지 하나씩 뽑는다.
+    sample_fn은 최종 답 문자열을, 파싱에 실패하면 None을 돌려준다."""
+    counts, calls = Counter(), 0
+    while calls < cap:
+        raw = sample_fn()
+        calls += 1
+        if raw is None:                # 파싱 실패는 예산만 쓰고 표가 되지 않는다
+            continue
+        key = normalize(raw)
+        counts[key] += 1
+        if counts[key] >= m:
+            return key, calls          # 첫 m번째 반복 → 즉시 멈춤
+    # 상한까지 반복이 없으면 지금까지의 최빈 답 (anytime 성질)
+    return (counts.most_common(1)[0][0] if counts else None), calls
+{{< /highlight >}}
+
+<p>4장의 표는 아래 시뮬레이터로 만들었습니다. 답 분포를 바꿔 가며 돌려 보면 감이 잘 잡힙니다.</p>
+
+{{< highlight python >}}
+import random
+
+def simulate(probs: dict, m=2, trials=20000, seed=0):
+    rng = random.Random(seed)
+    answers, weights = list(probs), list(probs.values())
+    sample = lambda: rng.choices(answers, weights)[0]   # 가짜 LLM
+    top = max(probs, key=probs.get)                     # 무한 다수결의 답
+    hit = total = 0
+    for _ in range(trials):
+        ans, n = f2r(sample, m=m)
+        hit += ans == top
+        total += n
+    return total / trials, hit / trials
+
+print(simulate({"42": .6, "41": .25, "7": .15}, m=2))  # 약 (2.68, 0.73)
+print(simulate({"42": .6, "41": .25, "7": .15}, m=5))  # 약 (7.97, 0.89)
+{{< /highlight >}}
+
+<h3>병렬로 뽑기 — 지연 시간 줄이기</h3>
+
+<p>하나씩 순서대로 부르면 호출 수는 최소지만, 지연 시간은 호출 수만큼 늘어납니다. 논문은 여기에 좋은 성질을 하나 보여 줍니다. <strong>b개씩 묶어 병렬로 뽑고, 묶음 안에서 순서대로 검사해 첫 반복에서 멈추면, 하나씩 뽑을 때와 똑같은 답이 나옵니다.</strong> 첫 반복이 몇 번째에서 생기는지는 묶음을 어디서 끊든 변하지 않기 때문입니다. 정확도는 그대로 두고 "호출 수"와 "왕복 횟수"를 맞바꾸는 셈입니다.</p>
+
+{{< highlight python >}}
+from concurrent.futures import ThreadPoolExecutor
+
+def f2r_batched(sample_fn, m=2, batch=4, cap=64):
+    counts, used, paid = Counter(), 0, 0
+    with ThreadPoolExecutor(max_workers=batch) as pool:
+        while paid < cap:
+            k = min(batch, cap - paid)
+            results = list(pool.map(lambda _: sample_fn(), range(k)))
+            paid += k                       # 실제로 비용을 낸 호출 수
+            for raw in results:             # 묶음 안에서는 "순서대로" 검사
+                used += 1
+                if raw is None:
+                    continue
+                key = normalize(raw)
+                counts[key] += 1
+                if counts[key] >= m:
+                    return key, used, paid  # used: 순차였다면 쓴 수, paid: 실제 비용
+    return (counts.most_common(1)[0][0] if counts else None), used, paid
+{{< /highlight >}}
+
+<p><code>used</code>와 <code>paid</code>를 따로 세는 데 주의하세요. 묶음의 두 번째에서 반복이 나와도 나머지 호출 비용은 이미 나갔습니다. 평균 2.64회 만에 멈추는 작업이라면 <code>batch=2~4</code> 정도가 현실적인 출발점입니다. 논문은 권장 묶음 크기를 따로 제시하지 않으니, 내 트래픽의 비용과 지연 목표로 정하면 됩니다.</p>
+
+<h3>내 서비스에 붙이기 — 판단 흐름</h3>
+
+<figure class="fr-fig" role="img" aria-label="F2R 적용 판단 흐름도. 첫 질문: 최종 답을 짧은 키로 뽑을 수 있는가. 아니오면 코드 생성이나 긴 글이므로 F2R 대신 검증기나 테스트, 심판 모델을 쓴다. 예라면 다음 질문: 같은 뜻의 답을 같은 키로 만들 수 있는가. 아니오면 정규화나 실행 결과 키부터 만든다. 예라면 다음 질문: 비용과 정확도 중 무엇이 더 중요한가. 비용이면 F2R m=2, 정확도면 F2R m=4~5, 둘 다 상한 cap을 둔다">
+<svg viewBox="0 0 800 420" xmlns="http://www.w3.org/2000/svg">
+  <g font-size="14" text-anchor="middle">
+    <rect x="230" y="16" width="340" height="50" rx="10" fill="var(--fr-box)" stroke="var(--fr-sky)" stroke-width="2"/>
+    <text x="400" y="38">최종 답을 짧은 키로 뽑을 수 있나?</text>
+    <text x="400" y="56" font-size="12" fill="var(--fr-slate)">(숫자, 보기 번호, 라벨, 엔티티, SQL 실행 결과…)</text>
+
+    <path d="M570 41 h70 v60" stroke="var(--fr-slate)" stroke-width="2" fill="none" marker-end="url(#fr-a3)"/>
+    <text x="610" y="32" font-size="12" fill="var(--fr-rose)">아니오</text>
+    <rect x="560" y="106" width="220" height="62" rx="10" fill="none" stroke="var(--fr-rose)" stroke-width="2"/>
+    <text x="670" y="130">F2R 부적합</text>
+    <text x="670" y="150" font-size="12" fill="var(--fr-slate)">코드·긴 글 → 테스트·검증기·심판</text>
+
+    <path d="M400 66 v40" stroke="var(--fr-slate)" stroke-width="2" marker-end="url(#fr-a3)"/>
+    <text x="415" y="92" font-size="12" text-anchor="start" fill="var(--fr-teal)">예</text>
+    <rect x="200" y="110" width="320" height="50" rx="10" fill="var(--fr-box)" stroke="var(--fr-sky)" stroke-width="2"/>
+    <text x="360" y="132">같은 뜻의 답이 같은 키가 되나?</text>
+    <text x="360" y="150" font-size="12" fill="var(--fr-slate)">"1,000" = "1000.0" = "천"?</text>
+
+    <path d="M200 135 h-60 v60" stroke="var(--fr-slate)" stroke-width="2" fill="none" marker-end="url(#fr-a3)"/>
+    <text x="165" y="126" font-size="12" fill="var(--fr-rose)">아니오</text>
+    <rect x="20" y="200" width="240" height="62" rx="10" fill="none" stroke="var(--fr-amber)" stroke-width="2"/>
+    <text x="140" y="224">정규화부터 만들기</text>
+    <text x="140" y="244" font-size="12" fill="var(--fr-slate)">형식 통일 · 실행 결과를 키로</text>
+    <path d="M260 231 h60 v-60" stroke="var(--fr-amber)" stroke-width="2" fill="none" stroke-dasharray="5 4" marker-end="url(#fr-a3)"/>
+
+    <path d="M400 160 v80" stroke="var(--fr-slate)" stroke-width="2" marker-end="url(#fr-a3)"/>
+    <text x="415" y="206" font-size="12" text-anchor="start" fill="var(--fr-teal)">예</text>
+    <rect x="270" y="244" width="260" height="50" rx="10" fill="var(--fr-box)" stroke="var(--fr-sky)" stroke-width="2"/>
+    <text x="400" y="274">무엇이 더 중요한가?</text>
+
+    <path d="M330 294 l-90 50" stroke="var(--fr-slate)" stroke-width="2" marker-end="url(#fr-a3)"/>
+    <path d="M470 294 l90 50" stroke="var(--fr-slate)" stroke-width="2" marker-end="url(#fr-a3)"/>
+    <text x="270" y="318" font-size="12" fill="var(--fr-slate)">비용·지연</text>
+    <text x="535" y="318" font-size="12" fill="var(--fr-slate)">정확도</text>
+    <rect x="90" y="348" width="250" height="56" rx="10" fill="var(--fr-teal)" opacity=".15" stroke="var(--fr-teal)" stroke-width="2"/>
+    <text x="215" y="372" font-weight="700">F2R m=2</text>
+    <text x="215" y="392" font-size="12" fill="var(--fr-slate)">평균 2~3회, cap 필수</text>
+    <rect x="460" y="348" width="250" height="56" rx="10" fill="var(--fr-sky)" opacity=".15" stroke="var(--fr-sky)" stroke-width="2"/>
+    <text x="585" y="372" font-weight="700">F2R m=4~5</text>
+    <text x="585" y="392" font-size="12" fill="var(--fr-slate)">64표에 근접, cap 필수</text>
+  </g>
+  <defs>
+    <marker id="fr-a3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10z" fill="var(--fr-slate)"/></marker>
+  </defs>
+</svg>
+<figcaption>그림 3. F2R을 붙이기 전에 확인할 세 가지. 핵심은 "답을 비교 가능한 키로 만들 수 있는가"입니다.</figcaption>
+</figure>
+
+<p>실제 적용 예를 몇 가지 들어 보겠습니다.</p>
+
+<ul>
+  <li><strong>분류·라벨링 파이프라인</strong>: 티켓 분류, 감정 분류처럼 라벨이 정해진 작업입니다. 답 공간이 작아 반복이 매우 빨리 옵니다. 논문에서도 객관식 텍스트는 평균 2.29회로 가장 빨랐습니다.</li>
+  <li><strong>수치 추출·계산</strong>: 문서에서 금액을 뽑거나 계산 결과를 내는 경우입니다. 숫자 정규화만 잘하면 바로 쓸 수 있습니다. 자유형 수학 답은 평균 3.18회로 조금 늘어납니다.</li>
+  <li><strong>text-to-SQL</strong>: SQL 문자열은 같은 뜻도 다르게 쓰입니다. BIRD 실험처럼 <em>실행 결과 집합</em>을 키로 쓰세요. 에러·타임아웃·빈 결과는 예산만 쓰고 반복 후보가 되지 않게 처리합니다.</li>
+  <li><strong>에이전트의 결정 단계</strong>: "다음에 어떤 도구를 쓸까?"처럼 선택지가 정해진 결정이라면, 도구 이름을 키로 삼아 F2R을 쓸 수 있습니다. 단, 이건 논문이 실험한 범위 밖이니 내 eval로 먼저 확인하세요.</li>
+</ul>
+
+<h2 id="sec-7">7. 흔한 실수 · 팁</h2>
+
+<div class="fr-warn">⚠️ <strong>실수 1 — 정규화를 대충 한다.</strong> F2R은 "같은 답"을 키 일치로 판단합니다. <code>"1,000"</code>과 <code>"1000.0"</code>이 다른 키가 되면, 맞는 답끼리 표가 갈라져 반복이 늦어지고 엉뚱한 답이 먼저 반복될 수 있습니다. 논문도 소문자화, 공백·구두점·단위 제거, 숫자 형식 통일을 거친 뒤 일치 여부를 봤습니다. 또 이 정규화가 "처음 일치하면 멈춘다"는 규칙과 어떻게 상호작용하는지는 분석하지 않았다고 한계로 밝혔습니다. 정규화 함수는 반드시 테스트 케이스로 검증하세요.</div>
+
+<div class="fr-warn">⚠️ <strong>실수 2 — 코드나 긴 글에 그대로 쓴다.</strong> 답 공간이 사실상 무한하면 똑같은 답이 두 번 나오는 일이 드뭅니다. 결국 상한까지 뽑게 되고 F2R의 장점이 사라집니다. 논문도 코드 생성이나 긴 글에는 맞지 않는다고 명시합니다. 이런 작업에는 테스트 실행, 검증기, LLM 심판처럼 다른 선택 방법이 필요합니다.</div>
+
+<div class="fr-warn">⚠️ <strong>실수 3 — 상한(cap)을 안 둔다.</strong> 반복이 오지 않을 확률은 기하급수적으로 줄지만 0은 아닙니다. 상한이 없으면 드물게 비용이 폭주합니다. 상한에 닿으면 지금까지의 최빈 답을 돌려주도록 하세요. 상한에 닿은 비율 자체도 좋은 모니터링 지표입니다.</div>
+
+<div class="fr-warn">⚠️ <strong>실수 4 — 온도를 0으로 둔다.</strong> 온도 0이면 매번 거의 같은 답이 나오니 2회 만에 멈추지만, 다수결의 이점도 사라집니다. "한 번 묻기"를 두 번 하는 셈입니다. 논문 실험에서도 8개 중 6개 모델이 온도 1.0으로 샘플링했습니다. 모델 제공자의 권장 샘플링 설정을 따르세요.</div>
+
+<div class="fr-warn">⚠️ <strong>실수 5 — 파싱 실패를 답으로 센다.</strong> "답을 찾을 수 없음", 빈 문자열 같은 실패 응답을 하나의 답으로 세면, 실패가 두 번 나오는 순간 "실패"를 정답으로 반환합니다. 파싱 실패는 예산만 쓰고 표로 세지 않아야 합니다(위 코드의 <code>None</code> 처리). 파싱 실패율이 <code>π</code>면 평균 호출 수는 대략 <code>1/(1−π)</code>배로 늘어납니다.</div>
+
+<p>덧붙여 실무 팁 몇 가지입니다.</p>
+
+<ul>
+  <li><strong>멈춘 횟수를 난이도 신호로 쓰세요.</strong> 2회 만에 멈춘 질문과 상한까지 간 질문은 성격이 다릅니다. 후자는 사람 검토로 넘기거나, 더 큰 모델로 다시 묻는 라우팅 신호로 쓸 수 있습니다.</li>
+  <li><strong>m은 eval로 고르세요.</strong> 내 데이터셋에서 m=2, 3, 5를 돌려 "정확도 vs 평균 호출 수" 곡선을 그려 보면 적당한 지점이 보입니다.</li>
+  <li><strong>프롬프트 캐시를 활용하세요.</strong> 같은 프롬프트를 여러 번 보내므로, 공통 prefix가 캐시되는 API라면 입력 비용이 크게 줄어듭니다.</li>
+  <li><strong>"샘플은 독립"이라는 가정을 기억하세요.</strong> 논문의 이론은 각 샘플이 독립이라고 가정합니다. 한 대화 안에서 이전 답을 보여 주며 다시 묻는 식이면 이 가정이 깨집니다. 매번 새 요청으로 보내세요.</li>
+</ul>
+
+<h2 id="sec-8">8. 마무리 (TL;DR)</h2>
+
+<ul>
+  <li>다수결(self-consistency)은 LLM 정확도를 올리는 검증된 방법이지만, 고정 N회 호출은 쉬운 질문에 비용을 낭비합니다.</li>
+  <li><strong>F2R</strong>: 답을 하나씩 뽑다가 같은 답이 처음 두 번 나오면 멈춥니다. 하이퍼파라미터, 신뢰도 추정, 학습이 모두 필요 없습니다.</li>
+  <li>15개 벤치마크·8개 모델 평균 <strong>2.64회</strong>에 멈추고, 64표 다수결 향상분의 <strong>79.5%</strong>를 <strong>4% 비용</strong>으로 되찾았습니다. m=5면 호출 11%로 64표와 0.17%p 차이입니다.</li>
+  <li>통하는 이유는 요즘 모델의 답 분포가 쏠려 있기 때문입니다. 평균 호출 수는 <code>2/√P₂</code>를 넘지 않습니다.</li>
+  <li>성패는 <strong>정규화</strong>에 달려 있습니다. 같은 뜻이 같은 키가 되게 만들고, 필요하면 실행 결과를 키로 쓰세요.</li>
+  <li>코드·긴 글처럼 답 공간이 열린 작업에는 맞지 않습니다. 상한(cap)은 항상 두고, 파싱 실패는 표로 세지 마세요.</li>
+  <li>묶음 병렬 샘플링을 써도 답은 같습니다. 비용과 지연 사이에서 묶음 크기를 고르면 됩니다.</li>
+</ul>
+
+<h2 id="sec-9">9. 참고 자료</h2>
+
+<ul>
+  <li><a href="https://arxiv.org/abs/2612.08857" target="_blank" rel="noopener">First-to-Repeat Sampling (F2R): Adaptive Majority Voting at a Fraction of the Cost — Bar Alon, Din Alon, Lior Wolf, arXiv:2612.08857 (2026-12-05)</a></li>
+  <li><a href="https://arxiv.org/html/2612.08857" target="_blank" rel="noopener">위 논문의 HTML 버전 (Table 2, 한계, BIRD 실험, 부록 정규화 설명)</a></li>
+  <li><a href="https://trendoday.com/hugging-face/papers/2026/12/09" target="_blank" rel="noopener">HF Daily Papers 2026-12-09 순위 기록 — trendoday (F2R 등재)</a></li>
+  <li><a href="https://arxivsignals.io/papers/2612.08857" target="_blank" rel="noopener">ArXivSignals — F2R 논문 페이지</a></li>
+  <li><a href="https://arxiv.org/abs/2203.11171" target="_blank" rel="noopener">Self-Consistency Improves Chain of Thought Reasoning in Language Models — Wang et al., arXiv:2203.11171</a></li>
+  <li><a href="https://arxiv.org/abs/2305.11860" target="_blank" rel="noopener">Let's Sample Step by Step: Adaptive-Consistency for Efficient Reasoning and Coding with LLMs — Aggarwal et al., arXiv:2305.11860</a></li>
+  <li><a href="https://arxiv.org/abs/2401.10480" target="_blank" rel="noopener">Escape Sky-high Cost: Early-stopping Self-Consistency for Multi-step Reasoning — Li et al., arXiv:2401.10480</a></li>
+  <li>🇰🇷 <a href="/posts/reasoning-effort-thinking-budget/">추론 노력(reasoning effort)과 thinking 예산 — 이 블로그의 이전 글</a></li>
+  <li>🇰🇷 <a href="/posts/agent-uncertainty-abstention/">에이전트의 불확실성과 답변 보류 — 이 블로그의 이전 글</a></li>
+  <li>🇰🇷 <a href="/posts/prompt-caching-cache-aware-agents/">프롬프트 캐싱과 캐시를 의식하는 에이전트 — 이 블로그의 이전 글</a></li>
+  <li>🇰🇷 <a href="/posts/verifier-engineering-ai-output/">검증기 엔지니어링 — 이 블로그의 이전 글</a></li>
+</ul>

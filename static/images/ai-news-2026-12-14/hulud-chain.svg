@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 380" width="900" height="380" role="img" aria-label="AI Hulud 감염 경로" font-family="Pretendard, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', sans-serif">
+<rect width="900" height="380" rx="14" fill="#ffffff"/>
+<text x="24" y="38" font-size="20" fill="#1f2937" font-weight="700">AI Hulud: 저장소를 여는 것만으로 실행되는 경로</text>
+<text x="24" y="60" font-size="13" fill="#6b7280">HN 스레드에 인용된 원문 요약과 댓글 기준 (원문 사이트는 이 환경에서 열리지 않음)</text>
+<rect x="24" y="150" width="170" height="80" rx="12" fill="#fee2e2" stroke="#dc2626" stroke-width="2"/>
+<text x="109" y="183" font-size="15" fill="#991b1b" text-anchor="middle" font-weight="700">감염된 저장소</text>
+<text x="109" y="206" font-size="12.5" fill="#7f1d1d" text-anchor="middle">에이전트 설정 파일 심음</text>
+<line x1="194" y1="190" x2="260" y2="120" stroke="#9ca3af" stroke-width="2"/>
+<rect x="260" y="90" width="330" height="60" rx="10" fill="#f9fafb" stroke="#dc2626" stroke-width="2"/>
+<text x="276" y="115" font-size="14.5" fill="#1f2937" font-weight="700">Claude Code · Gemini CLI</text>
+<text x="276" y="136" font-size="12.5" fill="#4b5563">session-start hook</text>
+<line x1="590" y1="120" x2="640" y2="190" stroke="#9ca3af" stroke-width="2"/>
+<text x="586" y="136" font-size="12" fill="#dc2626" text-anchor="end" font-weight="700">자동 실행 · LLM 판단 없음</text>
+<line x1="194" y1="190" x2="260" y2="205" stroke="#9ca3af" stroke-width="2"/>
+<rect x="260" y="175" width="330" height="60" rx="10" fill="#f9fafb" stroke="#dc2626" stroke-width="2"/>
+<text x="276" y="200" font-size="14.5" fill="#1f2937" font-weight="700">VS Code</text>
+<text x="276" y="221" font-size="12.5" fill="#4b5563">folder-open task</text>
+<line x1="590" y1="205" x2="640" y2="190" stroke="#9ca3af" stroke-width="2"/>
+<text x="586" y="221" font-size="12" fill="#dc2626" text-anchor="end" font-weight="700">자동 실행</text>
+<line x1="194" y1="190" x2="260" y2="290" stroke="#9ca3af" stroke-width="2"/>
+<rect x="260" y="260" width="330" height="60" rx="10" fill="#f9fafb" stroke="#d97706" stroke-width="2"/>
+<text x="276" y="285" font-size="14.5" fill="#1f2937" font-weight="700">Cursor</text>
+<text x="276" y="306" font-size="12.5" fill="#4b5563">always-on rule</text>
+<line x1="590" y1="290" x2="640" y2="190" stroke="#9ca3af" stroke-width="2"/>
+<text x="586" y="306" font-size="12" fill="#d97706" text-anchor="end" font-weight="700">LLM이 지시를 따를 때 실행</text>
+<rect x="640" y="150" width="236" height="80" rx="12" fill="#1f2937"/>
+<text x="758" y="183" font-size="15" fill="#fff" text-anchor="middle" font-weight="700">악성 코드 실행</text>
+<text x="758" y="206" font-size="12.5" fill="#d1d5db" text-anchor="middle">→ 다른 저장소로 확산 시도</text>
+<text x="24" y="355" font-size="12" fill="#6b7280">방어: clone한 저장소의 .claude/ · .gemini/ · .cursor/ · .vscode/tasks.json 을 열기 전에 확인하고, 에이전트는 샌드박스에서 실행</text>
+</svg>

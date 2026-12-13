@@ -2188,3 +2188,13 @@
 {"date":"2026-12-13","type":"visual","path":"/images/ai-news-2026-12-13/change-map.svg","topic":"오늘의 AI 변화 지도","source":"generated"}
 {"date":"2026-12-13","type":"visual","path":"/images/ai-news-2026-12-13/posthog-chain.svg","topic":"posthog 침해 경로와 유출 키","source":"generated"}
 {"date":"2026-12-13","type":"visual","path":"/images/ai-news-2026-12-13/hn-ranking.svg","topic":"AI 관련 HN 화제 글 순위","source":"generated"}
+{"date":"2026-12-14","type":"model","source":"https://huggingface.co/ACE-Music/ACE-Music-V1-Flash","topic":"ace music v1 flash open weight text-to-song looped transformer qwen3.5 2b 10min 48khz wildsongbench 83.28 hn 39/64","vendor":"ACE Music"}
+{"date":"2026-12-14","type":"agent","source":"https://github.com/Exploit-Garbage/Plumb","topic":"plumb codex cli 51 agents conductor zero-day research falsifier expert-trace 369 stars","version":"v1.0.0"}
+{"date":"2026-12-14","type":"agent","source":"https://github.com/sahenjp/RustXNG","topic":"rustxng rust searxng metasearch mcp search read_page scrape_page clean profile 110 stars","version":"v0.40.1"}
+{"date":"2026-12-14","type":"global","source":"https://www.air.security/blog-posts/ai-hulud","topic":"ai hulud worm agent config session-start hook cursor rule vscode folder-open task hn 82/42","company":"AIR Security","category":"security"}
+{"date":"2026-12-14","type":"social","source":"https://news.ycombinator.com/item?id=50872677","topic":"opus sonnet break skill rules superpowers deterministic gates hooks","handle":"hn","platform":"x","popularity":"HN 66 points / 46 comments","watchlist":false}
+{"date":"2026-12-14","type":"social","source":"https://news.ycombinator.com/item?id=50878383","topic":"a language for nobody armin ronacher languages for agents","handle":"hn","platform":"x","popularity":"HN 43 points / 17 comments","watchlist":false}
+{"date":"2026-12-14","type":"social","source":"https://news.ycombinator.com/item?id=50876719","topic":"ask hn complex software system with claude verification workflows hooks tests","handle":"hn","platform":"x","popularity":"HN 38 points / 67 comments","watchlist":false}
+{"date":"2026-12-14","type":"visual","path":"/images/ai-news-2026-12-14/change-map.svg","topic":"오늘의 AI 변화 지도","source":"generated"}
+{"date":"2026-12-14","type":"visual","path":"/images/ai-news-2026-12-14/hulud-chain.svg","topic":"AI Hulud 감염 경로","source":"generated"}
+{"date":"2026-12-14","type":"visual","path":"/images/ai-news-2026-12-14/hn-ranking.svg","topic":"에이전트 관련 HN 화제 글 순위","source":"generated"}

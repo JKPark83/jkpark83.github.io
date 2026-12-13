@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 330" width="900" height="330" role="img" aria-label="에이전트 관련 HN 화제 글 순위" font-family="Pretendard, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', sans-serif">
+<rect width="900" height="330" rx="14" fill="#ffffff"/>
+<text x="24" y="38" font-size="20" fill="#1f2937" font-weight="700">에이전트 관련 HN 화제 글 — 12/13 07:00 KST 이후</text>
+<text x="24" y="60" font-size="13" fill="#6b7280">막대 = HN 점수, 괄호 = 댓글 수 · 출처: HN Algolia API (12/13 22시 UTC 조회)</text>
+<text x="290" y="105" font-size="13.5" fill="#1f2937" text-anchor="end">AI Hulud (에이전트 노린 웜)</text>
+<rect x="302" y="87" width="420.0" height="26" rx="5" fill="#7c3aed" opacity="0.95"/>
+<text x="730.0" y="105" font-size="13.5" fill="#1f2937" font-weight="700">82점 (42)</text>
+<text x="290" y="151" font-size="13.5" fill="#1f2937" text-anchor="end">Opus·Sonnet의 skill 규칙 위반</text>
+<rect x="302" y="133" width="338.0" height="26" rx="5" fill="#7c3aed" opacity="0.83"/>
+<text x="648.0" y="151" font-size="13.5" fill="#1f2937" font-weight="700">66점 (46)</text>
+<text x="290" y="197" font-size="13.5" fill="#1f2937" text-anchor="end">A Language for Nobody</text>
+<rect x="302" y="179" width="220.2" height="26" rx="5" fill="#7c3aed" opacity="0.71"/>
+<text x="530.2" y="197" font-size="13.5" fill="#1f2937" font-weight="700">43점 (17)</text>
+<text x="290" y="243" font-size="13.5" fill="#1f2937" text-anchor="end">ACE Music V1 Flash</text>
+<rect x="302" y="225" width="199.8" height="26" rx="5" fill="#7c3aed" opacity="0.59"/>
+<text x="509.8" y="243" font-size="13.5" fill="#1f2937" font-weight="700">39점 (64)</text>
+<text x="290" y="289" font-size="13.5" fill="#1f2937" text-anchor="end">Ask HN: Claude로 복잡한 시스템?</text>
+<rect x="302" y="271" width="194.6" height="26" rx="5" fill="#7c3aed" opacity="0.47"/>
+<text x="504.6" y="289" font-size="13.5" fill="#1f2937" font-weight="700">38점 (67)</text>
+</svg>

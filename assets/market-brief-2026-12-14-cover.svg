@@ -1,0 +1,32 @@
+<svg viewBox="0 0 1200 630" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="12월 14일 마켓 브리핑 표지. 비트코인 12월 12일 일봉이 47,602달러로 전환선 47,400달러 위에서 마감해 가격 조건이 채워졌지만, ETF 자금 조건은 아직입니다. 코인 심리 7, 주식 심리 24입니다. 나스닥과 비트코인 모두 관망을 유지합니다">
+  <defs>
+    <linearGradient id="mbcov1214-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#101723"/>
+      <stop offset="1" stop-color="#12201a"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="630" fill="url(#mbcov1214-bg)"/>
+  <text x="80" y="120" font-family="sans-serif" font-size="44" font-weight="700" fill="#e2e8f0">마켓 브리핑</text>
+  <text x="80" y="168" font-family="sans-serif" font-size="22" fill="#94a3b8">2026.12.14 · 나스닥 &amp; 비트코인 5분 요약 · 월요일판</text>
+  <text x="80" y="210" font-family="sans-serif" font-size="20" fill="#fde68a">비트코인 매수 조건 두 개 중 하나가 채워졌습니다 — 남은 건 ETF 자금입니다</text>
+  <g transform="translate(90,280)">
+    <text x="220" y="0" text-anchor="middle" font-family="sans-serif" font-size="22" font-weight="700" fill="#e2e8f0">주식 — 새 주 개장 전</text>
+    <rect x="30" y="40" width="180" height="150" rx="10" fill="#ef4444" opacity="0.16"/>
+    <text x="120" y="100" text-anchor="middle" font-family="sans-serif" font-size="25" font-weight="700" fill="#fca5a5">23,588</text>
+    <text x="120" y="132" text-anchor="middle" font-family="sans-serif" font-size="17" fill="#fecaca">금요일 종가 · 심리 24</text>
+    <rect x="240" y="40" width="180" height="150" rx="10" fill="#eab308" opacity="0.18"/>
+    <text x="330" y="100" text-anchor="middle" font-family="sans-serif" font-size="25" font-weight="700" fill="#facc15">나스닥 관망</text>
+    <text x="330" y="132" text-anchor="middle" font-family="sans-serif" font-size="17" fill="#fef08a">유지 · 오라클 대기</text>
+  </g>
+  <g transform="translate(620,280)">
+    <text x="220" y="0" text-anchor="middle" font-family="sans-serif" font-size="22" font-weight="700" fill="#e2e8f0">코인 — 가격 조건 충족</text>
+    <rect x="30" y="40" width="180" height="150" rx="10" fill="#22c55e" opacity="0.16"/>
+    <text x="120" y="100" text-anchor="middle" font-family="sans-serif" font-size="25" font-weight="700" fill="#86efac">BTC 47,850</text>
+    <text x="120" y="132" text-anchor="middle" font-family="sans-serif" font-size="17" fill="#bbf7d0">12/12 종가 47,602 · 심리 7</text>
+    <rect x="240" y="40" width="180" height="150" rx="10" fill="#eab308" opacity="0.18"/>
+    <text x="330" y="100" text-anchor="middle" font-family="sans-serif" font-size="25" font-weight="700" fill="#facc15">비트코인 관망</text>
+    <text x="330" y="132" text-anchor="middle" font-family="sans-serif" font-size="17" fill="#fef08a">조건 1/2 · ETF 확인 대기</text>
+  </g>
+  <text x="80" y="560" font-family="sans-serif" font-size="18" fill="#64748b">오늘 09시 주간 마감 · 화요일 오라클 실적 · 12/16 소매판매 · 12/17 마이크론 실적</text>
+  <text x="80" y="596" font-family="sans-serif" font-size="16" fill="#475569">본 글은 정보 제공 목적이며 투자 자문이 아닙니다</text>
+</svg>

@@ -1,0 +1,527 @@
+---
+title: "모델은 결정하고, 런타임은 기억한다 — Perdura로 배우는 '런타임이 소유하는 에이전트 상태'"
+date: 2026-12-15T07:30:00+09:00
+draft: false
+tags: ["AI", "LLM", "에이전트", "하네스", "agent state", "CodeAct", "durable execution", "Perdura", "persistent agents", "AI 엔지니어링"]
+categories: ["AI 엔지니어링"]
+summary: "대부분의 에이전트 하네스는 지난 일을 transcript에 텍스트로 쌓아 두고, 모델이 매 스텝 그걸 다시 읽어 '지금 상황'을 추론하게 합니다. 12월 3일 arXiv에 올라온 Perdura는 역할을 나눕니다. 결정은 모델이, 상태는 런타임이 맡습니다. 런타임은 실행 원장·영속 네임스페이스·작업 수명주기 세 가지를 저장하고 모델에게는 그 요약(프로젝션)만 보여 줍니다. 상태 장치를 하나씩 빼 보면 점수는 그대로인데 비용이 11~38% 늘었습니다. 이번 주 LangChain이 '지속형 에이전트(persistent agents)'를 밀면서 함께 화제가 된 이 설계를, transcript의 세 가지 실패와 '응답이 사라진 송금' 같은 장애 시나리오, 파이썬 미니 런타임 구현으로 풀어 봅니다."
+ShowToc: false
+cover:
+  image: "runtime-owned-agent-state-perdura-cover.svg"
+  alt: "커버 그림. 왼쪽은 길게 쌓인 transcript를 모델이 매번 다시 읽는 모습, 오른쪽은 런타임이 원장·네임스페이스·작업 세 칸으로 상태를 보관하고 요약만 보여 주는 모습"
+  caption: "transcript를 다시 읽는 대신, 런타임이 상태를 쥐고 모델에게는 요약만 보여 줍니다 (수치: arXiv:2612.05288)"
+  relative: false
+---
+
+<style>
+/* ── Perdura 포스트 전용 스타일 (pd- 접두사) ── */
+.pd-fig{
+  --pd-teal:#0d9488; --pd-rose:#e11d48; --pd-amber:#d97706; --pd-sky:#0284c7;
+  --pd-violet:#7c3aed; --pd-slate:#64748b; --pd-ink:#1e293b; --pd-box:#f1f5f9;
+  margin:2rem 0;
+}
+html[data-theme="dark"] .pd-fig{
+  --pd-teal:#2dd4bf; --pd-rose:#fb7185; --pd-amber:#fbbf24; --pd-sky:#38bdf8;
+  --pd-violet:#a78bfa; --pd-slate:#94a3b8; --pd-ink:#e2e8f0; --pd-box:#1e293b;
+}
+@media (prefers-color-scheme:dark){
+  html:not([data-theme]) .pd-fig{
+    --pd-teal:#2dd4bf; --pd-rose:#fb7185; --pd-amber:#fbbf24; --pd-sky:#38bdf8;
+    --pd-violet:#a78bfa; --pd-slate:#94a3b8; --pd-ink:#e2e8f0; --pd-box:#1e293b;
+  }
+}
+.pd-fig svg{width:100%;height:auto;display:block;margin:0 auto}
+.pd-fig text{font-family:inherit;fill:var(--pd-ink)}
+.pd-fig .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.pd-fig figcaption{text-align:center;font-size:.86rem;opacity:.62;margin-top:.7rem;line-height:1.5}
+.pd-toc{border:1px solid var(--border);border-radius:12px;padding:1rem 1.4rem;margin:1.6rem 0 2.2rem;background:var(--entry)}
+.pd-toc-title{font-weight:700;font-size:.95rem;margin-bottom:.55rem;opacity:.92}
+.pd-toc ol{margin:0;padding-left:1.25rem}
+.pd-toc li{margin:.22rem 0;font-size:.95rem}
+.pd-toc a{text-decoration:none}
+.pd-table-wrap{overflow-x:auto;margin:1.4rem 0}
+.pd-table{width:100%;border-collapse:collapse;font-size:.92rem}
+.pd-table th,.pd-table td{border:1px solid var(--border);padding:.55rem .7rem;text-align:left;vertical-align:top}
+.pd-table th{background:var(--entry);font-weight:700}
+.pd-table td.num{text-align:right;font-variant-numeric:tabular-nums}
+.pd-note{border-left:4px solid var(--primary);background:var(--entry);border-radius:0 10px 10px 0;padding:.9rem 1.2rem;margin:1.4rem 0;font-size:.95rem;line-height:1.7}
+.pd-warn{border-left:4px solid #d97706;background:var(--entry);border-radius:0 10px 10px 0;padding:.9rem 1.2rem;margin:1.4rem 0;font-size:.95rem;line-height:1.7}
+</style>
+
+<div class="pd-toc">
+  <div class="pd-toc-title">목차</div>
+  <ol>
+    <li><a href="#sec-1">도입 — 송금 응답이 사라졌다</a></li>
+    <li><a href="#sec-2">배경 — 하네스, transcript, CodeAct</a></li>
+    <li><a href="#sec-3">transcript가 실패하는 세 가지 방식</a></li>
+    <li><a href="#sec-4">Perdura의 답 — 상태를 세 칸으로 나눠 런타임에 맡긴다</a></li>
+    <li><a href="#sec-5">프로젝션 — 모델에게 무엇을 보여 줄까</a></li>
+    <li><a href="#sec-6">죽었다 살아나기 — 복구 규칙</a></li>
+    <li><a href="#sec-7">숫자로 보기 — 실험 결과 해부</a></li>
+    <li><a href="#sec-8">실전 — 파이썬 미니 런타임 만들기</a></li>
+    <li><a href="#sec-9">흔한 실수 · 팁</a></li>
+    <li><a href="#sec-10">마무리 (TL;DR)</a></li>
+    <li><a href="#sec-11">참고 자료</a></li>
+  </ol>
+</div>
+
+<h2 id="sec-1">1. 도입 — 송금 응답이 사라졌다</h2>
+
+<p>에이전트가 계좌 이체 API를 호출했습니다. 그런데 응답이 오기 전에 네트워크가 끊겼습니다. 돈은 나갔을까요, 안 나갔을까요? 에이전트는 모릅니다. 대화 기록에 남은 것은 "<code>transfer(100)</code>을 호출했다"는 한 줄뿐입니다. 여기서 많은 에이전트가 하는 행동은 단순합니다. <strong>한 번 더 호출합니다.</strong> 그러면 100이 아니라 200이 나갈 수도 있습니다.</p>
+
+<p>이 문제의 뿌리는 모델이 멍청해서가 아닙니다. <strong>"지금 무엇이 사실인가"를 기억하는 일을 모델에게 떠넘긴 설계</strong>에 있습니다. 12월 3일 arXiv에 올라온 논문 <a href="https://arxiv.org/abs/2612.05288" target="_blank" rel="noopener">Perdura: The Model Decides, the Runtime Keeps State</a>(Haoyu Wang 외)는 제목 그대로 역할을 나누자고 제안합니다. 결정은 모델이 하고, 상태는 런타임이 지킵니다.</p>
+
+<p>이번 주에 이 주제가 유독 눈에 띈 이유도 있습니다. LangChain이 12월 8일 <a href="https://www.langchain.com/blog/building-persistent-agents" target="_blank" rel="noopener">Building Persistent Agents</a> 백서를, 9일에 <a href="https://www.langchain.com/blog/langsmith-managed-agents" target="_blank" rel="noopener">LangSmith Managed Agents</a>를 내놓으며 "목표가 한 번의 실행보다 오래가는 에이전트"를 전면에 내세웠습니다. 그 백서의 핵심 요구 사항 역시 "durable state는 실행 프로세스 밖에 둔다"입니다. 그리고 Perdura는 12월 12일 Hugging Face Daily Papers 순위에도 올랐습니다. 오래 사는 에이전트를 만들려면 상태를 어디에 두느냐가 먼저입니다. 이 글에서는 그 질문에 대한 가장 구체적인 답 하나를 뜯어보고, 직접 미니 버전을 만들어 보겠습니다.</p>
+
+<h2 id="sec-2">2. 배경 — 하네스, transcript, CodeAct</h2>
+
+<h3>하네스(harness)</h3>
+
+<p>LLM 자체는 텍스트를 받아 텍스트를 내놓을 뿐입니다. 그 바깥에서 <strong>모델에게 줄 컨텍스트를 만들고, 모델이 고른 행동을 실제로 실행하는 프로그램</strong>을 하네스라고 부릅니다. Claude Code, Codex 같은 코딩 에이전트도 결국 "모델 + 하네스"입니다.</p>
+
+<h3>transcript 기반 루프</h3>
+
+<p>오늘날 하네스의 기본 모양은 이렇습니다. 모델이 행동을 고르면 실행하고, 행동과 결과를 텍스트로 대화 기록 끝에 붙입니다. 다음 스텝의 컨텍스트는 그 기록으로 만듭니다. 논문은 이것을 이렇게 요약합니다. transcript는 <em>"무슨 일이 있었는지"</em>를 기록하지만, 작업의 상태는 <em>"지금 무엇이 사실인가"</em>입니다. 둘은 다릅니다.</p>
+
+<p>비유하자면, transcript 방식은 회계 장부 없이 영수증 뭉치만 쥐여 주고 "지금 잔고가 얼마야?"라고 매번 묻는 것과 같습니다. 영수증을 다 읽으면 답이 나오긴 합니다. 하지만 느리고, 영수증 한 장이 빠지면 틀립니다.</p>
+
+<h3>CodeAct</h3>
+
+<p><a href="https://arxiv.org/abs/2402.01030" target="_blank" rel="noopener">CodeAct</a>(2024)는 에이전트가 JSON 툴 호출 대신 <strong>실행 가능한 파이썬 코드</strong>로 행동하게 하는 방식입니다. Perdura가 CodeAct 위에 서 있는 데는 이유가 있습니다. 행동이 코드라면 작업의 상태는 곧 <strong>실행 중인 프로그램의 상태</strong>입니다. 변수, 함수, 열려 있는 연결 같은 것들이죠. 프로그램 상태라면 런타임이 저장하고 복원할 수 있습니다.</p>
+
+<h2 id="sec-3">3. transcript가 실패하는 세 가지 방식</h2>
+
+<p>논문은 transcript에서 상태를 다시 추론하게 할 때 생기는 실패를 세 가지로 나눕니다.</p>
+
+<ul>
+  <li><strong>호출(Calls)</strong> — 응답이 오지 않은 호출을 모델이 다시 묻거나 재시도합니다. 첫 호출이 이미 효과를 냈더라도 그렇습니다. 도입의 이중 송금이 여기에 해당합니다.</li>
+  <li><strong>값(Values)</strong> — 결과는 출력된 텍스트로만 남습니다. 그래서 모델이 같은 값을 다시 계산하거나 다시 불러옵니다. 1만 줄짜리 CSV를 읽고 <code>head()</code>만 출력했다면, 다음 스텝의 모델은 나머지를 볼 수 없습니다.</li>
+  <li><strong>대기(Waits)</strong> — 끝나지 않은 작업을 언제 다시 볼지 알려 주는 장치가 없습니다. 그래서 모델은 <code>sleep</code>과 상태 확인을 반복하는 폴링(polling)을 합니다.</li>
+</ul>
+
+<p>여기에 하나가 더 있습니다. 하네스 프로세스가 죽으면 <strong>그 프로세스만 쥐고 있던 것은 함께 사라집니다.</strong> 메모리에 올려 둔 데이터, 열린 브라우저 세션, 진행 중이던 호출 정보가 모두 그렇습니다.</p>
+
+<figure class="pd-fig" role="img" aria-label="transcript 방식과 런타임 상태 방식의 비교. 왼쪽 transcript 방식에서는 호출, 결과, 대기가 모두 텍스트 줄로 쌓이고 모델이 매 스텝 전체를 읽어 현재 상태를 추론한다. 응답이 사라진 송금은 재시도로 이어지고, 큰 값은 다시 불러오며, 대기는 폴링으로 이어진다. 오른쪽 런타임 상태 방식에서는 런타임이 원장, 네임스페이스, 작업 목록을 저장하고 모델에게 바뀐 부분의 요약만 보여 준다">
+<svg viewBox="0 0 800 430" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <marker id="pd-a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="var(--pd-slate)"/></marker>
+  </defs>
+  <text x="20" y="32" font-size="17" font-weight="700">① transcript 방식</text>
+  <g class="mono" font-size="13">
+    <rect x="20" y="48" width="350" height="30" rx="6" fill="var(--pd-box)" stroke="var(--pd-slate)"/><text x="32" y="68">call transfer(100)</text>
+    <rect x="20" y="84" width="350" height="30" rx="6" fill="var(--pd-box)" stroke="var(--pd-rose)" stroke-dasharray="5 4"/><text x="32" y="104">(응답 없음)</text>
+    <rect x="20" y="120" width="350" height="30" rx="6" fill="var(--pd-box)" stroke="var(--pd-slate)"/><text x="32" y="140">print(df.head())  # 5줄만 남음</text>
+    <rect x="20" y="156" width="350" height="30" rx="6" fill="var(--pd-box)" stroke="var(--pd-slate)"/><text x="32" y="176">sleep(60); check_build()</text>
+    <rect x="20" y="192" width="350" height="30" rx="6" fill="var(--pd-box)" stroke="var(--pd-slate)"/><text x="32" y="212">sleep(60); check_build()</text>
+    <rect x="20" y="228" width="350" height="30" rx="6" fill="var(--pd-box)" stroke="var(--pd-slate)" opacity=".5"/><text x="32" y="248" opacity=".6">… 계속 길어짐</text>
+  </g>
+  <path d="M195 268 v28" stroke="var(--pd-slate)" stroke-width="2" marker-end="url(#pd-a1)"/>
+  <rect x="20" y="302" width="350" height="44" rx="8" fill="none" stroke="var(--pd-amber)" stroke-width="2"/>
+  <text x="195" y="329" font-size="14" text-anchor="middle">모델이 매 스텝 전부 읽고 상태를 추론</text>
+  <g font-size="13" fill="var(--pd-rose)">
+    <text x="20" y="372">✗ 송금 재시도 → 이중 송금 위험</text>
+    <text x="20" y="394">✗ 값을 다시 불러옴 · 폴링 반복</text>
+    <text x="20" y="416">✗ 프로세스가 죽으면 메모리 상태 소실</text>
+  </g>
+
+  <text x="420" y="32" font-size="17" font-weight="700">② 런타임이 상태를 소유</text>
+  <rect x="420" y="48" width="360" height="56" rx="8" fill="none" stroke="var(--pd-sky)" stroke-width="2"/>
+  <text x="436" y="70" font-size="14" font-weight="700" fill="var(--pd-sky)">L 실행 원장</text>
+  <text x="436" y="92" class="mono" font-size="12">transfer → uncertain (재실행 안 함)</text>
+  <rect x="420" y="114" width="360" height="56" rx="8" fill="none" stroke="var(--pd-teal)" stroke-width="2"/>
+  <text x="436" y="136" font-size="14" font-weight="700" fill="var(--pd-teal)">N 영속 네임스페이스</text>
+  <text x="436" y="158" class="mono" font-size="12">df: DataFrame (10000×8) 전체 보관</text>
+  <rect x="420" y="180" width="360" height="56" rx="8" fill="none" stroke="var(--pd-violet)" stroke-width="2"/>
+  <text x="436" y="202" font-size="14" font-weight="700" fill="var(--pd-violet)">W 작업 수명주기</text>
+  <text x="436" y="224" class="mono" font-size="12">build 대기 → 끝나면 메일함으로 알림</text>
+  <path d="M600 246 v50" stroke="var(--pd-slate)" stroke-width="2" marker-end="url(#pd-a1)"/>
+  <text x="610" y="276" font-size="12" fill="var(--pd-slate)">Π (프로젝션)</text>
+  <rect x="420" y="302" width="360" height="44" rx="8" fill="none" stroke="var(--pd-amber)" stroke-width="2"/>
+  <text x="600" y="329" font-size="14" text-anchor="middle">모델은 '지금 상태' 요약만 보고 결정</text>
+  <g font-size="13" fill="var(--pd-teal)">
+    <text x="420" y="372">✓ 불확실한 호출은 표시만, 재실행은 모델 판단</text>
+    <text x="420" y="394">✓ 값은 변수로 남아 다음 코드에서 바로 사용</text>
+    <text x="420" y="416">✓ SQLite에 커밋 → 죽어도 이어서 진행</text>
+  </g>
+</svg>
+<figcaption>그림 1. transcript는 '무슨 일이 있었나'를, 런타임 상태는 '지금 무엇이 사실인가'를 담습니다 (논문 §1~3의 구분을 재구성)</figcaption>
+</figure>
+
+<h2 id="sec-4">4. Perdura의 답 — 상태를 세 칸으로 나눠 런타임에 맡긴다</h2>
+
+<p>Perdura는 작업 상태를 세 덩어리로 정의합니다. 수식으로 쓰면 <code>s_t = (L_t, N_t, W_t)</code>입니다. 하나씩 보겠습니다.</p>
+
+<h3>L — 실행 원장(execution ledger)</h3>
+
+<p>가장 아래층입니다. 외부 호출 하나하나가 <strong>Operation</strong>이라는 레코드가 됩니다. 각 Operation에는 단계(phase)와 결과(outcome)가 붙습니다.</p>
+
+<ul>
+  <li>단계: <code>committed</code>(기록됨) → <code>executing</code>(실행 중) → <code>settled</code>(정산됨)</li>
+  <li>결과: <code>succeeded</code>, <code>failed</code>, <code>uncertain</code></li>
+</ul>
+
+<p>핵심은 <code>uncertain</code>입니다. 응답을 잃어버린 호출은 "실패"도 "성공"도 아닌 <strong>"모름"</strong>으로 정산됩니다. 그리고 런타임은 그 호출을 <strong>절대 다시 실행하지 않습니다.</strong> 확인할지, 재시도할지는 모델이 판단합니다. 데이터베이스의 write-ahead log와 비슷한 발상입니다. 하기 전에 먼저 적고, 결과를 알게 된 뒤에 다시 적습니다.</p>
+
+<h3>N — 영속 네임스페이스(persistent namespace)</h3>
+
+<p>에이전트 코드가 만든 <strong>값, 함수, Handle</strong>을 보관하는 공간입니다. 주피터 노트북의 커널 변수를 떠올리면 쉽습니다. 다만 커널은 죽으면 끝이지만, Perdura는 스텝 경계마다 이름 단위로 직렬화해 저장합니다.</p>
+
+<p><strong>Handle</strong>은 직렬화할 수 없는 살아 있는 자원(브라우저 페이지, 셸 세션, 진행 중인 호출)을 가리키는 참조입니다. 자원 자체는 런타임이 쥐고, 네임스페이스에는 참조만 둡니다. 덕분에 재시작 뒤에 런타임이 종류별로 Handle을 다시 연결할 수 있습니다.</p>
+
+<p>주의할 점이 있습니다. 네임스페이스는 실패해도 <strong>롤백하지 않습니다.</strong> 중간에 실패한 스텝도 그때까지 만든 변수는 그대로 남습니다. 코드가 일으킨 외부 효과는 이미 일어났기 때문에, 내부 상태만 되돌리면 오히려 현실과 어긋납니다.</p>
+
+<h3>W — 작업 수명주기(work lifecycle)</h3>
+
+<p>에이전트가 약속한 일을 <strong>WorkItem</strong>으로 기록합니다. WorkItem에는 목표, 자연어로 쓴 완료 조건, 단계, 그리고 선택적으로 대기(wait)가 붙습니다. 런타임은 <strong>열린 WorkItem이 남아 있으면 에이전트가 작업을 끝내지 못하게 막습니다.</strong> "보고서 쓰겠습니다" 해 놓고 잊어버리는 일을 구조적으로 막는 장치입니다.</p>
+
+<p>대기도 여기서 처리합니다. 에이전트가 무언가를 기다리면 Handle이 바로 반환되고, 결과가 준비되면 런타임이 <strong>메일함(mailbox)</strong>에 "준비됐다"는 메시지를 넣습니다. 모델이 <code>sleep</code>을 돌며 폴링할 필요가 없습니다.</p>
+
+<h2 id="sec-5">5. 프로젝션 — 모델에게 무엇을 보여 줄까</h2>
+
+<p>상태를 런타임이 쥐고 있다면, 모델에게는 무엇을 보여 줘야 할까요? Perdura는 <strong>프로젝션(projection)</strong>이라는 함수로 상태를 컨텍스트로 바꿉니다. <code>c_t = Π(s_t, o_t)</code>, 즉 현재 상태와 이번 관찰(observation)로 컨텍스트를 만듭니다. 데이터베이스의 view처럼, 원본은 그대로 두고 필요한 모양으로 비춰 보여 주는 것입니다.</p>
+
+<figure class="pd-fig" role="img" aria-label="Perdura 컨텍스트의 세 영역. 맨 위 정의 영역은 시스템 메시지로 에이전트와 능력 선언, 목표를 담는다. 가운데 유지 창은 최근 스텝만 원장 기록 그대로 담고, 오래된 스텝은 남긴 상태로 대체한다. 맨 아래 스텝별 영역은 새 메시지 메일함, 직전 출력의 앞뒤 일부와 전체 위치, 변수와 Handle 목록, 정산된 호출 결과를 담는다. 첫 스텝 이후에는 바뀐 줄만 다시 그려 프롬프트 캐시를 지킨다">
+<svg viewBox="0 0 800 420" xmlns="http://www.w3.org/2000/svg">
+  <text x="20" y="30" font-size="17" font-weight="700">모델이 받는 컨텍스트 (위에서 아래 순서)</text>
+  <rect x="20" y="46" width="560" height="74" rx="10" fill="var(--pd-box)" stroke="var(--pd-sky)" stroke-width="2"/>
+  <text x="38" y="72" font-size="15" font-weight="700" fill="var(--pd-sky)">① 정의 영역 (system message)</text>
+  <text x="38" y="98" font-size="13">에이전트·능력 선언, 목표 — 거의 바뀌지 않음</text>
+
+  <rect x="20" y="132" width="560" height="84" rx="10" fill="var(--pd-box)" stroke="var(--pd-teal)" stroke-width="2"/>
+  <text x="38" y="158" font-size="15" font-weight="700" fill="var(--pd-teal)">② 유지 창 (retained window)</text>
+  <text x="38" y="182" font-size="13">최근 스텝만 원장 기록 그대로</text>
+  <text x="38" y="204" font-size="13">오래된 스텝 → 텍스트 대신 '남긴 상태'로 대체</text>
+
+  <rect x="20" y="228" width="560" height="170" rx="10" fill="var(--pd-box)" stroke="var(--pd-violet)" stroke-width="2"/>
+  <text x="38" y="254" font-size="15" font-weight="700" fill="var(--pd-violet)">③ 스텝별 영역 (per-step)</text>
+  <g class="mono" font-size="12">
+    <text x="38" y="280">📬 메일함: wait_page → 준비됨 (읽지 않음)</text>
+    <text x="38" y="304">📄 직전 출력: 앞부분 … 뒷부분 [전체 보기 →]</text>
+    <text x="38" y="328">🧮 변수: rows: list[dict] (len=9812) [{'id':…</text>
+    <text x="38" y="352">🔗 Handle: page · succeeded · 12s · 미읽음</text>
+    <text x="38" y="376">🧾 호출: transfer → uncertain</text>
+  </g>
+
+  <rect x="600" y="46" width="180" height="170" rx="10" fill="none" stroke="var(--pd-slate)" stroke-dasharray="5 4"/>
+  <text x="690" y="80" font-size="13" text-anchor="middle" font-weight="700">캐시 친화</text>
+  <text x="690" y="108" font-size="12" text-anchor="middle">위쪽은 안정적이라</text>
+  <text x="690" y="128" font-size="12" text-anchor="middle">prefix 캐시 적중</text>
+  <text x="690" y="160" font-size="12" text-anchor="middle">첫 스텝 이후엔</text>
+  <text x="690" y="180" font-size="12" text-anchor="middle">바뀐 줄만</text>
+  <text x="690" y="200" font-size="12" text-anchor="middle">다시 그림</text>
+  <rect x="600" y="228" width="180" height="170" rx="10" fill="none" stroke="var(--pd-slate)" stroke-dasharray="5 4"/>
+  <text x="690" y="262" font-size="13" text-anchor="middle" font-weight="700">값은 요약만</text>
+  <text x="690" y="290" font-size="12" text-anchor="middle">변수 한 줄 =</text>
+  <text x="690" y="310" font-size="12" text-anchor="middle">이름·타입·짧은 발췌</text>
+  <text x="690" y="342" font-size="12" text-anchor="middle">전체 값은</text>
+  <text x="690" y="362" font-size="12" text-anchor="middle">코드에서 바로 사용</text>
+</svg>
+<figcaption>그림 2. Perdura 프로젝션의 세 영역. 예시 줄은 이해를 돕기 위해 만든 것이고, 구성 요소는 논문 부록의 설명을 따랐습니다 (arXiv:2612.05288)</figcaption>
+</figure>
+
+<p>몇 가지 설계 포인트가 눈에 띕니다.</p>
+
+<ul>
+  <li><strong>값은 요약, 실물은 변수에.</strong> 변수 하나는 이름·타입·짧은 발췌로 된 "몇백 자짜리 한 줄"로만 보입니다. 1만 행 리스트를 컨텍스트에 쏟아붓지 않아도, 모델은 다음 코드에서 <code>rows</code>를 그대로 쓰면 됩니다.</li>
+  <li><strong>긴 출력은 앞뒤만 접어서.</strong> 직전 출력은 앞부분과 뒷부분만 남기고, 전체 텍스트의 위치를 가리키는 포인터를 붙입니다.</li>
+  <li><strong>바뀐 줄만 다시 그리기.</strong> 첫 스텝 이후에는 바뀐 행만 다시 렌더링합니다. 논문은 이렇게 하면 제공자의 <a href="/posts/prompt-caching-cache-aware-agents/">프롬프트 캐시</a>를 지킬 수 있다고 설명합니다.</li>
+</ul>
+
+<p>이 블로그에서 다룬 <a href="/posts/programmatic-context-management-scroll/">프로그래밍 방식의 컨텍스트 관리</a>나 <a href="/posts/context-compaction-long-horizon-agents/">컨텍스트 압축</a>과 비교하면 차이가 분명합니다. 압축은 <strong>이미 쌓인 텍스트를 줄이는</strong> 방법입니다. 프로젝션은 처음부터 <strong>텍스트가 아니라 상태에서 출발</strong>합니다. 요약 과정에서 무언가를 잃어버릴 걱정이 줄어듭니다. 원본 상태가 그대로 남아 있기 때문입니다.</p>
+
+<h2 id="sec-6">6. 죽었다 살아나기 — 복구 규칙</h2>
+
+<p>상태를 런타임이 갖는 진짜 이유는 장애입니다. Perdura는 에이전트마다 <strong>SQLite 저장소</strong>를 하나씩 둡니다. 저장 순서 규칙은 단순합니다.</p>
+
+<ol>
+  <li>호출의 <strong>요청은 실행 전에</strong> 커밋한다.</li>
+  <li>호출의 <strong>결과는 알게 된 뒤에</strong> 커밋한다.</li>
+  <li>스텝 기록과 그 스텝의 네임스페이스 버전은 <strong>같은 트랜잭션</strong>으로 커밋한다.</li>
+</ol>
+
+<p>재시작하면 런타임은 다음 순서로 복구합니다. 저장소를 열어 검증하고, 중단된 스텝을 <strong>코드를 다시 돌리지 않고</strong> 한 번만 정산합니다. 아직 <code>executing</code>이던 Operation은 <code>uncertain</code>으로 표시합니다. 그다음 네임스페이스를 최신 버전(문제가 있으면 직전 버전)에서 복원하고, Handle을 종류별로 다시 연결합니다. 논문 표현으로는 중단된 스텝은 이어서 하지 않고 <strong>"fail forward"</strong>하며, 이미 끝난 스텝은 <strong>절대 재생(replay)하지 않습니다.</strong></p>
+
+<figure class="pd-fig" role="img" aria-label="송금 도중 프로세스가 죽은 경우의 타임라인. 1단계에서 transfer 요청을 executing으로 커밋하고, 2단계에서 외부 API를 호출한다. 3단계에서 응답을 받기 전에 프로세스가 죽는다. 재시작하면 executing 상태인 transfer를 uncertain으로 정산하고, 다시 실행하지 않는다. 네임스페이스를 복원하고 모델에게 uncertain 표시와 함께 보여 주면, 모델은 잔액을 조회해 확인한 뒤 진행한다">
+<svg viewBox="0 0 800 330" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <marker id="pd-a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="var(--pd-slate)"/></marker>
+  </defs>
+  <line x1="40" y1="70" x2="760" y2="70" stroke="var(--pd-slate)" stroke-width="2" marker-end="url(#pd-a2)"/>
+  <text x="760" y="52" font-size="12" text-anchor="end" fill="var(--pd-slate)">시간 →</text>
+  <circle cx="90" cy="70" r="9" fill="var(--pd-sky)"/>
+  <circle cx="230" cy="70" r="9" fill="var(--pd-sky)"/>
+  <text x="370" y="78" font-size="26" text-anchor="middle" fill="var(--pd-rose)">✕</text>
+  <circle cx="520" cy="70" r="9" fill="var(--pd-teal)"/>
+  <circle cx="680" cy="70" r="9" fill="var(--pd-teal)"/>
+
+  <g font-size="13" text-anchor="middle">
+    <rect x="30" y="100" width="120" height="70" rx="8" fill="var(--pd-box)" stroke="var(--pd-sky)"/>
+    <text x="90" y="124" font-weight="700">① 먼저 기록</text>
+    <text x="90" y="146" class="mono" font-size="11">transfer</text>
+    <text x="90" y="162" class="mono" font-size="11">executing</text>
+
+    <rect x="170" y="100" width="120" height="70" rx="8" fill="var(--pd-box)" stroke="var(--pd-sky)"/>
+    <text x="230" y="124" font-weight="700">② API 호출</text>
+    <text x="230" y="146" font-size="12">돈은 나갔을</text>
+    <text x="230" y="162" font-size="12">수도 있음</text>
+
+    <rect x="310" y="100" width="120" height="70" rx="8" fill="var(--pd-box)" stroke="var(--pd-rose)" stroke-width="2"/>
+    <text x="370" y="124" font-weight="700" fill="var(--pd-rose)">③ 프로세스 사망</text>
+    <text x="370" y="146" font-size="12">응답 기록</text>
+    <text x="370" y="162" font-size="12">못 함</text>
+
+    <rect x="450" y="100" width="140" height="70" rx="8" fill="var(--pd-box)" stroke="var(--pd-teal)" stroke-width="2"/>
+    <text x="520" y="124" font-weight="700">④ 재시작·정산</text>
+    <text x="520" y="146" class="mono" font-size="11">executing →</text>
+    <text x="520" y="162" class="mono" font-size="11">uncertain</text>
+
+    <rect x="610" y="100" width="150" height="70" rx="8" fill="var(--pd-box)" stroke="var(--pd-teal)" stroke-width="2"/>
+    <text x="685" y="124" font-weight="700">⑤ 모델이 판단</text>
+    <text x="685" y="146" font-size="12">잔액 조회로 확인</text>
+    <text x="685" y="162" font-size="12">후 진행</text>
+  </g>
+
+  <rect x="30" y="200" width="730" height="110" rx="10" fill="none" stroke="var(--pd-amber)" stroke-width="2"/>
+  <text x="48" y="228" font-size="14" font-weight="700" fill="var(--pd-amber)">런타임이 하지 않는 것</text>
+  <text x="48" y="254" font-size="13">• transfer를 자동으로 다시 실행하지 않는다 (이중 송금 방지)</text>
+  <text x="48" y="276" font-size="13">• 이미 끝난 스텝을 재생하지 않는다 · 외부 효과를 되돌리지도 않는다</text>
+  <text x="48" y="298" font-size="13">• 직렬화 못 한 값(소켓·열린 파일·제너레이터·락)은 빼고, 빠진 이름을 알려 준다</text>
+</svg>
+<figcaption>그림 3. '응답이 사라진 송금' 시나리오. 논문의 fault injection 실험에서 응답을 막은 transfer 호출은 uncertain으로 정산됐고, 두 번째 송금은 일어나지 않았습니다</figcaption>
+</figure>
+
+<p>논문은 실제로 런타임을 강제로 죽여 보는 실험(fault injection)도 했습니다. 송금(transfer)과 보고서(report) 두 작업에서 다섯 지점을 골라 죽였고, 15번의 주입 모두에서 보장이 지켜졌습니다. 죽이지 않은 기준 실행 3번도 통과해 총 18번 모두 올바르게 끝났습니다. 응답을 막은 송금 사례에서는 호출이 <code>uncertain</code>으로 정산됐고 두 번째 송금은 없었습니다.</p>
+
+<h2 id="sec-7">7. 숫자로 보기 — 실험 결과 해부</h2>
+
+<p>Perdura는 Claude Code, Codex, Hermes, OpenClaw 네 하네스(각각 기본 설정)와 비교됐습니다. 모델은 GPT-5.6 Terra와 GLM-5.3 Flash 두 가지, 벤치마크는 WildClaw(60개 과제), ToolMaze(400), BEAM(400), SentinelBench(100) 네 가지입니다. 칸마다 3번씩, 총 28,800번의 과제 실행입니다.</p>
+
+<h3>전체 결과: 1등보다 '가성비 전선'</h3>
+
+<p>결과를 정직하게 읽어야 합니다. Perdura가 점수 1위인 칸은 8개 중 4개입니다. 대신 <strong>점수-비용 파레토 전선(Pareto frontier)</strong> 위에는 8개 중 7개 칸에서 올라섰습니다. 파레토 전선 위에 있다는 것은 "같은 비용으로 더 잘하거나, 같은 점수를 더 싸게 내는 다른 하네스가 없다"는 뜻입니다. 몇 칸을 골라 보면 이렇습니다.</p>
+
+<div class="pd-table-wrap">
+<table class="pd-table">
+  <thead><tr><th>설정</th><th>최고 기준 하네스 (점수 / 비용)</th><th>Perdura (점수 / 비용)</th></tr></thead>
+  <tbody>
+    <tr><td>GLM · ToolMaze</td><td>Hermes 41.08 / $1.69</td><td><strong>49.17</strong> / $1.62</td></tr>
+    <tr><td>Terra · BEAM</td><td>OpenClaw 38.32 / $38.01</td><td><strong>39.73</strong> / <strong>$14.62</strong></td></tr>
+    <tr><td>Terra · WildClaw</td><td>Hermes 67.11 / $16.12</td><td>63.98 / <strong>$11.33</strong></td></tr>
+    <tr><td>Terra · SentinelBench</td><td>Codex 82.33 / $28.87</td><td>76.33 / <strong>$17.26</strong></td></tr>
+  </tbody>
+</table>
+</div>
+
+<p>논문의 부트스트랩 검정 결과, 최고 기준 하네스보다 <strong>확실히 낫다</strong>고 말할 수 있는 칸은 GLM·ToolMaze(+8.08점) 하나입니다. 세 칸은 "뒤지지 않는다(non-inferior)"이고, 나머지 네 칸은 신뢰 구간이 기준선을 걸쳐 판단할 수 없습니다. "Perdura가 모든 하네스를 이긴다"고 읽으면 안 됩니다.</p>
+
+<h3>진짜 볼거리: ablation</h3>
+
+<p>더 흥미로운 것은 상태 장치를 하나씩 뺀 실험(ablation)입니다. 강한 모델(Terra)에서는 점수가 거의 그대로입니다. 대신 <strong>비용이 오릅니다.</strong></p>
+
+<figure class="pd-fig" role="img" aria-label="상태 장치를 하나씩 뺐을 때 실행당 비용 비교 막대그래프. 네임스페이스를 빼면 ToolMaze에서 5.32달러가 6.98달러로 31퍼센트 늘고 점수는 42.67로 같다. 작업 수명주기를 빼면 SentinelBench에서 4.77달러가 5.30달러로 11퍼센트 늘고 점수는 72.22에서 70.00으로 바뀐다. 프로젝션을 빼면 BEAM에서 3.56달러가 4.91달러로 38퍼센트 늘고 점수는 36.39에서 36.36으로 거의 같다">
+<svg viewBox="0 0 800 330" xmlns="http://www.w3.org/2000/svg">
+  <text x="20" y="30" font-size="17" font-weight="700">상태 장치를 뺐을 때 실행당 비용 (모델: Terra)</text>
+  <g font-size="12">
+    <rect x="560" y="14" width="14" height="14" fill="var(--pd-teal)"/><text x="580" y="26">전체 Perdura</text>
+    <rect x="680" y="14" width="14" height="14" fill="var(--pd-rose)"/><text x="700" y="26">장치 제거</text>
+  </g>
+  <line x1="200" y1="50" x2="200" y2="290" stroke="var(--pd-slate)"/>
+
+  <text x="190" y="80" font-size="13" text-anchor="end" font-weight="700">N 네임스페이스</text>
+  <text x="190" y="98" font-size="11" text-anchor="end" fill="var(--pd-slate)">ToolMaze</text>
+  <rect x="200" y="64" width="372" height="20" fill="var(--pd-teal)"/><text x="580" y="79" font-size="12" class="mono">$5.32</text>
+  <rect x="200" y="88" width="488" height="20" fill="var(--pd-rose)"/><text x="696" y="103" font-size="12" class="mono">$6.98 (+31%)</text>
+  <text x="200" y="126" font-size="11" fill="var(--pd-slate)">점수 42.67 → 42.67 · 호출 7.5 → 9.2회</text>
+
+  <text x="190" y="160" font-size="13" text-anchor="end" font-weight="700">W 작업 수명주기</text>
+  <text x="190" y="178" font-size="11" text-anchor="end" fill="var(--pd-slate)">SentinelBench</text>
+  <rect x="200" y="144" width="334" height="20" fill="var(--pd-teal)"/><text x="542" y="159" font-size="12" class="mono">$4.77</text>
+  <rect x="200" y="168" width="371" height="20" fill="var(--pd-rose)"/><text x="579" y="183" font-size="12" class="mono">$5.30 (+11%)</text>
+  <text x="200" y="206" font-size="11" fill="var(--pd-slate)">점수 72.22 → 70.00 · 호출 17.2 → 20.1회</text>
+
+  <text x="190" y="240" font-size="13" text-anchor="end" font-weight="700">Π 프로젝션</text>
+  <text x="190" y="258" font-size="11" text-anchor="end" fill="var(--pd-slate)">BEAM</text>
+  <rect x="200" y="224" width="249" height="20" fill="var(--pd-teal)"/><text x="457" y="239" font-size="12" class="mono">$3.56</text>
+  <rect x="200" y="248" width="344" height="20" fill="var(--pd-rose)"/><text x="552" y="263" font-size="12" class="mono">$4.91 (+38%)</text>
+  <text x="200" y="286" font-size="11" fill="var(--pd-slate)">점수 36.39 → 36.36 · 호출 6.4 → 7.8회</text>
+  <text x="20" y="318" font-size="11" fill="var(--pd-slate)">막대 길이: $1 = 70px. 각 행은 서로 다른 벤치마크 부분집합이라 행끼리 직접 비교하지 마세요.</text>
+</svg>
+<figcaption>그림 4. 상태 장치를 빼도 점수는 실행 간 편차 안에 머물지만, 비용은 11~38% 늘었습니다 (arXiv:2612.05288 Table 4)</figcaption>
+</figure>
+
+<p>왜 비용이 늘까요? 논문의 설명은 이렇습니다. 상태를 런타임이 쥐고 있지 않으면 <strong>모델이 스스로 상태를 다시 만들어야 합니다.</strong> 툴에 다시 연결하고, 결과를 다시 가져오고, 타이머로 폴링하고, 더 길어진 컨텍스트를 다시 읽습니다. 호출 수가 17~23% 늘어난 것이 그 흔적입니다.</p>
+
+<p>이 결과에서 얻을 교훈은 이렇게 정리할 수 있습니다. <strong>똑똑한 모델은 엉성한 하네스 위에서도 결국 답을 찾아냅니다. 다만 그 과정에서 돈을 더 씁니다.</strong> 상태 관리는 정답률보다 비용과 안정성의 문제입니다.</p>
+
+<div class="pd-warn"><strong>한계도 함께 보세요.</strong> 논문 스스로 Perdura를 "초기 구현"이라고 부릅니다. 모든 스텝을 샌드박스에서 돌려서 ToolMaze에서는 작업 시간이 최고 기준 하네스의 1.7~1.9배로 느렸습니다. fault injection은 두 작업과 한 모델에서만 했고, 런타임은 단일 호스트에 파이썬 코드 행동만 지원합니다.</div>
+
+<h2 id="sec-8">8. 실전 — 파이썬 미니 런타임 만들기</h2>
+
+<p>Perdura 전체를 쓰지 않아도, 이 설계의 핵심 세 가지는 내 에이전트에 바로 옮길 수 있습니다. 아래는 논문의 아이디어를 따라 만든 <strong>학습용 미니 런타임</strong>입니다. 실제 Perdura의 API가 아니라 개념을 보여 주기 위한 코드입니다. 표준 라이브러리만 씁니다.</p>
+
+{{< highlight python >}}
+# mini_runtime.py — Perdura 아이디어를 흉내 낸 학습용 미니 런타임 (실제 Perdura API 아님)
+import json, pickle, sqlite3, uuid
+
+class MiniRuntime:
+    def __init__(self, path="agent.db"):
+        self.db = sqlite3.connect(path)
+        self.db.executescript("""
+        CREATE TABLE IF NOT EXISTS ops(id TEXT PRIMARY KEY, name TEXT, args TEXT,
+                                       phase TEXT, outcome TEXT, result TEXT);
+        CREATE TABLE IF NOT EXISTS ns(name TEXT PRIMARY KEY, blob BLOB);
+        CREATE TABLE IF NOT EXISTS work(id TEXT PRIMARY KEY, goal TEXT, done_when TEXT, phase TEXT);
+        """)
+        self.ns, self.omitted = {}, []
+        self._recover()
+
+    # ── 1) 실행 원장: 실행 '전에' 먼저 기록하고, 결과는 나중에 기록 ──
+    def call(self, name, fn, **args):
+        op_id = str(uuid.uuid4())[:8]
+        with self.db:  # 트랜잭션으로 'executing' 상태를 먼저 커밋
+            self.db.execute("INSERT INTO ops VALUES(?,?,?,?,?,?)",
+                            (op_id, name, json.dumps(args), "executing", None, None))
+        try:
+            result, outcome = fn(**args), "succeeded"
+        except Exception as e:
+            result, outcome = repr(e), "failed"
+        with self.db:
+            self.db.execute("UPDATE ops SET phase='settled', outcome=?, result=? WHERE id=?",
+                            (outcome, json.dumps(result, default=str), op_id))
+        return result
+
+    # ── 2) 영속 네임스페이스: 이름 단위로 직렬화, 안 되는 값은 건너뛰고 기록 ──
+    def checkpoint(self):
+        with self.db:
+            for k, v in self.ns.items():
+                try:
+                    self.db.execute("INSERT OR REPLACE INTO ns VALUES(?,?)", (k, pickle.dumps(v)))
+                except Exception:
+                    self.omitted.append(k)  # 소켓, 열린 파일 같은 것
+
+    # ── 3) 작업 수명주기: 열린 WorkItem이 있으면 끝낼 수 없다 ──
+    def commit_work(self, goal, done_when):
+        wid = str(uuid.uuid4())[:8]
+        with self.db:
+            self.db.execute("INSERT INTO work VALUES(?,?,?,'open')", (wid, goal, done_when))
+        return wid
+
+    def close_work(self, wid):
+        with self.db:
+            self.db.execute("UPDATE work SET phase='done' WHERE id=?", (wid,))
+
+    def can_finish(self):
+        return self.db.execute("SELECT COUNT(*) FROM work WHERE phase='open'").fetchone()[0] == 0
+
+    # ── 재시작 복구: 실행 중이던 호출은 다시 돌리지 않고 'uncertain'으로 정산 ──
+    def _recover(self):
+        with self.db:
+            self.db.execute("UPDATE ops SET phase='settled', outcome='uncertain' "
+                            "WHERE phase='executing'")
+        for name, blob in self.db.execute("SELECT name, blob FROM ns"):
+            self.ns[name] = pickle.loads(blob)
+
+    # ── 4) 프로젝션: transcript 대신 '지금 상태'의 요약을 모델에게 보여 준다 ──
+    def projection(self):
+        lines = ["## 변수"]
+        for k, v in self.ns.items():
+            lines.append(f"- {k}: {type(v).__name__} = {repr(v)[:60]}")
+        if self.omitted:
+            lines.append(f"(복원 불가로 빠진 이름: {', '.join(self.omitted)})")
+        lines.append("## 호출 결과")
+        for name, outcome, result in self.db.execute("SELECT name, outcome, result FROM ops"):
+            tail = "" if outcome == "uncertain" else (result or "")[:40]
+            lines.append(f"- {name}: {outcome} {tail}")
+        lines.append("## 열린 작업")
+        for goal, done_when in self.db.execute(
+                "SELECT goal, done_when FROM work WHERE phase='open'"):
+            lines.append(f"- {goal} (완료 조건: {done_when})")
+        return "\n".join(lines)
+{{< /highlight >}}
+
+<p>이제 도입의 장애를 재현해 봅니다. 송금 호출이 <code>executing</code>으로 기록된 직후 프로세스가 죽었다고 가정합니다.</p>
+
+{{< highlight python >}}
+# demo.py — 송금 도중 프로세스가 죽는 상황 재현
+import os, json
+from mini_runtime import MiniRuntime
+
+if os.path.exists("agent.db"):
+    os.remove("agent.db")
+
+rt = MiniRuntime()
+wid = rt.commit_work("A→B 송금 후 보고서 작성", "보고서 파일이 생성됨")
+rt.ns["prices"] = rt.call("fetch_prices", lambda symbol: [101, 99, 104], symbol="ACME")
+rt.checkpoint()
+
+# 송금 요청을 커밋한 직후, 응답을 기록하기 전에 죽었다고 가정
+with rt.db:
+    rt.db.execute("INSERT INTO ops VALUES('x1','transfer',?,'executing',NULL,NULL)",
+                  (json.dumps({"amount": 100}),))
+del rt
+
+rt2 = MiniRuntime()  # 재시작
+print(rt2.projection())
+print("끝내도 되나?", rt2.can_finish())
+{{< /highlight >}}
+
+<p>실행 결과는 이렇습니다.</p>
+
+{{< highlight text >}}
+## 변수
+- prices: list = [101, 99, 104]
+## 호출 결과
+- fetch_prices: succeeded [101, 99, 104]
+- transfer: uncertain
+## 열린 작업
+- A→B 송금 후 보고서 작성 (완료 조건: 보고서 파일이 생성됨)
+끝내도 되나? False
+{{< /highlight >}}
+
+<p>재시작 뒤의 모델은 세 가지를 바로 압니다. <code>prices</code>는 다시 가져올 필요 없이 변수에 있습니다. <code>transfer</code>는 성공인지 모르니 <strong>잔액부터 조회해야 합니다.</strong> 그리고 보고서를 아직 안 썼으니 끝내면 안 됩니다. transcript를 처음부터 다시 읽을 필요가 없습니다.</p>
+
+<p>실제 에이전트 루프에 붙일 때는 모델 호출부만 바꾸면 됩니다. 매 스텝 컨텍스트를 <code>system + projection() + 최근 몇 스텝</code>으로 만들고, 모델이 낸 코드를 <code>rt.ns</code>를 전역 네임스페이스로 삼아 <code>exec</code>한 뒤 <code>checkpoint()</code>를 부르는 식입니다. 모델이 "끝났다"고 하면 <code>can_finish()</code>가 <code>False</code>일 때 되돌려 보내면 됩니다.</p>
+
+<div class="pd-note"><strong>이미 쓰는 도구와의 관계.</strong> LangGraph의 체크포인터나 Temporal 같은 <a href="/posts/durable-execution-agents/">durable execution</a> 엔진도 "상태를 프로세스 밖에 둔다"는 점은 같습니다. Perdura가 한 걸음 더 나간 지점은 두 가지입니다. 외부 호출을 <code>uncertain</code>으로 정산하고 재실행하지 않는다는 규칙, 그리고 저장한 상태를 transcript 대신 <strong>모델의 컨텍스트로 투영</strong>한다는 점입니다.</div>
+
+<h2 id="sec-9">9. 흔한 실수 · 팁</h2>
+
+<ul>
+  <li><strong>재시작하면 마지막 호출을 다시 돌리는 실수.</strong> 가장 위험한 버그입니다. "중단된 호출 = 실패"로 취급하고 자동 재시도하면 이중 결제, 이중 메일, 중복 PR이 생깁니다. 모르는 것은 <code>uncertain</code>으로 남기고, 확인 방법(조회 API)을 함께 제공하세요. 가능하면 외부 API에 멱등성 키(idempotency key)를 보내는 것도 좋습니다.</li>
+  <li><strong>"실행 후 기록" 순서.</strong> 결과를 받은 뒤에만 기록하면, 그 사이에 죽은 호출은 흔적조차 없습니다. 요청은 <strong>실행 전에</strong> 커밋해야 합니다.</li>
+  <li><strong>실패하면 네임스페이스를 롤백하는 실수.</strong> 외부 효과는 이미 일어났는데 내부 변수만 되돌리면 현실과 어긋납니다. Perdura가 롤백하지 않는 이유입니다.</li>
+  <li><strong>직렬화 안 되는 값을 조용히 버리기.</strong> 소켓, 열린 파일, 제너레이터, 락은 복원할 수 없습니다. 버리는 것은 괜찮지만, <strong>무엇을 버렸는지 모델에게 알려야</strong> 합니다. 그래야 모델이 다시 열 수 있습니다.</li>
+  <li><strong><code>pickle</code>은 신뢰할 수 있는 저장소에서만.</strong> 예제는 단순화를 위해 <code>pickle</code>을 썼습니다. 저장소를 남이 건드릴 수 있다면 <code>pickle.loads</code>는 임의 코드 실행 통로가 됩니다. 실무에서는 JSON 같은 안전한 형식을 기본으로 쓰고, 필요한 타입만 따로 처리하세요.</li>
+  <li><strong>프로젝션을 매번 새로 그리기.</strong> 순서가 바뀌거나 타임스탬프가 앞에 붙으면 프롬프트 캐시가 깨집니다. 안정적인 부분은 위로, 바뀌는 부분은 아래로 두고, 바뀐 줄만 갱신하세요.</li>
+  <li><strong>폴링 루프를 모델에게 맡기기.</strong> <code>sleep(60)</code>을 반복하는 스텝 하나하나가 모델 호출입니다. 기다림은 런타임이 맡고, 준비되면 메일함으로 깨우는 편이 쌉니다. LangChain 백서도 사람 승인을 기다리는 동안에는 컴퓨팅 자원을 쥐지 않고 있다가 결정이 오면 재개하라고 권합니다.</li>
+  <li><strong>점수만 보고 판단하기.</strong> ablation이 보여 주듯 상태 관리의 효과는 정답률보다 <strong>비용·호출 수·장애 복구</strong>에서 드러납니다. 평가할 때 이 지표도 함께 보세요.</li>
+</ul>
+
+<h2 id="sec-10">10. 마무리 (TL;DR)</h2>
+
+<ul>
+  <li>transcript는 "무슨 일이 있었나"이고, 상태는 "지금 무엇이 사실인가"입니다. transcript만 주면 모델이 매번 상태를 다시 추론해야 합니다.</li>
+  <li>그 결과 세 가지 실패가 생깁니다. 응답 없는 호출 재시도, 값 다시 불러오기, 폴링. 프로세스가 죽으면 메모리 상태도 사라집니다.</li>
+  <li>Perdura는 상태를 <strong>실행 원장(L)·영속 네임스페이스(N)·작업 수명주기(W)</strong>로 나눠 런타임이 SQLite에 저장하고, 모델에게는 <strong>프로젝션</strong>만 보여 줍니다.</li>
+  <li>복구 규칙의 핵심: 요청은 실행 전에 커밋, 중단된 호출은 <code>uncertain</code>으로 정산하고 재실행하지 않음, 끝난 스텝은 재생하지 않음.</li>
+  <li>8개 설정 중 7개에서 점수-비용 파레토 전선에 올랐고, 상태 장치를 빼면 점수는 그대로인데 비용이 11~38% 늘었습니다.</li>
+  <li>전체를 도입하지 않아도 됩니다. <strong>실행 전 기록, uncertain 정산, 열린 작업 체크</strong> 세 가지만 내 에이전트에 넣어도 오래 사는 에이전트가 훨씬 안전해집니다.</li>
+</ul>
+
+<h2 id="sec-11">11. 참고 자료</h2>
+
+<ul>
+  <li><a href="https://arxiv.org/abs/2612.05288" target="_blank" rel="noopener">Perdura: The Model Decides, the Runtime Keeps State — Haoyu Wang 외, arXiv:2612.05288 (2026-12-03)</a></li>
+  <li><a href="https://arxiv.org/html/2612.05288" target="_blank" rel="noopener">위 논문의 HTML 버전 (Table 1·4, 복구 절차, fault injection, 한계, 부록)</a></li>
+  <li><a href="https://github.com/R0k1e/perdura-agent" target="_blank" rel="noopener">R0k1e/perdura-agent — Perdura 오픈소스 구현 (Apache-2.0)</a></li>
+  <li><a href="https://trendoday.com/hugging-face/papers/2026/12/12" target="_blank" rel="noopener">HF Daily Papers 2026-12-12 순위 기록 — trendoday (Perdura 등재)</a></li>
+  <li><a href="https://www.langchain.com/blog/building-persistent-agents" target="_blank" rel="noopener">Building Persistent Agents — LangChain (2026-12-08)</a></li>
+  <li><a href="https://www.langchain.com/blog/langsmith-managed-agents" target="_blank" rel="noopener">Introducing LangSmith Managed Agents — LangChain (2026-12-09)</a></li>
+  <li><a href="https://www.langchain.com/blog/how-we-rebuilt-langsmith-chat-into-a-persistent-agent" target="_blank" rel="noopener">How we rebuilt LangSmith Chat into a persistent agent — LangChain (2026-12-14)</a></li>
+  <li><a href="https://arxiv.org/abs/2402.01030" target="_blank" rel="noopener">Executable Code Actions Elicit Better LLM Agents (CodeAct) — Xingyao Wang 외, arXiv:2402.01030</a></li>
+  <li>🇰🇷 <a href="/posts/durable-execution-agents/">에이전트를 위한 durable execution — 이 블로그의 이전 글</a></li>
+  <li>🇰🇷 <a href="/posts/programmatic-context-management-scroll/">프로그래밍 방식의 컨텍스트 관리 — 이 블로그의 이전 글</a></li>
+  <li>🇰🇷 <a href="/posts/context-compaction-long-horizon-agents/">장기 실행 에이전트의 컨텍스트 압축 — 이 블로그의 이전 글</a></li>
+  <li>🇰🇷 <a href="/posts/prompt-caching-cache-aware-agents/">프롬프트 캐싱과 캐시를 의식하는 에이전트 — 이 블로그의 이전 글</a></li>
+  <li>🇰🇷 <a href="/posts/always-on-agents-reference-architecture/">상시 가동 에이전트 레퍼런스 아키텍처 — 이 블로그의 이전 글</a></li>
+</ul>

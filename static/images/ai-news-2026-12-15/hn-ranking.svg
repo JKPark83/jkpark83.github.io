@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 428" width="900" height="428" role="img" aria-label="에이전트 관련 HN 화제 글 — 12/14" font-family="Pretendard, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', sans-serif">
+<rect width="900" height="428" rx="14" fill="#ffffff"/>
+<text x="24" y="38" font-size="20" fill="#1f2937" font-weight="700">에이전트 관련 HN 화제 글 — 12/14</text>
+<text x="24" y="62" font-size="13" fill="#6b7280">Hacker News 점수(Algolia API, 2026-12-15 07시 KST 기준) · 회색은 본문 다른 섹션에서 다룸</text>
+<text x="248" y="112" font-size="14" fill="#1f2937" text-anchor="end">DeepSeek V4.1-Flash-1214</text>
+<rect x="260" y="90" width="471.5" height="34" rx="6" fill="#9ca3af"/>
+<text x="739.5" y="112" font-size="14" fill="#1f2937" font-weight="700">1684 점<tspan font-weight="400" fill="#6b7280" font-size="12">  🤖 모델</tspan></text>
+<text x="248" y="160" font-size="14" fill="#1f2937" text-anchor="end">OpenAI Skydive</text>
+<rect x="260" y="138" width="197.1" height="34" rx="6" fill="#9ca3af"/>
+<text x="465.1" y="160" font-size="14" fill="#1f2937" font-weight="700">704 점<tspan font-weight="400" fill="#6b7280" font-size="12">  👤 개인용</tspan></text>
+<text x="248" y="208" font-size="14" fill="#1f2937" text-anchor="end">Antigravity CLI 디스크 쓰기</text>
+<rect x="260" y="186" width="125.7" height="34" rx="6" fill="#dc2626"/>
+<text x="393.7" y="208" font-size="14" fill="#1f2937" font-weight="700">449 점<tspan font-weight="400" fill="#6b7280" font-size="12">  📡</tspan></text>
+<text x="248" y="256" font-size="14" fill="#1f2937" text-anchor="end">Gemini Agent</text>
+<rect x="260" y="234" width="86.8" height="34" rx="6" fill="#9ca3af"/>
+<text x="354.8" y="256" font-size="14" fill="#1f2937" font-weight="700">310 점<tspan font-weight="400" fill="#6b7280" font-size="12">  👤 개인용</tspan></text>
+<text x="248" y="304" font-size="14" fill="#1f2937" text-anchor="end">DeepSeek 가중치 공개</text>
+<rect x="260" y="282" width="20.7" height="34" rx="6" fill="#9ca3af"/>
+<text x="288.7" y="304" font-size="14" fill="#1f2937" font-weight="700">74 점<tspan font-weight="400" fill="#6b7280" font-size="12">  🤖 모델</tspan></text>
+<text x="248" y="352" font-size="14" fill="#1f2937" text-anchor="end">Launch HN: AgentJam</text>
+<rect x="260" y="330" width="13.7" height="34" rx="6" fill="#2563eb"/>
+<text x="281.7" y="352" font-size="14" fill="#1f2937" font-weight="700">49 점<tspan font-weight="400" fill="#6b7280" font-size="12">  📡</tspan></text>
+<text x="24" y="410" font-size="12" fill="#6b7280">출처: hn.algolia.com/api/v1/items/{50889013, 50895017, 50888073, 50893169, 50888693, 50891739}</text></svg>

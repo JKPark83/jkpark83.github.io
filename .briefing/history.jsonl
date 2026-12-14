@@ -2198,3 +2198,22 @@
 {"date":"2026-12-14","type":"visual","path":"/images/ai-news-2026-12-14/change-map.svg","topic":"오늘의 AI 변화 지도","source":"generated"}
 {"date":"2026-12-14","type":"visual","path":"/images/ai-news-2026-12-14/hulud-chain.svg","topic":"AI Hulud 감염 경로","source":"generated"}
 {"date":"2026-12-14","type":"visual","path":"/images/ai-news-2026-12-14/hn-ranking.svg","topic":"에이전트 관련 HN 화제 글 순위","source":"generated"}
+{"date":"2026-12-15","type":"model","source":"https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214","topic":"deepseek v4.1-flash-1214 mit 763b 1m ctx parallel tool calling terminal-bench 4.1 61.1 hn 1684","vendor":"DeepSeek"}
+{"date":"2026-12-15","type":"agent","source":"https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md","topic":"claude code 2.1.347 eval-builder rm guard auto mode allow prompt breaking xargs claude_config_dir tls agent sdk 0.3.347","version":"2.1.347"}
+{"date":"2026-12-15","type":"agent","source":"https://github.com/github/copilot-cli/blob/main/changelog.md","topic":"copilot cli gpt-6.3 astra reasoningSummary mcp timeouts","version":"1.0.126"}
+{"date":"2026-12-15","type":"agent","source":"https://github.com/openai/openai-agents-python/releases/tag/v1.0.0-alpha.7","topic":"openai agents sdk python temporal subagents sandbox fresh approval + codex 0.178.0-alpha.7 0.179.0-alpha.2","version":"v1.0.0-alpha.7"}
+{"date":"2026-12-15","type":"trend","source":"https://blog.google/innovation-and-ai/products/gemini-app/new-gemini-agent/","topic":"gemini agent tab us ca au kr free agent compute engine vm + gemini live 4 live model hn 310","company":"Google","segment":"personal"}
+{"date":"2026-12-15","type":"trend","source":"https://openai.com/index/meet-skydive/","topic":"skydive chatgpt macos voice computer use 11min to 2min osworld 2.1 pro business premium hn 704","company":"OpenAI","segment":"personal"}
+{"date":"2026-12-15","type":"trend","source":"https://help.openai.com/en/articles/6825453-chatgpt-release-notes","topic":"chatgpt chat work tabs merged reasoning slider chatgpt codex shared usage 12/14","company":"OpenAI","segment":"personal"}
+{"date":"2026-12-15","type":"trend","source":"https://claude.com/resources/articles/make-widgets","topic":"claude home screen widgets beta ios 26.4 android 12 refresh 15-60min","company":"Anthropic","segment":"personal"}
+{"date":"2026-12-15","type":"trend","source":"https://claude.com/resources/articles/auto-model-router","topic":"claude enterprise auto model router haiku sonnet opus 5.5 beta cache","company":"Anthropic","segment":"enterprise"}
+{"date":"2026-12-15","type":"global","source":"https://arxiv.org/abs/2612.18640","topic":"flag or proceed agents reach out 57% 21% dedicated tool 25% 8%","company":"University of Stuttgart","category":"research"}
+{"date":"2026-12-15","type":"global","source":"https://arxiv.org/abs/2612.18871","topic":"itdrbench identity breach response 2 of 429 gemini 4 neon 0.586","company":"ITDRBench","category":"research"}
+{"date":"2026-12-15","type":"global","source":"https://arxiv.org/abs/2612.18956","topic":"containing rogue ai swarms defender agents 45% to 4%","company":"MATS/EleutherAI/METR","category":"security"}
+{"date":"2026-12-15","type":"global","source":"https://arxiv.org/abs/2612.18769","topic":"rsi-compass autonomous research self-improvement benchmark","company":"Hypervolve AI","category":"research"}
+{"date":"2026-12-15","type":"social","source":"https://news.ycombinator.com/item?id=50888073","topic":"google antigravity cli 287gb disk writes 25mb log","handle":"hn","platform":"x","popularity":"HN 449 points","watchlist":false}
+{"date":"2026-12-15","type":"social","source":"https://news.ycombinator.com/item?id=50891739","topic":"launch hn agentjam agent-to-agent network payments","handle":"hn","platform":"x","popularity":"HN 49 points","watchlist":false}
+{"date":"2026-12-15","type":"blog","source":"https://developers.googleblog.com/tuning-evaluation-metrics-to-your-agents-domain/","topic":"tuning agent eval metrics stepbasedllmmetric autorater","vendor":"google"}
+{"date":"2026-12-15","type":"visual","path":"/images/ai-news-2026-12-15/change-map.svg","topic":"오늘의 AI 변화 지도","source":"generated"}
+{"date":"2026-12-15","type":"visual","path":"/images/ai-news-2026-12-15/terminal-bench.svg","topic":"terminal-bench 4.1 deepseek v4.1-flash-1214 비교","source":"generated"}
+{"date":"2026-12-15","type":"visual","path":"/images/ai-news-2026-12-15/hn-ranking.svg","topic":"에이전트 관련 HN 화제 글 순위","source":"generated"}

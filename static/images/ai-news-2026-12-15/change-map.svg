@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 440" width="900" height="440" role="img" aria-label="오늘의 AI 변화 지도" font-family="Pretendard, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', sans-serif">
+<rect width="900" height="440" rx="14" fill="#ffffff"/>
+<text x="24" y="38" font-size="20" fill="#1f2937" font-weight="700">오늘의 AI 변화 지도 — 12/14 07:00 ~ 12/15 07:00 KST</text>
+<text x="24" y="60" font-size="13" fill="#6b7280">하루 사이 빅2의 개인용 에이전트가 동시에 출시 · 오픈 웨이트는 에이전트 성능으로 경쟁</text>
+<rect x="320" y="180" width="260" height="80" rx="40" fill="#7c3aed"/>
+<text x="450" y="214" font-size="17" fill="#fff" text-anchor="middle" font-weight="700">개인용 에이전트 경쟁</text>
+<text x="450" y="238" font-size="13" fill="#ede9fe" text-anchor="middle">컴퓨터 사용 · 상시 비서 · 승인 게이트</text>
+<rect x="30" y="86" width="250" height="100" rx="12" fill="#f9fafb" stroke="#10a37f" stroke-width="2"/>
+<text x="44" y="112" font-size="13" fill="#10a37f" font-weight="700">OpenAI</text>
+<text x="44" y="138" font-size="16" fill="#1f2937" font-weight="700">Skydive (macOS)</text>
+<text x="44" y="162" font-size="12.5" fill="#4b5563">음성으로 Mac 조작 · Chat/Work 탭 통합</text>
+<rect x="620" y="86" width="250" height="100" rx="12" fill="#f9fafb" stroke="#4285f4" stroke-width="2"/>
+<text x="634" y="112" font-size="13" fill="#4285f4" font-weight="700">Google</text>
+<text x="634" y="138" font-size="16" fill="#1f2937" font-weight="700">Gemini agent 🇰🇷 포함</text>
+<text x="634" y="162" font-size="12.5" fill="#4b5563">무료 · 미·캐·호·한 4개국 · Live 강화</text>
+<rect x="30" y="290" width="250" height="110" rx="12" fill="#f9fafb" stroke="#2563eb" stroke-width="2"/>
+<text x="44" y="316" font-size="13" fill="#2563eb" font-weight="700">🤖 모델 · DeepSeek</text>
+<text x="44" y="342" font-size="16" fill="#1f2937" font-weight="700">V4.1-Flash-1214</text>
+<text x="44" y="366" font-size="12.5" fill="#4b5563">MIT · 1M ctx · 병렬 tool calling</text>
+<text x="44" y="386" font-size="12.5" fill="#4b5563">Terminal-Bench 4.1: 39.2 → 61.1</text>
+<rect x="325" y="300" width="250" height="110" rx="12" fill="#f9fafb" stroke="#d97706" stroke-width="2"/>
+<text x="339" y="326" font-size="13" fill="#d97706" font-weight="700">🦾 개발 도구 · Anthropic 외</text>
+<text x="339" y="352" font-size="16" fill="#1f2937" font-weight="700">Claude Code 2.1.347</text>
+<text x="339" y="376" font-size="12.5" fill="#4b5563">권한 규칙 breaking 4건 · /eval-builder</text>
+<text x="339" y="396" font-size="12.5" fill="#4b5563">Copilot CLI · Agents SDK α7</text>
+<rect x="620" y="290" width="250" height="110" rx="12" fill="#f9fafb" stroke="#dc2626" stroke-width="2"/>
+<text x="634" y="316" font-size="13" fill="#dc2626" font-weight="700">🌍 연구 · 보안</text>
+<text x="634" y="342" font-size="16" fill="#1f2937" font-weight="700">사람에게 알릴까?</text>
+<text x="634" y="366" font-size="12.5" fill="#4b5563">보고 도구 없으면 21% 조용히 수행</text>
+<text x="634" y="386" font-size="12.5" fill="#4b5563">ITDRBench 429회 중 2회 통과</text>
+<g stroke="#9ca3af" stroke-width="2" fill="none">
+<path d="M280 150 L320 205"/><path d="M620 150 L580 205"/><path d="M280 330 L330 260"/><path d="M450 300 L450 260"/><path d="M620 330 L570 260"/>
+</g>
+</svg>

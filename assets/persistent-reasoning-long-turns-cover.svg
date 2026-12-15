@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" role="img" aria-label="커버 그림. 24시간 시계 링 위에 한 번의 요청이 길게 이어지는 막대가 놓여 있고, 그 위로 도구 호출, 데드라인 갱신, 만료 지점이 표시되어 있다">
+  <rect width="1200" height="630" fill="#0f172a"/>
+  <text x="60" y="95" font-family="sans-serif" font-size="44" font-weight="700" fill="#e2e8f0">요청 하나가 24시간 걸린다면</text>
+  <text x="60" y="145" font-family="sans-serif" font-size="26" fill="#94a3b8">persistent reasoning으로 배우는 '긴 턴' 클라이언트 설계</text>
+
+  <!-- 시계 링 -->
+  <g transform="translate(960 380)">
+    <circle r="150" fill="none" stroke="#334155" stroke-width="18"/>
+    <circle r="150" fill="none" stroke="#2dd4bf" stroke-width="18" stroke-dasharray="700 943" transform="rotate(-90)"/>
+    <text y="-10" text-anchor="middle" font-family="monospace" font-size="40" font-weight="700" fill="#e2e8f0">24h</text>
+    <text y="30" text-anchor="middle" font-family="monospace" font-size="18" fill="#94a3b8">deadline</text>
+    <g font-family="monospace" font-size="16" fill="#64748b" text-anchor="middle">
+      <text y="-172">00</text><text x="182" y="6">06</text><text y="186">12</text><text x="-182" y="6">18</text>
+    </g>
+  </g>
+
+  <!-- 긴 턴 막대 -->
+  <text x="60" y="240" font-family="sans-serif" font-size="22" fill="#94a3b8">한 턴(turn) 안에서 일어나는 일</text>
+  <rect x="60" y="262" width="700" height="44" rx="10" fill="#1e293b" stroke="#475569"/>
+  <rect x="60" y="262" width="520" height="44" rx="10" fill="#134e4a"/>
+  <g font-family="monospace" font-size="16" fill="#e2e8f0">
+    <text x="76" y="290">reasoning → clock → tool → reasoning …</text>
+  </g>
+  <g font-family="sans-serif" font-size="18">
+    <circle cx="200" cy="350" r="9" fill="#38bdf8"/><text x="218" y="356" fill="#cbd5e1">function_call (내 코드가 실행)</text>
+    <circle cx="200" cy="392" r="9" fill="#fbbf24"/><text x="218" y="398" fill="#cbd5e1">configuration_update (데드라인 갱신)</text>
+    <circle cx="200" cy="434" r="9" fill="#fb7185"/><text x="218" y="440" fill="#cbd5e1">reasoning_deadline_exceeded (만료)</text>
+  </g>
+  <g font-family="sans-serif" font-size="20" fill="#e2e8f0">
+    <text x="60" y="520">background · 폴링/webhook · call_id 저널 · 멱등성</text>
+  </g>
+  <text x="60" y="580" font-family="sans-serif" font-size="16" fill="#64748b">출처: OpenAI Persistent reasoning 가이드 (GPT-6.3 Astra, 2026-12-11)</text>
+</svg>

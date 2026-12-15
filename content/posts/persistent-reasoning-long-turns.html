@@ -1,0 +1,478 @@
+---
+title: "요청 하나가 24시간 걸린다면 — persistent reasoning으로 배우는 '긴 턴' 클라이언트 설계"
+date: 2026-12-16T07:30:00+09:00
+draft: false
+tags: ["AI", "LLM", "에이전트", "OpenAI", "Responses API", "persistent reasoning", "GPT-6.3 Astra", "background mode", "멱등성", "AI 엔지니어링"]
+categories: ["AI 엔지니어링"]
+summary: "12월 11일 공개된 GPT-6.3 Astra의 대표 기능은 persistent reasoning입니다. 요청 하나에 최대 24시간의 데드라인을 주면, 모델이 그 안에서 도구를 쓰고 스스로 검증하고 다시 시도합니다. 모델 쪽은 간단해졌지만 클라이언트 쪽 숙제는 늘었습니다. HTTP 연결 하나로 버틸 수 없으니 background mode와 폴링·webhook이 필요하고, 도구를 기다리는 시간도 데드라인에서 빠지며, 24시간 사이에 내 워커가 죽을 수도 있습니다. 데드라인 이벤트 규칙, 이어 붙이기 세 가지 방식, call_id 저널로 부작용을 지키는 법까지 파이썬 예제로 풀어 봅니다."
+ShowToc: false
+cover:
+  image: "persistent-reasoning-long-turns-cover.svg"
+  alt: "커버 그림. 24시간 시계 링 위에 한 번의 요청이 길게 이어지는 막대가 놓여 있고, 도구 호출·데드라인 갱신·만료 지점이 표시되어 있다"
+  caption: "한 턴이 몇 시간씩 이어지면, 클라이언트는 '응답 기다리기'가 아니라 '작업 돌보기'를 해야 합니다 (출처: OpenAI Persistent reasoning 가이드)"
+  relative: false
+---
+
+<style>
+/* ── persistent reasoning 포스트 전용 스타일 (prl- 접두사) ── */
+.prl-fig{
+  --prl-teal:#0d9488; --prl-rose:#e11d48; --prl-amber:#d97706; --prl-sky:#0284c7;
+  --prl-violet:#7c3aed; --prl-slate:#64748b; --prl-ink:#1e293b; --prl-box:#f1f5f9;
+  margin:2rem 0;
+}
+html[data-theme="dark"] .prl-fig{
+  --prl-teal:#2dd4bf; --prl-rose:#fb7185; --prl-amber:#fbbf24; --prl-sky:#38bdf8;
+  --prl-violet:#a78bfa; --prl-slate:#94a3b8; --prl-ink:#e2e8f0; --prl-box:#1e293b;
+}
+@media (prefers-color-scheme:dark){
+  html:not([data-theme]) .prl-fig{
+    --prl-teal:#2dd4bf; --prl-rose:#fb7185; --prl-amber:#fbbf24; --prl-sky:#38bdf8;
+    --prl-violet:#a78bfa; --prl-slate:#94a3b8; --prl-ink:#e2e8f0; --prl-box:#1e293b;
+  }
+}
+.prl-fig svg{width:100%;height:auto;display:block;margin:0 auto}
+.prl-fig text{font-family:inherit;fill:var(--prl-ink)}
+.prl-fig .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.prl-fig figcaption{text-align:center;font-size:.86rem;opacity:.62;margin-top:.7rem;line-height:1.5}
+.prl-toc{border:1px solid var(--border);border-radius:12px;padding:1rem 1.4rem;margin:1.6rem 0 2.2rem;background:var(--entry)}
+.prl-toc-title{font-weight:700;font-size:.95rem;margin-bottom:.55rem;opacity:.92}
+.prl-toc ol{margin:0;padding-left:1.25rem}
+.prl-toc li{margin:.22rem 0;font-size:.95rem}
+.prl-toc a{text-decoration:none}
+.prl-table-wrap{overflow-x:auto;margin:1.4rem 0}
+.prl-table{width:100%;border-collapse:collapse;font-size:.92rem}
+.prl-table th,.prl-table td{border:1px solid var(--border);padding:.55rem .7rem;text-align:left;vertical-align:top}
+.prl-table th{background:var(--entry);font-weight:700}
+.prl-table td.num{text-align:right;font-variant-numeric:tabular-nums}
+.prl-note{border-left:4px solid var(--primary);background:var(--entry);border-radius:0 10px 10px 0;padding:.9rem 1.2rem;margin:1.4rem 0;font-size:.95rem;line-height:1.7}
+.prl-warn{border-left:4px solid #d97706;background:var(--entry);border-radius:0 10px 10px 0;padding:.9rem 1.2rem;margin:1.4rem 0;font-size:.95rem;line-height:1.7}
+</style>
+
+<div class="prl-toc">
+  <div class="prl-toc-title">목차</div>
+  <ol>
+    <li><a href="#sec-1">도입 — "응답은 내일 이 시간쯤 옵니다"</a></li>
+    <li><a href="#sec-2">배경 — 턴, reasoning effort, background mode</a></li>
+    <li><a href="#sec-3">persistent reasoning은 무엇을 바꾸나</a></li>
+    <li><a href="#sec-4">데드라인 규칙 — 언제 갱신되고, 언제 그대로인가</a></li>
+    <li><a href="#sec-5">긴 턴을 받치는 클라이언트 구조</a></li>
+    <li><a href="#sec-6">실전 — 파이썬으로 긴 턴 돌보기</a></li>
+    <li><a href="#sec-7">언제 써야 하나 — effort, persistent, 직접 만든 루프</a></li>
+    <li><a href="#sec-8">흔한 실수 · 팁</a></li>
+    <li><a href="#sec-9">마무리 (TL;DR)</a></li>
+    <li><a href="#sec-10">참고 자료</a></li>
+  </ol>
+</div>
+
+<h2 id="sec-1">1. 도입 — "응답은 내일 이 시간쯤 옵니다"</h2>
+
+<p>보통 LLM API 호출은 길어야 몇 분입니다. 요청을 보내고, 스트리밍으로 토큰을 받고, 끝나면 다음 일을 합니다. 그런데 요청 하나가 <strong>최대 24시간</strong> 걸린다면 어떨까요? 그 사이 노트북은 잠들고, 서버는 재배포되고, 내 함수 도구는 몇 번이고 호출됩니다.</p>
+
+<p>지난주 12월 11일 OpenAI가 공개한 GPT-6.3 Astra의 대표 기능이 바로 이것입니다. 이름은 <strong>persistent reasoning</strong>(지속 추론, ChatGPT·Codex에서는 persistent mode)입니다. 모델이 한 요청 안에서 몇 시간, 길게는 하루 가까이 도구를 쓰고, 스스로 결과를 확인하고, 다른 방법으로 다시 시도합니다. OpenAI는 어려운 수학 연구 문제에서 정답률이 max effort의 67.3%에서 78.5%로, 커널 작성 벤치마크 KernelGen 1P에서 60.8%에서 76.5%로 올랐다고 발표했습니다.</p>
+
+<p>Simon Willison이 출시 당일 API 설정 한 줄(<code>"deadline": "24h"</code>)을 소개하면서 개발자들 사이에서 화제가 됐고, TestingCatalog·Tech Insider 같은 매체도 "오케스트레이션 코드가 줄어들 수 있다"는 점과 "하루 동안 아무도 안 보는 모델이 엇나갈 수도 있다"는 점을 함께 짚었습니다.</p>
+
+<p>이 글은 모델 성능 이야기가 아닙니다. <strong>"한 턴이 24시간짜리가 되면, 그 요청을 보내는 내 코드는 어떻게 바뀌어야 하나"</strong>를 다룹니다. OpenAI의 persistent reasoning 가이드를 따라가면서, 어떤 긴 작업 API에도 통하는 설계 원칙 네 가지를 뽑아 보겠습니다. 데드라인을 예산으로 다루기, 연결 대신 ID 붙잡기, 이어 붙이기, 부작용 저널링입니다.</p>
+
+<h2 id="sec-2">2. 배경 — 턴, reasoning effort, background mode</h2>
+
+<p>따라오는 데 필요한 용어 세 개만 정리합니다.</p>
+
+<ul>
+  <li><strong>턴(turn)</strong>: 사용자 입력 하나에 모델이 최종 답을 낼 때까지의 구간입니다. 그 사이에 모델이 도구를 여러 번 부를 수 있습니다. 에이전트 루프에서 "도구 호출 → 결과 전달 → 다시 추론"이 반복되는 한 덩어리라고 보면 됩니다.</li>
+  <li><strong>reasoning effort</strong>: 모델이 답하기 전에 얼마나 오래 생각할지 정하는 손잡이입니다. <code>low</code>부터 <code>max</code>까지 단계로 고릅니다. 이 블로그의 <a href="/posts/reasoning-effort-thinking-budget/">이전 글</a>에서 자세히 다뤘습니다.</li>
+  <li><strong>background mode</strong>: Responses API 요청에 <code>background: true</code>를 붙이면 서버가 요청을 비동기로 처리합니다. 클라이언트는 응답 <code>id</code>만 받아 두고 연결을 끊어도 됩니다. 이후 <code>GET /v1/responses/{id}</code>로 폴링하거나 webhook으로 완료 알림을 받습니다. 상태가 <code>queued</code>나 <code>in_progress</code>인 동안은 계속 기다리고, <code>completed</code>일 때만 결과를 최종으로 취급합니다.</li>
+</ul>
+
+<p>비유하자면 일반 요청은 전화 통화, background 요청은 택배 접수입니다. 통화는 끊기면 끝이지만, 택배는 운송장 번호만 있으면 언제든 조회할 수 있습니다. 24시간짜리 작업은 당연히 택배 쪽이어야 합니다.</p>
+
+<h2 id="sec-3">3. persistent reasoning은 무엇을 바꾸나</h2>
+
+<p>reasoning effort는 "얼마나 열심히"를 정하는 <strong>강도</strong> 손잡이입니다. persistent reasoning은 그 자리를 <strong>마감 시각</strong>으로 바꿉니다. 고정된 effort 대신 "24시간 안에 결론을 내라"는 시간 예산을 주는 셈입니다. 그래서 둘은 함께 쓸 수 없습니다. persistent 요청에서는 <code>reasoning.effort</code>를 비워 둬야 합니다.</p>
+
+<p>요청에 필요한 것은 세 가지입니다.</p>
+
+<ol>
+  <li>모델: <code>gpt-6.3-astra</code></li>
+  <li><code>reasoning.experimental.persistent.deadline</code>을 <code>"24h"</code>로 설정 (현재 유일하게 지원되는 값)</li>
+  <li>호스팅 <code>clock</code> 도구 추가: <code>tools: [{ type: "clock" }]</code></li>
+</ol>
+
+{{< highlight python >}}
+from openai import OpenAI
+
+client = OpenAI()
+
+resp = client.responses.create(
+    model="gpt-6.3-astra",
+    background=True,  # 24시간짜리를 동기 HTTP로 기다릴 수는 없습니다
+    reasoning={"experimental": {"persistent": {"deadline": "24h"}}},  # effort는 넣지 않음
+    tools=[{"type": "clock"}],  # 모델이 "지금 몇 시인지" 확인하는 호스팅 도구
+    input="이 저장소의 flaky 테스트 원인을 찾아 재현 스크립트와 수정안을 제시해 줘",
+)
+print(resp.id, resp.status)  # 이 id를 DB에 먼저 저장하세요
+{{< /highlight >}}
+
+<p><code>clock</code> 도구가 왜 필요할까요? 모델은 시간 감각이 없습니다. 몇 토큰을 썼는지는 알아도, 바깥에서 몇 시간이 흘렀는지는 모릅니다. 24시간짜리 시험을 보는 학생에게 벽시계를 걸어 주는 것과 같습니다. 모델은 <code>clock_call</code>을 내고, API가 같은 <code>call_id</code>의 <code>clock_call_output</code>에 현재 UTC 시각을 채워 넣습니다. 호스팅 도구라서 <strong>내 코드가 결과를 보낼 필요는 없습니다</strong>.</p>
+
+<div class="prl-note">
+<strong>beta 기능입니다.</strong> 가이드는 API가 바뀔 수 있다고 명시합니다. 파라미터 이름에 <code>experimental</code>이 들어간 이유입니다. Conversations API, <code>truncation</code> 파라미터, Responses API의 multi-agent 기능과는 함께 쓸 수 없습니다.
+</div>
+
+<h2 id="sec-4">4. 데드라인 규칙 — 언제 갱신되고, 언제 그대로인가</h2>
+
+<p>주니어가 가장 많이 헷갈릴 부분입니다. 데드라인은 "요청을 보낸 뒤 24시간"으로 단순하게 흘러가지 않습니다. 어떤 일이 일어나면 새로 24시간이 주어지고, 어떤 일은 시계를 그대로 둡니다. API는 데드라인이 정해질 때마다 출력에 <code>reasoning_deadline</code> 항목(절대 UTC 시각 <code>deadline</code>과 이유 <code>reason</code>)을 남깁니다.</p>
+
+<div class="prl-table-wrap">
+<table class="prl-table">
+<thead><tr><th>사건</th><th>데드라인</th><th><code>reason</code></th></tr></thead>
+<tbody>
+<tr><td>persistent reasoning을 처음 켬</td><td>새 24시간</td><td><code>activated</code></td></tr>
+<tr><td>최종 답 이후 새 턴 시작</td><td>새 24시간</td><td><code>turn_start</code></td></tr>
+<tr><td><code>configuration_update</code> 항목 전송</td><td>새 24시간</td><td><code>updated</code></td></tr>
+<tr><td>작업 중 도구 결과나 지시 추가</td><td>그대로 (항목 없음)</td><td>—</td></tr>
+<tr><td>컨텍스트 압축(compaction) 후 재개</td><td>그대로 (같은 시각이 다시 보임)</td><td><code>activated</code></td></tr>
+<tr><td>WebSocket <code>response.steer</code>로 방향 수정</td><td>그대로</td><td>—</td></tr>
+</tbody>
+</table>
+</div>
+
+<p>여기서 놓치기 쉬운 사실 두 가지가 있습니다. 첫째, <strong>대기열에서 기다린 시간도, 내 함수 도구를 기다린 시간도 데드라인에서 빠집니다</strong>. 내 도구가 3시간 걸리면 모델에게 남은 시간도 3시간 줄어듭니다. 둘째, compaction 뒤에 <code>activated</code>가 다시 보여도 시간이 늘어난 게 아닙니다. 같은 마감 시각이 다시 표시될 뿐입니다.</p>
+
+<figure class="prl-fig" role="img" aria-label="persistent reasoning 한 턴의 타임라인. 0시에 요청을 보내면 activated로 24시간 데드라인이 정해진다. 대기열 시간과 모델 추론 시간이 흐르고, 4시에 function_call이 나와 내 도구가 3시간 동안 실행된다. 이 시간도 데드라인에서 빠진다. 7시에 도구 결과와 configuration_update를 함께 보내면 updated로 새 24시간이 시작된다. 아래쪽 경로는 도구 결과를 마감 이후에 보내면 HTTP 400이 나고, 다음 단계 전에 시간이 다 되면 status incomplete, reason reasoning_deadline_exceeded가 된다">
+<svg viewBox="0 0 800 400" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <marker id="prl-a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="var(--prl-slate)"/></marker>
+  </defs>
+  <text x="20" y="30" font-size="17" font-weight="700">한 턴 안에서 데드라인이 움직이는 방식</text>
+  <!-- 축 -->
+  <path d="M40 120 H770" stroke="var(--prl-slate)" stroke-width="2" marker-end="url(#prl-a1)"/>
+  <g font-size="12" fill="var(--prl-slate)" class="mono" text-anchor="middle">
+    <text x="40" y="142">0h</text><text x="200" y="142">4h</text><text x="320" y="142">7h</text><text x="740" y="142">시간</text>
+  </g>
+  <!-- 구간 -->
+  <rect x="40" y="88" width="30" height="26" rx="4" fill="var(--prl-slate)" opacity=".45"/>
+  <text x="55" y="80" font-size="11" text-anchor="middle">대기열</text>
+  <rect x="70" y="88" width="130" height="26" rx="4" fill="var(--prl-teal)" opacity=".8"/>
+  <text x="135" y="80" font-size="11" text-anchor="middle">모델 추론 · clock</text>
+  <rect x="200" y="88" width="120" height="26" rx="4" fill="var(--prl-sky)" opacity=".8"/>
+  <text x="260" y="80" font-size="11" text-anchor="middle">내 도구 실행 (3h)</text>
+  <rect x="320" y="88" width="420" height="26" rx="4" fill="var(--prl-teal)" opacity=".5"/>
+  <text x="530" y="80" font-size="11" text-anchor="middle">모델 추론 계속</text>
+  <!-- 이벤트 -->
+  <g font-size="12">
+    <circle cx="40" cy="170" r="7" fill="var(--prl-teal)"/>
+    <text x="54" y="166" class="mono">reasoning_deadline</text>
+    <text x="54" y="184">reason: activated → 0h+24h</text>
+    <circle cx="200" cy="215" r="7" fill="var(--prl-sky)"/>
+    <text x="214" y="211" class="mono">function_call</text>
+    <text x="214" y="229">대기 시간도 데드라인에서 차감</text>
+    <circle cx="320" cy="260" r="7" fill="var(--prl-amber)"/>
+    <text x="334" y="256" class="mono">function_call_output + configuration_update</text>
+    <text x="334" y="274">reason: updated → 7h+24h 로 새 창</text>
+  </g>
+  <path d="M40 120 V160 M200 120 V205 M320 120 V250" stroke="var(--prl-slate)" stroke-dasharray="3 4"/>
+  <!-- 실패 경로 -->
+  <rect x="20" y="300" width="760" height="86" rx="10" fill="var(--prl-box)" stroke="var(--prl-rose)" stroke-dasharray="6 4"/>
+  <text x="36" y="325" font-size="13" font-weight="700" fill="var(--prl-rose)">마감을 넘기면</text>
+  <text x="36" y="348" font-size="12">• 마감 후 도구 결과만 보냄 → HTTP 400 (configuration_update를 같은 input에 함께 넣어야 이어짐)</text>
+  <text x="36" y="370" font-size="12">• 다음 단계 전에 시간 소진 → <tspan class="mono">status: incomplete</tspan>, <tspan class="mono">reasoning_deadline_exceeded</tspan></text>
+</svg>
+<figcaption>그림 1. 데드라인은 '요청 후 24시간'이 아니라 이벤트에 따라 움직이는 예산입니다 (OpenAI Persistent reasoning 가이드의 규칙을 재구성, 시간 눈금은 예시)</figcaption>
+</figure>
+
+<p>마감이 지나면 어떻게 될까요? 다음 단계로 넘어가기 전에 시간이 다 되면 응답은 <code>status: "incomplete"</code>, <code>incomplete_details.reason: "reasoning_deadline_exceeded"</code>로 끝납니다. 스트리밍 클라이언트는 <code>response.incomplete</code> 이벤트를 받습니다. 이때 새 요청에 <code>"24h"</code>를 다시 적어도 <strong>만료된 턴은 되살아나지 않습니다</strong>. 이어 가려면 도구 결과와 <code>configuration_update</code>를 <strong>같은 <code>input</code> 배열</strong>에 넣어 보내야 합니다.</p>
+
+<h2 id="sec-5">5. 긴 턴을 받치는 클라이언트 구조</h2>
+
+<p>24시간 동안 하나의 파이썬 프로세스가 살아 있을 거라고 기대하면 안 됩니다. 배포, OOM, 스팟 인스턴스 회수, 노트북 덮개… 무엇이든 일어납니다. 그래서 상태를 프로세스 메모리가 아닌 <strong>저장소</strong>에 둬야 합니다. 구조는 네 부분으로 나뉩니다.</p>
+
+<figure class="prl-fig" role="img" aria-label="긴 턴 클라이언트 구조. 제출기가 background 요청을 보내고 응답 id를 작업 테이블에 저장한다. OpenAI Responses API는 작업을 진행하다가 webhook으로 완료나 function_call 상태를 알리거나, 감시기가 주기적으로 폴링한다. 함수 호출이 오면 워커가 call_id 저널을 먼저 확인하고, 없으면 pending으로 기록한 뒤 외부 시스템에 부작용을 실행하고 결과를 done으로 기록한다. 이후 function_call_output과 configuration_update를 previous_response_id와 함께 보내 턴을 이어간다">
+<svg viewBox="0 0 800 420" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <marker id="prl-a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="var(--prl-slate)"/></marker>
+  </defs>
+  <!-- API -->
+  <rect x="500" y="30" width="280" height="110" rx="12" fill="none" stroke="var(--prl-teal)" stroke-width="2"/>
+  <text x="640" y="58" font-size="15" font-weight="700" text-anchor="middle" fill="var(--prl-teal)">Responses API</text>
+  <text x="640" y="82" font-size="12" text-anchor="middle" class="mono">background · persistent 24h</text>
+  <text x="640" y="104" font-size="12" text-anchor="middle">모델 추론 + clock 도구</text>
+  <text x="640" y="124" font-size="12" text-anchor="middle" class="mono">status: queued/in_progress/…</text>
+  <!-- 제출기 -->
+  <rect x="20" y="30" width="200" height="70" rx="10" fill="var(--prl-box)" stroke="var(--prl-slate)"/>
+  <text x="120" y="58" font-size="14" font-weight="700" text-anchor="middle">① 제출기</text>
+  <text x="120" y="80" font-size="12" text-anchor="middle">요청 보내고 id 저장</text>
+  <path d="M220 55 H495" stroke="var(--prl-slate)" stroke-width="2" marker-end="url(#prl-a2)"/>
+  <text x="358" y="47" font-size="11" text-anchor="middle" class="mono">responses.create(background=True)</text>
+  <!-- 작업 테이블 -->
+  <rect x="20" y="150" width="200" height="70" rx="10" fill="none" stroke="var(--prl-violet)" stroke-width="2"/>
+  <text x="120" y="178" font-size="14" font-weight="700" text-anchor="middle" fill="var(--prl-violet)">작업 테이블</text>
+  <text x="120" y="200" font-size="12" text-anchor="middle" class="mono">job → response_id</text>
+  <path d="M120 100 V145" stroke="var(--prl-slate)" stroke-width="2" marker-end="url(#prl-a2)"/>
+  <!-- 감시기 -->
+  <rect x="280" y="150" width="200" height="70" rx="10" fill="var(--prl-box)" stroke="var(--prl-slate)"/>
+  <text x="380" y="178" font-size="14" font-weight="700" text-anchor="middle">② 감시기</text>
+  <text x="380" y="200" font-size="12" text-anchor="middle">webhook 수신 / 폴링</text>
+  <path d="M560 140 L470 165" stroke="var(--prl-slate)" stroke-width="2" marker-end="url(#prl-a2)"/>
+  <text x="560" y="168" font-size="11" class="mono">response.completed 등</text>
+  <path d="M280 185 H225" stroke="var(--prl-slate)" stroke-width="2" marker-end="url(#prl-a2)"/>
+  <!-- 워커 -->
+  <rect x="280" y="260" width="200" height="70" rx="10" fill="var(--prl-box)" stroke="var(--prl-slate)"/>
+  <text x="380" y="288" font-size="14" font-weight="700" text-anchor="middle">③ 도구 워커</text>
+  <text x="380" y="310" font-size="12" text-anchor="middle">function_call 실행</text>
+  <path d="M380 220 V255" stroke="var(--prl-slate)" stroke-width="2" marker-end="url(#prl-a2)"/>
+  <!-- 저널 -->
+  <rect x="20" y="260" width="200" height="70" rx="10" fill="none" stroke="var(--prl-amber)" stroke-width="2"/>
+  <text x="120" y="288" font-size="14" font-weight="700" text-anchor="middle" fill="var(--prl-amber)">④ call_id 저널</text>
+  <text x="120" y="310" font-size="12" text-anchor="middle" class="mono">pending → done</text>
+  <path d="M280 295 H225" stroke="var(--prl-slate)" stroke-width="2" marker-end="url(#prl-a2)"/>
+  <text x="252" y="286" font-size="11" text-anchor="middle">먼저 기록</text>
+  <!-- 외부 시스템 -->
+  <rect x="540" y="260" width="240" height="70" rx="10" fill="none" stroke="var(--prl-rose)" stroke-width="2"/>
+  <text x="660" y="288" font-size="14" font-weight="700" text-anchor="middle" fill="var(--prl-rose)">외부 시스템</text>
+  <text x="660" y="310" font-size="12" text-anchor="middle">PR 생성 · 배포 · 결제 …</text>
+  <path d="M480 295 H535" stroke="var(--prl-slate)" stroke-width="2" marker-end="url(#prl-a2)"/>
+  <!-- 이어붙이기 -->
+  <path d="M480 270 C560 230 620 190 640 145" fill="none" stroke="var(--prl-amber)" stroke-width="2" marker-end="url(#prl-a2)"/>
+  <text x="590" y="236" font-size="11" class="mono">function_call_output</text>
+  <text x="590" y="251" font-size="11" class="mono">+ configuration_update</text>
+  <text x="20" y="370" font-size="13">핵심: 프로세스 메모리에 아무것도 믿고 맡기지 않는다. 언제 죽어도 ①~④를 저장소에서 다시 읽어 이어 간다.</text>
+  <text x="20" y="395" font-size="12" fill="var(--prl-slate)">webhook은 서명 검증 → 빠르게 2xx 응답 → webhook-id로 중복 제거 → 무거운 일은 워커로</text>
+</svg>
+<figcaption>그림 2. 긴 턴 클라이언트의 네 부품. 모델은 서버에서 생각하고, 내 쪽은 '어디까지 했는지'만 저장소에 남깁니다 (OpenAI background mode·persistent reasoning 가이드 기반 재구성)</figcaption>
+</figure>
+
+<h3>이어 붙이기 — 세 가지 방식</h3>
+
+<p>모델이 내 함수 도구를 부르면 응답은 한 번 멈춥니다. 도구 결과를 보내 턴을 이어 가는 방법은 세 가지입니다. 어느 쪽이든 <strong>매 요청마다 <code>reasoning</code> 설정과 <code>tools</code>(<code>clock</code> 포함)를 다시 보내야 합니다</strong>. 빠뜨리면 persistent 설정이 사라진 요청이 됩니다.</p>
+
+<div class="prl-table-wrap">
+<table class="prl-table">
+<thead><tr><th>방식</th><th>보내는 것</th><th>맞는 상황</th></tr></thead>
+<tbody>
+<tr><td>저장된 응답</td><td><code>previous_response_id</code> + 새 입력(예: <code>function_call_output</code>)만</td><td>가장 단순. 서버 저장을 허용할 때</td></tr>
+<tr><td>Stateless HTTP</td><td><code>store: false</code>, <code>include</code>에 <code>reasoning.encrypted_content</code>. 출력 항목 전부를 순서대로 다시 보냄</td><td>데이터 보존을 최소화해야 할 때. 타이밍 항목·암호화 reasoning·<code>phase</code> 값까지 빠짐없이 보존해야 함</td></tr>
+<tr><td>WebSocket</td><td>연결 중에는 최신 응답 ID 사용. 재연결이나 <code>previous_response_not_found</code> 시 ID 없이 전체 이력 재전송</td><td>실시간 steering이 필요할 때</td></tr>
+</tbody>
+</table>
+</div>
+
+<p>Stateless 방식에서 "모든 항목을 순서대로"는 진짜로 모든 항목입니다. <code>clock_call</code>이나 <code>reasoning_deadline</code> 같은 타이밍 항목을 "어차피 내가 쓸 일 없는 메타데이터"라며 걸러 내면 모델이 시간 맥락을 잃습니다. 이 블로그의 <a href="/posts/reasoning-block-state-agent-loop/">reasoning 블록 상태 글</a>에서 다룬 "reasoning 항목을 버리지 말라"는 원칙이 여기서도 그대로 적용됩니다.</p>
+
+<h2 id="sec-6">6. 실전 — 파이썬으로 긴 턴 돌보기</h2>
+
+<p>이제 그림 2를 코드로 옮깁니다. 핵심은 세 함수입니다. 도구를 실행하기 전에 저널에 먼저 쓰는 <code>run_tool_once</code>, 응답 상태를 보고 다음 행동을 정하는 <code>step</code>, 그리고 이어 붙이기 요청을 만드는 <code>continue_turn</code>입니다. 저장소는 설명을 위해 SQLite를 썼습니다.</p>
+
+{{< highlight python >}}
+import json, sqlite3, time
+from openai import OpenAI
+
+client = OpenAI(timeout=60)  # 폴링 한 번의 타임아웃. 24시간을 붙잡지 않습니다
+db = sqlite3.connect("long_turns.db")
+db.executescript("""
+CREATE TABLE IF NOT EXISTS jobs(job TEXT PRIMARY KEY, response_id TEXT, started REAL, renewals INT DEFAULT 0);
+CREATE TABLE IF NOT EXISTS journal(call_id TEXT PRIMARY KEY, name TEXT, args TEXT,
+                                   status TEXT, result TEXT);  -- status: pending | done
+""")
+
+PERSISTENT = {"experimental": {"persistent": {"deadline": "24h"}}}
+TOOLS = [
+    {"type": "clock"},  # 매 요청마다 다시 보내야 합니다
+    {"type": "function", "name": "open_pr",
+     "description": "브랜치로 PR을 연다",
+     "parameters": {"type": "object",
+                    "properties": {"branch": {"type": "string"}, "title": {"type": "string"}},
+                    "required": ["branch", "title"]}},
+]
+TOOL_IMPL = {"open_pr": open_pr}   # 실제 PR 생성 함수 (구현 생략)
+# reconcile(name, args): 외부 시스템을 조회해 이미 반영됐는지 확인하는 함수 (구현 생략)
+MAX_RENEWALS = 1          # 내 쪽 예산: 24h 창을 최대 몇 번 갱신할지
+MAX_WALL_SECONDS = 36 * 3600
+
+
+def run_tool_once(call_id, name, args):
+    """같은 call_id는 절대 두 번 실행하지 않는다."""
+    row = db.execute("SELECT status, result FROM journal WHERE call_id=?", (call_id,)).fetchone()
+    if row and row[0] == "done":
+        return row[1]                       # 이미 끝난 호출 → 저장된 결과 재사용
+    if row and row[0] == "pending":
+        # 실행 도중 죽었다 → 결과를 모른다. 다시 실행하지 말고 외부 시스템을 먼저 조회
+        return reconcile(name, json.loads(args))
+    db.execute("INSERT INTO journal VALUES (?,?,?,?,NULL)", (call_id, name, args, "pending"))
+    db.commit()                             # 부작용 '전에' 커밋하는 것이 핵심
+    result = TOOL_IMPL[name](**json.loads(args))
+    db.execute("UPDATE journal SET status='done', result=? WHERE call_id=?", (result, call_id))
+    db.commit()
+    return result
+
+
+def continue_turn(job, resp, outputs, renew):
+    items = [{"type": "function_call_output", "call_id": cid, "output": out}
+             for cid, out in outputs]
+    if renew:  # 마감이 가깝거나 지났으면 도구 결과와 '같은 input'에 함께 넣는다
+        items.append({"type": "configuration_update", "reasoning": PERSISTENT})
+        db.execute("UPDATE jobs SET renewals = renewals + 1 WHERE job=?", (job,))
+    nxt = client.responses.create(
+        model="gpt-6.3-astra", background=True,
+        previous_response_id=resp.id,
+        reasoning=PERSISTENT, tools=TOOLS,   # 설정 반복을 빠뜨리지 말 것
+        input=items,
+    )
+    db.execute("UPDATE jobs SET response_id=? WHERE job=?", (nxt.id, job))
+    db.commit()
+
+
+def step(job):
+    response_id, started, renewals = db.execute(
+        "SELECT response_id, started, renewals FROM jobs WHERE job=?", (job,)).fetchone()
+    if time.time() - started > MAX_WALL_SECONDS:
+        client.responses.cancel(response_id)   # 취소는 여러 번 호출해도 안전(멱등)
+        return "over_budget"
+
+    resp = client.responses.retrieve(response_id)
+    if resp.status in ("queued", "in_progress"):
+        return "waiting"
+
+    calls = [it for it in resp.output if it.type == "function_call"]
+    expired = (resp.status == "incomplete" and resp.incomplete_details
+               and resp.incomplete_details.reason == "reasoning_deadline_exceeded")
+
+    if calls:
+        if expired and renewals >= MAX_RENEWALS:
+            return "expired"    # 갱신 없이 결과만 보내면 400 → 여기서 멈추고 사람에게
+        outputs = [(c.call_id, run_tool_once(c.call_id, c.name, c.arguments)) for c in calls]
+        # 도구가 오래 걸렸다면 마감을 넘겼을 수 있다 → 예산 안에서만 갱신
+        continue_turn(job, resp, outputs, renew=renewals < MAX_RENEWALS)
+        return "continued"
+    if expired:
+        return "expired"        # 갱신 예산이 남았다면 사람에게 물어본 뒤 이어 가기
+    if resp.status == "completed":
+        return "done"
+    return f"failed:{resp.status}"
+{{< /highlight >}}
+
+<p>감시기는 webhook을 받든 폴링을 하든 결국 <code>step(job)</code>을 부르는 역할만 합니다. 폴링이라면 이렇게 단순합니다.</p>
+
+{{< highlight python >}}
+def watch(job, interval=60):
+    while True:
+        state = step(job)
+        print(job, state)
+        if state not in ("waiting", "continued"):
+            return state
+        time.sleep(interval)   # 1분이면 충분합니다. 24시간짜리를 1초마다 볼 이유가 없습니다
+{{< /highlight >}}
+
+<p>코드에서 눈여겨볼 점은 세 가지입니다.</p>
+
+<ul>
+  <li><strong>저널은 부작용 전에 커밋합니다.</strong> OpenAI 가이드도 똑같이 권합니다. 외부 시스템을 바꾸는 함수를 실행하기 전에 작업과 <code>call_id</code>를 내구성 있는 저장소에 기록하고, 끝나면 결과를 저장하고, 복구할 때는 저장된 결과를 재사용하라고 합니다. 결과를 모르는 경우(<code>pending</code>)에는 다시 실행하기 전에 외부 시스템을 확인하라고 합니다. 위 코드의 <code>reconcile</code>이 그 자리입니다. 예를 들어 같은 브랜치의 PR이 이미 열려 있는지 조회하는 함수입니다.</li>
+  <li><strong>갱신 예산은 내가 쥡니다.</strong> <code>configuration_update</code>를 보낼 때마다 새 24시간이 생깁니다. 아무 생각 없이 매번 넣으면 사실상 끝없는 작업이 됩니다. <code>MAX_RENEWALS</code>와 <code>MAX_WALL_SECONDS</code> 같은 상한을 클라이언트에 두세요.</li>
+  <li><strong>SDK 타임아웃을 24시간으로 늘리지 않습니다.</strong> background mode 문서는 긴 실행이 SDK 기본 타임아웃을 넘을 수 있다고 경고합니다. 하지만 해결책은 타임아웃을 키우는 게 아니라, 짧은 폴링을 여러 번 하는 구조입니다.</li>
+</ul>
+
+<div class="prl-warn">
+<strong>원격 MCP 도구를 쓴다면</strong>: 액세스 토큰을 매 요청의 MCP 도구 <code>authorization</code> 필드에 넣어야 합니다. <code>previous_response_id</code>로 이어 갈 때도 마찬가지입니다. API는 토큰을 저장하지 않고, 데드라인이 토큰 수명을 늘려 주지도 않습니다. 1시간짜리 토큰으로 24시간 작업을 시작하면 중간에 MCP 호출이 실패합니다. 이어 붙이기 직전에 토큰을 새로 발급받으세요.
+</div>
+
+<h2 id="sec-7">7. 언제 써야 하나 — effort, persistent, 직접 만든 루프</h2>
+
+<p>persistent reasoning이 나왔다고 모든 요청을 24시간짜리로 만들 이유는 없습니다. 가이드도 토큰 사용량과 비용이 늘 수 있으니, 규모를 키우기 전에 고정 effort와 품질·토큰 사용량을 비교해 보라고 권합니다. GPT-6.3 Astra의 가격은 입력 100만 토큰당 $8, 출력 $40으로 이전 모델과 같지만, 한 턴이 길어지면 토큰도 그만큼 늘어납니다.</p>
+
+<div class="prl-table-wrap">
+<table class="prl-table">
+<thead><tr><th>과제 (OpenAI 자체 발표)</th><th class="num">max effort</th><th class="num">persistent (최대 24h)</th></tr></thead>
+<tbody>
+<tr><td>어려운 수학 연구 문제</td><td class="num">67.3%</td><td class="num">78.5%</td></tr>
+<tr><td>KernelGen 1P (커널 작성)</td><td class="num">60.8%</td><td class="num">76.5%</td></tr>
+</tbody>
+</table>
+</div>
+
+<p>두 과제의 공통점을 보세요. <strong>답을 기계적으로 검증할 수 있고</strong>(증명 확인, 커널 정확도·속도 측정), <strong>시도할수록 배울 것이 생깁니다</strong>. 이런 일에서 "시간을 더 주면 더 잘한다"가 성립합니다. 반대로 검증 수단이 없는 일에 시간을 더 주면, 모델이 같은 자리를 맴돌며 토큰만 씁니다. 아직 독립적인 외부 벤치마크는 없다는 점도 기억하세요.</p>
+
+<figure class="prl-fig" role="img" aria-label="어떤 방식을 고를지 정하는 결정 트리. 첫 질문은 답을 자동으로 검증할 수 있는가. 아니오면 고정 reasoning effort를 쓴다. 예라면 다음 질문은 중간 단계를 내가 통제해야 하는가, 예를 들어 단계별 승인, 다른 모델 섞기, 사람 검토가 필요한가. 예라면 직접 만든 에이전트 루프에 effort를 조합한다. 아니오라면 몇 시간 단위의 시도와 재시도가 이득인가를 묻고, 예라면 persistent reasoning을 쓰되 background, 저널, 갱신 상한을 함께 둔다. 아니오라면 high나 max effort로 충분하다">
+<svg viewBox="0 0 800 380" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <marker id="prl-a3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="var(--prl-slate)"/></marker>
+  </defs>
+  <rect x="250" y="16" width="300" height="48" rx="10" fill="var(--prl-box)" stroke="var(--prl-slate)"/>
+  <text x="400" y="45" font-size="14" text-anchor="middle" font-weight="700">답을 자동으로 검증할 수 있나?</text>
+  <path d="M250 40 H130 V95" stroke="var(--prl-slate)" stroke-width="2" fill="none" marker-end="url(#prl-a3)"/>
+  <text x="190" y="32" font-size="12" fill="var(--prl-rose)">아니오</text>
+  <rect x="20" y="100" width="220" height="56" rx="10" fill="none" stroke="var(--prl-sky)" stroke-width="2"/>
+  <text x="130" y="124" font-size="13" text-anchor="middle" font-weight="700" fill="var(--prl-sky)">고정 reasoning effort</text>
+  <text x="130" y="144" font-size="11" text-anchor="middle">시간을 더 줘도 맴돌 뿐</text>
+
+  <path d="M400 64 V95" stroke="var(--prl-slate)" stroke-width="2" marker-end="url(#prl-a3)"/>
+  <text x="410" y="84" font-size="12" fill="var(--prl-teal)">예</text>
+  <rect x="250" y="100" width="300" height="56" rx="10" fill="var(--prl-box)" stroke="var(--prl-slate)"/>
+  <text x="400" y="124" font-size="14" text-anchor="middle" font-weight="700">중간 단계를 내가 통제해야 하나?</text>
+  <text x="400" y="144" font-size="11" text-anchor="middle">단계별 승인 · 다른 모델 섞기 · 사람 검토</text>
+  <path d="M550 128 H670 V185" stroke="var(--prl-slate)" stroke-width="2" fill="none" marker-end="url(#prl-a3)"/>
+  <text x="600" y="120" font-size="12" fill="var(--prl-teal)">예</text>
+  <rect x="560" y="190" width="220" height="56" rx="10" fill="none" stroke="var(--prl-violet)" stroke-width="2"/>
+  <text x="670" y="214" font-size="13" text-anchor="middle" font-weight="700" fill="var(--prl-violet)">직접 만든 에이전트 루프</text>
+  <text x="670" y="234" font-size="11" text-anchor="middle">+ 턴마다 effort 조절</text>
+
+  <path d="M400 156 V185" stroke="var(--prl-slate)" stroke-width="2" marker-end="url(#prl-a3)"/>
+  <text x="410" y="176" font-size="12" fill="var(--prl-rose)">아니오</text>
+  <rect x="250" y="190" width="300" height="56" rx="10" fill="var(--prl-box)" stroke="var(--prl-slate)"/>
+  <text x="400" y="214" font-size="14" text-anchor="middle" font-weight="700">몇 시간 단위의 시도·재시도가</text>
+  <text x="400" y="234" font-size="14" text-anchor="middle" font-weight="700">결과를 바꾸나?</text>
+  <path d="M400 246 V285" stroke="var(--prl-slate)" stroke-width="2" marker-end="url(#prl-a3)"/>
+  <text x="410" y="270" font-size="12" fill="var(--prl-teal)">예</text>
+  <rect x="220" y="290" width="360" height="72" rx="10" fill="none" stroke="var(--prl-teal)" stroke-width="2.5"/>
+  <text x="400" y="316" font-size="14" text-anchor="middle" font-weight="700" fill="var(--prl-teal)">persistent reasoning</text>
+  <text x="400" y="338" font-size="11" text-anchor="middle">background + call_id 저널 + 갱신 상한</text>
+  <text x="400" y="354" font-size="11" text-anchor="middle">+ 고정 effort와 비용·품질 비교</text>
+  <path d="M250 218 H130 V285" stroke="var(--prl-slate)" stroke-width="2" fill="none" marker-end="url(#prl-a3)"/>
+  <text x="180" y="210" font-size="12" fill="var(--prl-rose)">아니오</text>
+  <rect x="20" y="290" width="190" height="56" rx="10" fill="none" stroke="var(--prl-sky)" stroke-width="2"/>
+  <text x="115" y="316" font-size="13" text-anchor="middle" font-weight="700" fill="var(--prl-sky)">high / max effort</text>
+  <text x="115" y="334" font-size="11" text-anchor="middle">대부분은 이걸로 충분</text>
+</svg>
+<figcaption>그림 3. persistent reasoning을 고를지 판단하는 결정 트리 (OpenAI 가이드의 '비교 후 확장' 권고와 발표 벤치마크의 성격을 바탕으로 정리한 필자의 기준)</figcaption>
+</figure>
+
+<p>"중간 단계를 통제해야 하나"라는 질문이 중요합니다. persistent reasoning은 스텝·검증·재시도를 모델 내부 루프로 옮겨서 오케스트레이션 코드를 줄여 줍니다. 대신 그 루프 안을 들여다보고 끼어들 기회도 줄어듭니다. 끼어들 수단은 WebSocket의 <code>response.steer</code>와 도구 호출 지점 정도입니다. 단계마다 사람 승인이 필요하다면, 직접 만든 루프가 여전히 맞는 답입니다.</p>
+
+<h2 id="sec-8">8. 흔한 실수 · 팁</h2>
+
+<ul>
+  <li><strong>응답 <code>id</code>를 저장하기 전에 다른 일을 하기.</strong> <code>create</code> 직후 프로세스가 죽으면 24시간짜리 작업이 고아가 됩니다. 결과도 못 받고 취소도 못 하는데 토큰은 계속 나갑니다. <code>id</code>를 가장 먼저 저장하세요.</li>
+  <li><strong><code>effort</code>와 persistent를 같이 넣기.</strong> 둘은 함께 쓸 수 없습니다. 공통 설정 딕셔너리에 <code>effort</code>가 기본값으로 박혀 있지 않은지 확인하세요.</li>
+  <li><strong>이어 붙일 때 <code>reasoning</code>·<code>tools</code>를 빠뜨리기.</strong> <code>previous_response_id</code>를 쓰면 "이전 설정이 이어지겠지"라고 생각하기 쉽습니다. 가이드는 매 요청에 반복하라고 명시합니다. 특히 <code>clock</code> 도구를 빼먹기 쉽습니다.</li>
+  <li><strong>도구를 느긋하게 실행하기.</strong> 도구 대기 시간도 데드라인에서 빠집니다. 오래 걸리는 도구(빌드, 대용량 쿼리)는 마감 근처에서 결과를 보내다 400을 맞기 쉽습니다. 오래 걸리는 도구 뒤에는 <code>configuration_update</code>를 함께 보낼지 예산 규칙으로 정해 두세요.</li>
+  <li><strong>"incomplete면 다시 처음부터".</strong> <code>reasoning_deadline_exceeded</code>를 받고 같은 프롬프트로 새 요청을 보내면 그동안의 작업을 버리는 셈입니다. 이어 갈지, 지금까지의 결과로 마무리할지 먼저 판단하세요.</li>
+  <li><strong>webhook 중복 처리.</strong> webhook은 재전송될 수 있습니다. <code>webhook-id</code> 헤더로 중복을 걸러 내지 않으면 같은 도구 호출을 두 번 처리할 수 있습니다. 서명 검증 후 바로 2xx를 돌려주고, 무거운 일은 워커로 넘기세요.</li>
+  <li><strong>데이터 보존 정책 오해.</strong> background mode는 <code>store: false</code>나 Zero Data Retention 설정이어도 응답 데이터를 일시적으로 저장합니다(저장 시 암호화). 민감한 데이터를 다룬다면 이 점을 보안 검토에 포함하세요.</li>
+  <li><strong>아무도 안 보는 하루.</strong> 하루 동안 혼자 도는 모델은 하루 동안 혼자 엇나갈 수도 있습니다. 모델이 만질 수 있는 범위(도구 권한), 중간 산출물을 누가 언제 볼지, 어떻게 멈출지(<code>cancel</code>)를 시작 전에 정해 두세요.</li>
+</ul>
+
+<h2 id="sec-9">9. 마무리 (TL;DR)</h2>
+
+<ul>
+  <li>persistent reasoning은 reasoning effort(강도) 대신 <strong>24시간 데드라인(시간 예산)</strong>을 주는 Responses API beta 기능입니다. <code>gpt-6.3-astra</code> + <code>deadline: "24h"</code> + <code>clock</code> 도구, <code>effort</code>는 비워 둡니다.</li>
+  <li>데드라인은 이벤트로 움직입니다. 처음 켤 때·새 턴·<code>configuration_update</code>에서만 새로 24시간이 생기고, 대기열·도구 대기 시간은 차감됩니다. compaction은 시간을 늘려 주지 않습니다.</li>
+  <li>마감을 넘기면 <code>incomplete</code> / <code>reasoning_deadline_exceeded</code>. 이어 가려면 도구 결과와 <code>configuration_update</code>를 같은 <code>input</code>에 넣습니다.</li>
+  <li>클라이언트는 연결이 아니라 <strong>ID와 저장소</strong>로 버팁니다. background + 폴링/webhook, 매 요청에 설정 반복, 짧은 타임아웃.</li>
+  <li>부작용은 <strong><code>call_id</code> 저널</strong>로 지킵니다. 실행 전 기록 → 완료 후 결과 저장 → 복구 시 재사용, 결과 불명이면 외부 시스템 확인 후 판단.</li>
+  <li>검증 가능하고 시도할수록 배우는 일에만 쓰고, 고정 effort와 비용·품질을 먼저 비교하세요. 갱신 상한과 중단 방법은 내 코드가 쥐어야 합니다.</li>
+</ul>
+
+<h2 id="sec-10">10. 참고 자료</h2>
+
+<ul>
+  <li><a href="https://developers.openai.com/api/docs/guides/persistent-reasoning" target="_blank" rel="noopener">Persistent reasoning — OpenAI API 가이드 (데드라인 규칙, 이어 붙이기, 부작용 처리, 제약)</a></li>
+  <li><a href="https://developers.openai.com/api/docs/guides/background" target="_blank" rel="noopener">Background mode — OpenAI API 가이드 (상태, 폴링, 취소, webhook, 데이터 보존)</a></li>
+  <li><a href="https://developers.openai.com/api/docs/models/gpt-6.3-astra" target="_blank" rel="noopener">GPT-6.3 Astra 모델 페이지 — OpenAI</a></li>
+  <li><a href="https://openai.com/index/introducing-gpt-6-3-astra/" target="_blank" rel="noopener">Introducing GPT-6.3 Astra — OpenAI (2026-12-11, 벤치마크·가격)</a></li>
+  <li><a href="https://simonwillison.net/2026/Dec/11/" target="_blank" rel="noopener">Simon Willison's Weblog — GPT-6.3 Astra 출시 정리 (2026-12-11)</a></li>
+  <li><a href="https://www.testingcatalog.com/openai-launches-gpt-6-3-astra-with-persistent-mode.md" target="_blank" rel="noopener">OpenAI launches GPT-6.3 Astra with persistent mode — TestingCatalog (2026-12-11)</a></li>
+  <li><a href="https://tech-insider.org/gpt-6-3-astra-24-hour-persistent-mode-same-8-40-api-price/" target="_blank" rel="noopener">GPT-6.3 Astra 24-hour persistent mode — Tech Insider (2026-12-12, beta·운영 리스크 분석)</a></li>
+  <li>🇰🇷 <a href="/posts/reasoning-effort-thinking-budget/">reasoning effort와 thinking budget — 이 블로그의 이전 글</a></li>
+  <li>🇰🇷 <a href="/posts/reasoning-block-state-agent-loop/">에이전트 루프의 reasoning 블록 상태 — 이 블로그의 이전 글</a></li>
+  <li>🇰🇷 <a href="/posts/durable-execution-agents/">에이전트를 위한 durable execution — 이 블로그의 이전 글</a></li>
+  <li>🇰🇷 <a href="/posts/runtime-owned-agent-state-perdura/">런타임이 소유하는 에이전트 상태(Perdura) — 이 블로그의 이전 글</a></li>
+</ul>

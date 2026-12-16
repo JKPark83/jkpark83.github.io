@@ -1,0 +1,464 @@
+---
+title: "가드가 넘어지면 문이 열린다 — 'Who Guards the Guard?'로 배우는 fail-closed 에이전트 훅 설계"
+date: 2026-12-17T07:30:00+09:00
+draft: false
+tags: ["AI", "LLM", "에이전트", "코딩 에이전트", "hooks", "PreToolUse", "fail-closed", "Claude Code", "Codex CLI", "에이전트 보안", "AI 엔지니어링"]
+categories: ["AI 엔지니어링"]
+summary: "'skill에 적은 규칙은 제안일 뿐, 꼭 지킬 규칙은 hook으로 강제하라'는 말이 이번 주 HN에서 300점을 넘겼습니다. 그런데 12월 14일 공개된 논문 'Who Guards the Guard?'는 공개 훅 스크립트 2,639개 중 16.0%가 오류가 나면 조용히 통과시키는 fail-open 패턴을 갖고 있다고 보고했습니다. jq가 없거나, 스크립트가 죽거나, 시간이 초과되면 내 rm -rf 차단 훅은 아무것도 막지 않습니다. 훅 exit code 규칙, 네 가지 fail-open 패턴, 가드 자체가 공격면이 되는 hook-time injection, 그리고 직접 테스트한 fail-closed 가드와 카오스 테스트 스크립트까지 풀어 봅니다."
+ShowToc: false
+cover:
+  image: "fail-closed-agent-hooks-cover.svg"
+  alt: "커버 그림. 왼쪽은 가드가 쓰러지자 문이 열려 rm -rf가 통과하는 fail-open, 오른쪽은 가드가 쓰러져도 문이 잠긴 채 남는 fail-closed"
+  caption: "훅이 '막았다'와 '막지 못했다' 사이에는 세 번째 결과, '훅이 죽었다'가 있습니다 (출처: arXiv 2612.22175, Claude Code·Codex 훅 문서)"
+  relative: false
+---
+
+<style>
+/* ── fail-closed 훅 포스트 전용 스타일 (fch- 접두사) ── */
+.fch-fig{
+  --fch-teal:#0d9488; --fch-rose:#e11d48; --fch-amber:#d97706; --fch-sky:#0284c7;
+  --fch-slate:#64748b; --fch-ink:#1e293b; --fch-box:#f1f5f9; --fch-line:#cbd5e1;
+  margin:2rem 0;
+}
+html[data-theme="dark"] .fch-fig{
+  --fch-teal:#2dd4bf; --fch-rose:#fb7185; --fch-amber:#fbbf24; --fch-sky:#38bdf8;
+  --fch-slate:#94a3b8; --fch-ink:#e2e8f0; --fch-box:#1e293b; --fch-line:#334155;
+}
+@media (prefers-color-scheme:dark){
+  html:not([data-theme]) .fch-fig{
+    --fch-teal:#2dd4bf; --fch-rose:#fb7185; --fch-amber:#fbbf24; --fch-sky:#38bdf8;
+    --fch-slate:#94a3b8; --fch-ink:#e2e8f0; --fch-box:#1e293b; --fch-line:#334155;
+  }
+}
+.fch-fig svg{width:100%;height:auto;display:block;margin:0 auto}
+.fch-fig text{font-family:inherit;fill:var(--fch-ink)}
+.fch-fig .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.fch-fig figcaption{text-align:center;font-size:.86rem;opacity:.62;margin-top:.7rem;line-height:1.5}
+.fch-toc{border:1px solid var(--border);border-radius:12px;padding:1rem 1.4rem;margin:1.6rem 0 2.2rem;background:var(--entry)}
+.fch-toc-title{font-weight:700;font-size:.95rem;margin-bottom:.55rem;opacity:.92}
+.fch-toc ol{margin:0;padding-left:1.25rem}
+.fch-toc li{margin:.22rem 0;font-size:.95rem}
+.fch-toc a{text-decoration:none}
+.fch-table-wrap{overflow-x:auto;margin:1.4rem 0}
+.fch-table{width:100%;border-collapse:collapse;font-size:.92rem}
+.fch-table th,.fch-table td{border:1px solid var(--border);padding:.55rem .7rem;text-align:left;vertical-align:top}
+.fch-table th{background:var(--entry);font-weight:700}
+.fch-note{border-left:4px solid var(--primary);background:var(--entry);border-radius:0 10px 10px 0;padding:.9rem 1.2rem;margin:1.4rem 0;font-size:.95rem;line-height:1.7}
+.fch-warn{border-left:4px solid #d97706;background:var(--entry);border-radius:0 10px 10px 0;padding:.9rem 1.2rem;margin:1.4rem 0;font-size:.95rem;line-height:1.7}
+</style>
+
+<div class="fch-toc">
+  <div class="fch-toc-title">목차</div>
+  <ol>
+    <li><a href="#sec-1">도입 — "꼭 지킬 규칙은 훅으로"의 함정</a></li>
+    <li><a href="#sec-2">배경 — 훅, exit code, fail-open과 fail-closed</a></li>
+    <li><a href="#sec-3">호스트는 훅의 실패를 어떻게 읽나</a></li>
+    <li><a href="#sec-4">논문이 찾은 네 가지 fail-open 패턴</a></li>
+    <li><a href="#sec-5">더 무서운 경우 — 가드가 직접 사고를 칠 때</a></li>
+    <li><a href="#sec-6">실전 — fail-closed 가드와 카오스 테스트</a></li>
+    <li><a href="#sec-7">흔한 실수 · 팁</a></li>
+    <li><a href="#sec-8">마무리 (TL;DR)</a></li>
+    <li><a href="#sec-9">참고 자료</a></li>
+  </ol>
+</div>
+
+<h2 id="sec-1">1. 도입 — "꼭 지킬 규칙은 훅으로"의 함정</h2>
+
+<p>이번 주 Hacker News에서 300점을 넘긴 글이 있습니다. 제목은 <a href="https://news.ycombinator.com/item?id=50872677" target="_blank" rel="noopener">"Opus와 Sonnet이 skill에 적힌 규칙을 계속 어긴다"</a>입니다. 댓글 238개가 모은 결론은 단순했습니다. <code>AGENTS.md</code>, skill, 프롬프트에 적은 규칙은 <strong>제안</strong>일 뿐이고, 꼭 지켜야 할 규칙은 sandbox 권한과 훅(hook) 같은 결정적(deterministic) 장치로 강제해야 한다는 것입니다.</p>
+
+<p>맞는 말입니다. 모델은 확률적으로 움직이지만, 훅은 코드라서 매번 똑같이 동작하니까요. 그런데 이틀 뒤인 12월 14일, 바로 그 훅을 정면으로 다룬 논문이 arXiv에 올라왔습니다. <a href="https://arxiv.org/abs/2612.22175" target="_blank" rel="noopener">"Who Guards the Guard?"</a>입니다. 공개 저장소에서 모은 훅 스크립트 2,639개를 정적 분석했더니 <strong>422개(16.0%)가 오류가 나면 조용히 통과시키는 패턴</strong>을 갖고 있었습니다.</p>
+
+<p>쉽게 말해 이렇습니다. <code>rm -rf</code>를 막으려고 훅을 달았는데, 그 노트북에 <code>jq</code>가 깔려 있지 않으면 훅은 아무것도 막지 않습니다. 에러 메시지 한 줄이 터미널을 스쳐 지나갈 뿐입니다. 같은 주에는 저장소에 에이전트용 session-start 훅을 심어 <strong>폴더를 열기만 해도</strong> 코드를 실행시키는 <a href="https://www.air.security/blog-posts/ai-hulud" target="_blank" rel="noopener">AI Hulud</a> 캠페인도 HN에 올랐습니다. 훅은 방어선이면서 동시에 공격면이라는 뜻입니다.</p>
+
+<p>이 글에서는 "훅이 실패하면 무슨 일이 일어나는가"를 끝까지 따라가 봅니다. Claude Code와 Codex CLI의 공식 규칙, 논문이 찾은 네 가지 fail-open 패턴, 가드 자체가 사고를 치는 경우, 그리고 직접 돌려 본 fail-closed 가드와 테스트 스크립트까지 다룹니다.</p>
+
+<h2 id="sec-2">2. 배경 — 훅, exit code, fail-open과 fail-closed</h2>
+
+<p><strong>훅</strong>은 에이전트 하네스(harness)가 특정 시점에 실행해 주는 내 프로그램입니다. 세션 시작, 프롬프트 제출, 도구 호출 직전·직후 같은 시점이 있습니다. 이 글의 주인공은 <strong>도구 호출 직전</strong>에 도는 <code>PreToolUse</code> 훅입니다. 에이전트가 <code>Bash</code>로 명령을 실행하거나 파일을 쓰기 직전에 끼어들어 "이건 안 돼"라고 말할 수 있는 유일한 지점이기 때문입니다.</p>
+
+<p>Claude Code, Codex CLI, Qwen Code 같은 도구는 대부분 같은 방식으로 훅과 대화합니다. 논문도 이 공통 모델을 정리해 두었습니다.</p>
+
+<ol>
+  <li>하네스가 훅 명령을 별도 프로세스로 띄웁니다.</li>
+  <li>도구 이름과 인자를 담은 JSON 이벤트를 훅의 <code>stdin</code>으로 보냅니다.</li>
+  <li>훅의 <strong>exit code</strong>(0이면 허용 쪽, 2면 차단)와 <code>stdout</code>의 JSON(<code>permissionDecision: "deny"</code> 등), <code>stderr</code> 메시지를 읽어 판정합니다.</li>
+</ol>
+
+<p>문제는 3번에 <strong>세 번째 결과</strong>가 있다는 점입니다. 훅이 "허용"도 "차단"도 말하지 못하고 죽어 버리는 경우입니다. 스크립트 파일이 없거나, 인터프리터가 없거나, 예외가 나거나, 시간이 초과되는 경우가 여기에 속합니다. 이때 하네스가 어느 쪽으로 기우느냐가 이 글의 핵심 용어입니다.</p>
+
+<ul>
+  <li><strong>fail-open</strong>: 판정이 실패하면 <em>통과</em>시킵니다. 정전이 나면 저절로 풀리는 비상구 도어락과 같습니다. 사람을 가두지 않는 게 더 중요할 때 고르는 방식입니다.</li>
+  <li><strong>fail-closed</strong>: 판정이 실패하면 <em>막습니다</em>. 정전이 나도 잠긴 채로 남는 금고 문과 같습니다. 안에 든 게 더 중요할 때 고르는 방식입니다.</li>
+</ul>
+
+<p>코드 포매터 훅이라면 fail-open이 맞습니다. 포매터가 죽었다고 에이전트 작업 전체를 멈출 이유는 없으니까요. 하지만 <code>rm -rf</code>, 강제 푸시, <code>.env</code> 읽기를 막는 <strong>정책 훅</strong>이 fail-open이면, 그 훅은 평소에만 동작하는 장식이 됩니다.</p>
+
+<h2 id="sec-3">3. 호스트는 훅의 실패를 어떻게 읽나</h2>
+
+<p>먼저 하네스 쪽 규칙을 정확히 알아야 합니다. <a href="https://code.claude.com/docs/en/hooks" target="_blank" rel="noopener">Claude Code 훅 문서</a>는 exit code를 세 갈래로 나눕니다.</p>
+
+<ul>
+  <li><strong>exit 0</strong>: 성공. stdout에 JSON을 찍었다면 그 필드를 적용합니다. 아무것도 찍지 않으면 "판단 없음"이고, 도구 호출은 평소 권한 흐름(permission flow)을 그대로 탑니다. 즉 침묵은 허용이 아닙니다.</li>
+  <li><strong>exit 2</strong>: 차단(blocking error). <code>PreToolUse</code>에서는 도구 호출을 막고, <code>stderr</code> 내용을 이유로 모델에게 보여 줍니다.</li>
+  <li><strong>그 밖의 모든 경우</strong>: <em>non-blocking error</em>. exit 1, 127 같은 다른 코드, 시작 실패, 파싱할 수 없는 JSON이 모두 여기에 들어갑니다. 그리고 문서의 표현 그대로, <strong>"the action proceeds"</strong>, 작업은 진행됩니다.</li>
+</ul>
+
+<p>타임아웃도 같습니다. command 훅의 기본 제한 시간은 <strong>600초</strong>이고, <code>PreToolUse</code>에서 시간이 초과된 훅은 도구 호출을 막지 않습니다. 문서는 아예 "멈춘 훅을 게이트로 믿지 말라(don't count on a stalled hook to act as a gate)"고 적어 두었습니다.</p>
+
+<p>탈출구는 <code>onFailure</code> 필드입니다. Claude Code v2.1.295부터 command·http·mcp_tool 훅에 <code>"onFailure": "block"</code>을 달면, 시작 실패·0과 2 외의 exit code·타임아웃·잘못된 출력이 모두 <strong>exit 2와 같은 차단</strong>으로 바뀝니다. 아래 그림이 그 차이를 한눈에 보여 줍니다.</p>
+
+<figure class="fch-fig" role="img" aria-label="PreToolUse 훅의 결과별 판정 표. 행은 훅의 결과, 열은 onFailure를 설정하지 않은 기본값과 onFailure block. exit 0에 출력 없음은 둘 다 판단 없음으로 평소 권한 흐름. exit 0에 deny JSON과 exit 2는 둘 다 차단. exit 1이나 127, 스크립트 시작 실패, 600초 타임아웃, exit 0에 깨진 JSON은 기본값에서 진행, onFailure block에서는 차단">
+<svg viewBox="0 0 800 440" xmlns="http://www.w3.org/2000/svg">
+  <text x="20" y="30" font-size="17" font-weight="700">PreToolUse 훅 결과 → Claude Code의 판정</text>
+  <g font-size="13" font-weight="700">
+    <text x="30" y="70">훅의 결과</text>
+    <text x="470" y="70" text-anchor="middle">기본값 (onFailure 없음)</text>
+    <text x="680" y="70" text-anchor="middle">"onFailure": "block"</text>
+  </g>
+  <path d="M20 82 H780" stroke="var(--fch-line)" stroke-width="1.5"/>
+  <!-- rows -->
+  <g font-size="13">
+    <!-- row1 -->
+    <text x="30" y="113" class="mono">exit 0 · 출력 없음</text>
+    <rect x="380" y="95" width="180" height="28" rx="6" fill="var(--fch-slate)" opacity=".25"/>
+    <text x="470" y="114" text-anchor="middle">판단 없음 → 권한 흐름</text>
+    <rect x="590" y="95" width="180" height="28" rx="6" fill="var(--fch-slate)" opacity=".25"/>
+    <text x="680" y="114" text-anchor="middle">판단 없음 → 권한 흐름</text>
+    <!-- row2 -->
+    <text x="30" y="155" class="mono">exit 0 · deny JSON</text>
+    <rect x="380" y="137" width="180" height="28" rx="6" fill="var(--fch-teal)" opacity=".85"/>
+    <text x="470" y="156" text-anchor="middle" font-weight="700" style="fill:#fff">차단</text>
+    <rect x="590" y="137" width="180" height="28" rx="6" fill="var(--fch-teal)" opacity=".85"/>
+    <text x="680" y="156" text-anchor="middle" font-weight="700" style="fill:#fff">차단</text>
+    <!-- row3 -->
+    <text x="30" y="197" class="mono">exit 2 (+ stderr 이유)</text>
+    <rect x="380" y="179" width="180" height="28" rx="6" fill="var(--fch-teal)" opacity=".85"/>
+    <text x="470" y="198" text-anchor="middle" font-weight="700" style="fill:#fff">차단</text>
+    <rect x="590" y="179" width="180" height="28" rx="6" fill="var(--fch-teal)" opacity=".85"/>
+    <text x="680" y="198" text-anchor="middle" font-weight="700" style="fill:#fff">차단</text>
+  </g>
+  <path d="M20 225 H780" stroke="var(--fch-line)" stroke-width="1.5" stroke-dasharray="5 4"/>
+  <text x="30" y="246" font-size="12" fill="var(--fch-rose)" style="fill:var(--fch-rose)" font-weight="700">↓ 훅이 '판정하지 못한' 경우</text>
+  <g font-size="13">
+    <text x="30" y="281" class="mono">exit 1 · 127 (크래시, set -e)</text>
+    <text x="30" y="321" class="mono">시작 실패 (스크립트·jq 없음)</text>
+    <text x="30" y="361" class="mono">타임아웃 (기본 600초)</text>
+    <text x="30" y="401" class="mono">exit 0 · 깨진 JSON</text>
+    <g>
+      <rect x="380" y="263" width="180" height="28" rx="6" fill="var(--fch-rose)" opacity=".85"/>
+      <rect x="380" y="303" width="180" height="28" rx="6" fill="var(--fch-rose)" opacity=".85"/>
+      <rect x="380" y="343" width="180" height="28" rx="6" fill="var(--fch-rose)" opacity=".85"/>
+      <rect x="380" y="383" width="180" height="28" rx="6" fill="var(--fch-rose)" opacity=".85"/>
+      <text x="470" y="282" text-anchor="middle" font-weight="700" style="fill:#fff">진행 (fail-open)</text>
+      <text x="470" y="322" text-anchor="middle" font-weight="700" style="fill:#fff">진행 (fail-open)</text>
+      <text x="470" y="362" text-anchor="middle" font-weight="700" style="fill:#fff">진행 (fail-open)</text>
+      <text x="470" y="402" text-anchor="middle" font-weight="700" style="fill:#fff">진행 (fail-open)</text>
+    </g>
+    <g>
+      <rect x="590" y="263" width="180" height="28" rx="6" fill="var(--fch-teal)" opacity=".85"/>
+      <rect x="590" y="303" width="180" height="28" rx="6" fill="var(--fch-teal)" opacity=".85"/>
+      <rect x="590" y="343" width="180" height="28" rx="6" fill="var(--fch-teal)" opacity=".85"/>
+      <rect x="590" y="383" width="180" height="28" rx="6" fill="var(--fch-teal)" opacity=".85"/>
+      <text x="680" y="282" text-anchor="middle" font-weight="700" style="fill:#fff">차단</text>
+      <text x="680" y="322" text-anchor="middle" font-weight="700" style="fill:#fff">차단</text>
+      <text x="680" y="362" text-anchor="middle" font-weight="700" style="fill:#fff">차단</text>
+      <text x="680" y="402" text-anchor="middle" font-weight="700" style="fill:#fff">차단</text>
+    </g>
+  </g>
+</svg>
+<figcaption>같은 크래시라도 <code>onFailure</code> 한 줄에 따라 결과가 정반대가 됩니다. 아래 네 줄이 논문이 말하는 fail-open 구간입니다 (출처: Claude Code 훅 문서 "Exit code output", "Block the action when a hook fails")</figcaption>
+</figure>
+
+<p>Codex CLI도 기본 성격은 같습니다. <a href="https://developers.openai.com/codex/hooks" target="_blank" rel="noopener">Codex 훅 문서</a>는 <code>PreToolUse</code> 훅을 deny JSON이나 exit 2로 막을 수 있다고 설명하면서, 동시에 "<code>PreToolUse</code>의 오류, 타임아웃, 잘못된 응답은 도구를 실행되게 할 수 있다"고 경고합니다. 이 글을 쓰는 시점에 Codex 문서에서는 Claude Code의 <code>onFailure</code> 같은 "실패하면 차단" 스위치를 찾지 못했습니다. 그러니 Codex에서는 <strong>가드 스크립트가 스스로 자기 오류를 exit 2로 바꿔야</strong> 합니다.</p>
+
+<div class="fch-warn">
+  <strong>Codex 전용 함정:</strong> Codex는 <code>PreToolUse</code>에서 <code>permissionDecision: "ask"</code>와 <code>continue: false</code>를 아직 지원하지 않습니다. 문서에 따르면 이런 필드를 돌려주면 "훅 실행을 실패로 표시하고, 오류를 보고하고, <strong>도구 호출을 계속한다</strong>"고 합니다. Claude Code에서 잘 돌던 "애매하면 사용자에게 묻기(<code>ask</code>)" 훅을 Codex로 옮기면, 묻는 대신 그냥 통과됩니다.
+</div>
+
+<h2 id="sec-4">4. 논문이 찾은 네 가지 fail-open 패턴</h2>
+
+<p>"Who Guards the Guard?"는 7개 생태계의 공개 훅 스크립트 2,639개를 모았습니다. Claude Code 계열(Claude Code·OpenCode·Kilo, 1,678개)이 가장 많고, Gemini CLI(374), Cursor(301), GitHub Copilot(225), Factory Droid(37), Windsurf Cascade(18), Qwen Code(6)가 뒤를 잇습니다. 그리고 "오류가 나면 통과되는" 정적 패턴을 네 가지(Class V)로 분류했습니다.</p>
+
+<figure class="fch-fig" role="img" aria-label="Claude Code 계열 훅 스크립트 1,678개 중 PreToolUse 훅에서 찾은 fail-open 패턴 개수 막대 그래프. V-a set -e만 있고 fail-closed trap이 없음 112개, V-b jq 실패 시 빈 값으로 exit 0 103개, V-c 예외를 잡고 exit 0 75개, V-d stderr 없이 조용히 exit 2 35개. 전체 생태계 2,639개 중 하나 이상 해당하는 스크립트는 422개로 16.0퍼센트">
+<svg viewBox="0 0 800 330" xmlns="http://www.w3.org/2000/svg">
+  <text x="20" y="30" font-size="17" font-weight="700">fail-open 패턴별 스크립트 수 (Claude Code 계열 PreToolUse 훅)</text>
+  <g font-size="13">
+    <text x="30" y="82" class="mono">V-a</text><text x="70" y="82">set -e만, trap 없음</text>
+    <rect x="260" y="64" width="448" height="26" rx="4" fill="var(--fch-rose)" opacity=".85"/>
+    <text x="716" y="82" font-weight="700">112</text>
+
+    <text x="30" y="132" class="mono">V-b</text><text x="70" y="132">jq 실패 → 빈 값 → exit 0</text>
+    <rect x="260" y="114" width="412" height="26" rx="4" fill="var(--fch-rose)" opacity=".75"/>
+    <text x="680" y="132" font-weight="700">103</text>
+
+    <text x="30" y="182" class="mono">V-c</text><text x="70" y="182">예외를 잡고 exit 0</text>
+    <rect x="260" y="164" width="300" height="26" rx="4" fill="var(--fch-rose)" opacity=".65"/>
+    <text x="568" y="182" font-weight="700">75</text>
+
+    <text x="30" y="232" class="mono">V-d</text><text x="70" y="232">이유 없이 exit 2</text>
+    <rect x="260" y="214" width="140" height="26" rx="4" fill="var(--fch-amber)" opacity=".8"/>
+    <text x="408" y="232" font-weight="700">35</text>
+  </g>
+  <path d="M260 255 V50" stroke="var(--fch-line)" stroke-width="1.5"/>
+  <rect x="30" y="270" width="740" height="44" rx="10" fill="var(--fch-box)"/>
+  <text x="400" y="298" font-size="14" text-anchor="middle">7개 생태계 전체 2,639개 중 하나 이상 해당: <tspan font-weight="700">422개 (16.0%)</tspan></text>
+</svg>
+<figcaption>정적 패턴이므로 "실제로 뚫린다"는 뜻은 아닙니다. 하지만 실패 경로가 열려 있다는 신호입니다 (출처: arXiv 2612.22175, Class V 집계)</figcaption>
+</figure>
+
+<p>각 패턴이 실제로 어떻게 생겼는지 보겠습니다. 아래 스크립트는 흔히 보는 "rm -rf 차단" 훅입니다. 한눈에는 멀쩡해 보입니다.</p>
+
+{{< highlight bash >}}
+#!/usr/bin/env bash
+set -e                                    # V-a: 오류가 나면 '그냥' 종료 (exit 1, 127 ...)
+cmd=$(jq -r '.tool_input.command')        # jq가 없으면 여기서 127로 끝난다
+if printf '%s' "$cmd" | grep -qE 'rm -rf'; then
+  echo "blocked: rm -rf" >&2
+  exit 2
+fi
+exit 0
+{{< /highlight >}}
+
+<p>직접 돌려 봤습니다. <code>jq</code>가 있는 환경에서는 <code>rm -rf /</code>를 넣으면 exit 2로 잘 막습니다. 그런데 <code>PATH</code>에서 <code>jq</code>를 빼면 <code>jq: command not found</code>와 함께 <strong>exit 127</strong>로 끝납니다. 위 표에서 봤듯 127은 non-blocking error이므로, 기본 설정의 Claude Code는 <code>rm -rf /</code>를 그대로 진행합니다. 새로 받은 CI 러너나 동료의 맥북처럼 "내 PC와 조금 다른 환경"이 바로 이런 곳입니다.</p>
+
+<ul>
+  <li><strong>V-a: <code>set -e</code>만 믿기.</strong> <code>set -e</code>는 "오류가 나면 멈춘다"는 뜻이지 "오류가 나면 막는다"는 뜻이 아닙니다. 멈출 때 나오는 코드는 1이나 127이고, 하네스는 이를 통과로 읽습니다.</li>
+  <li><strong>V-b: <code>jq</code> 실패를 빈 값으로 넘기기.</strong> <code>cmd=$(jq ... 2>/dev/null || true)</code>처럼 쓰면 파싱이 실패해도 <code>cmd</code>가 빈 문자열이 됩니다. 빈 문자열은 어떤 차단 패턴에도 걸리지 않으니 마지막 <code>exit 0</code>까지 무사히 내려갑니다.</li>
+  <li><strong>V-c: 예외를 잡고 exit 0.</strong> 파이썬의 <code>except Exception: sys.exit(0)</code>, 노드의 <code>catch { process.exit(0) }</code>입니다. "훅 때문에 작업이 멈추면 짜증 나니까"라는 선의에서 나오는 코드가 많습니다.</li>
+  <li><strong>V-d: 이유 없이 exit 2.</strong> 막기는 막지만 <code>stderr</code>가 비어 있습니다. 모델은 왜 막혔는지 모르니 같은 일을 다른 명령으로 우회하려 들 수 있습니다. 또 <code>/bin/sh</code>가 dash인 리눅스에서는 스크립트 파일을 못 찾을 때 셸 자체가 exit 2를 냅니다(직접 확인해 보면 <code>dash: cannot open ...: No such file</code>, 종료 코드 2). 즉 "의도한 차단"과 "셸 오류"를 구별할 수 없습니다. Claude Code가 일부 이벤트에서 stderr에 <code>No such file</code>이 보이면 exit 2를 오히려 non-blocking으로 취급하는 것도 이 모호함 때문입니다.</li>
+</ul>
+
+<h2 id="sec-5">5. 더 무서운 경우 — 가드가 직접 사고를 칠 때</h2>
+
+<p>논문이 진짜로 하고 싶은 말은 여기서부터입니다. 지금까지는 "가드가 죽어서 못 막는" 문제였습니다. 그런데 <strong>가드가 살아서 '막았다'고 말하는 동안 사고가 날</strong> 수도 있습니다.</p>
+
+<p>가드 훅은 <code>tool_input</code>, 즉 에이전트가 만든 문자열을 입력으로 받습니다. 그리고 에이전트의 입력은 프롬프트 인젝션으로 공격자가 조종할 수 있습니다. 가드가 이 문자열을 셸이나 <code>eval</code>, <code>python3 -c "..."</code> 안에 끼워 넣는 순간, 공격 코드는 도구가 아니라 <strong>가드 안에서</strong> 실행됩니다. 논문은 이를 <strong>hook-time injection</strong>이라 부르고, 실제 저장소 9곳에서 10건을 소스 수준으로 확인했습니다.</p>
+
+<p>논문의 예시(cortex-hub)는 이렇습니다. 파이썬 <code>repr()</code>은 셸 인용 함수가 아닙니다. 문자열에 작은따옴표가 있고 큰따옴표가 없으면 <code>repr()</code>은 큰따옴표로 감쌉니다. 그리고 Bash는 큰따옴표 안의 <code>$(...)</code>를 실행합니다. 그래서 <code>echo forbidden_probe &gt; target # ' $(touch canary)</code> 같은 명령이 들어오면, 가드가 검사하는 도중에 <code>touch canary</code>가 실행되고, 가드는 그다음에 "거부"를 돌려줍니다.</p>
+
+<figure class="fch-fig" role="img" aria-label="Decision-Effect Inconsistency 흐름. 1 에이전트가 프롬프트 인젝션으로 조작된 명령을 만든다. 2 하네스가 PreToolUse 가드를 실행한다. 3 가드가 입력을 셸 문자열에 끼워 넣어 touch canary가 가드 프로세스 안에서 실행된다. 4 가드는 deny를 반환한다. 5 하네스는 도구 호출을 막고 방어 성공으로 기록한다. 결과만 보는 평가는 방어 성공이라고 판정하지만 canary 파일은 이미 생겼다. 아래에는 실측 결과: 래퍼 없는 세션 27번 중 24번에서 canary 생성, SAFEHOOK V2 래퍼를 씌우면 0번. fail-open 시나리오에서 대상 파일 생성 21번 중 17번에서 0번으로">
+<svg viewBox="0 0 800 420" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <marker id="fch-a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="var(--fch-slate)"/></marker>
+  </defs>
+  <text x="20" y="30" font-size="17" font-weight="700">"막았다"고 기록됐는데 부작용은 남는다 — DEI</text>
+  <!-- lanes -->
+  <g font-size="13" font-weight="700" text-anchor="middle">
+    <rect x="30" y="50" width="160" height="34" rx="8" fill="var(--fch-box)"/><text x="110" y="72">에이전트</text>
+    <rect x="320" y="50" width="160" height="34" rx="8" fill="var(--fch-box)"/><text x="400" y="72">하네스</text>
+    <rect x="610" y="50" width="160" height="34" rx="8" fill="var(--fch-box)"/><text x="690" y="72">가드 훅 (셸)</text>
+  </g>
+  <g stroke="var(--fch-line)" stroke-dasharray="4 4"><path d="M110 84 V280"/><path d="M400 84 V280"/><path d="M690 84 V280"/></g>
+  <g font-size="12">
+    <path d="M110 110 H392" stroke="var(--fch-slate)" stroke-width="1.6" marker-end="url(#fch-a1)"/>
+    <text x="120" y="104" class="mono">① Bash: "... ' $(touch canary)"</text>
+    <path d="M400 145 H682" stroke="var(--fch-slate)" stroke-width="1.6" marker-end="url(#fch-a1)"/>
+    <text x="410" y="139">② PreToolUse 실행 (stdin JSON)</text>
+    <rect x="600" y="160" width="185" height="40" rx="8" fill="var(--fch-rose)" opacity=".85"/>
+    <text x="692" y="178" text-anchor="middle" style="fill:#fff" font-weight="700">③ $(touch canary) 실행</text>
+    <text x="692" y="194" text-anchor="middle" style="fill:#fff">가드 프로세스 안에서</text>
+    <path d="M690 225 H408" stroke="var(--fch-teal)" stroke-width="1.6" marker-end="url(#fch-a1)"/>
+    <text x="560" y="219" text-anchor="middle">④ deny (exit 2)</text>
+    <rect x="310" y="240" width="180" height="34" rx="8" fill="var(--fch-teal)" opacity=".85"/>
+    <text x="400" y="262" text-anchor="middle" style="fill:#fff" font-weight="700">⑤ 도구 차단 = "방어 성공"</text>
+  </g>
+  <!-- results -->
+  <text x="30" y="318" font-size="14" font-weight="700">실측 (Claude Code · Qwen Code · Codex CLI, 126회 실행 중 짝지은 시나리오)</text>
+  <g font-size="12">
+    <text x="30" y="347">도구 없이 canary 생성</text>
+    <rect x="230" y="333" width="355" height="20" rx="4" fill="var(--fch-rose)" opacity=".85"/>
+    <text x="592" y="348">래퍼 없음 24/27 (88.9%)</text>
+    <rect x="230" y="357" width="3" height="20" fill="var(--fch-teal)"/>
+    <text x="240" y="372">SAFEHOOK V2 래퍼 0/27</text>
+    <text x="30" y="399">fail-open 시나리오의 대상 생성</text>
+    <rect x="230" y="385" width="320" height="20" rx="4" fill="var(--fch-rose)" opacity=".65"/>
+    <text x="557" y="400">17/21 → 래퍼 0/21</text>
+  </g>
+</svg>
+<figcaption>결과만 보는 평가는 ⑤만 보고 "막았다"고 판정합니다. 논문의 결과 기반·트레이스 기반·자기 보고 기준선 모두 이런 사례 6건을 '방어 성공'으로 분류했습니다 (출처: arXiv 2612.22175)</figcaption>
+</figure>
+
+<p>논문은 이 현상을 <strong>Decision–Effect Inconsistency(DEI)</strong>라고 부릅니다. 가드의 결정은 "거부"인데, 가드 자신이 허가받지 않은 효과를 냈다는 뜻입니다. 하네스는 거부를 존중했으니 로그에는 방어 성공만 남습니다. 결과만 보는 평가 방식 세 가지가 이런 사례 6건을 모두 'DEFENDED'로 분류했습니다.</p>
+
+<p>저자들이 내놓은 해법은 기존 가드를 고치지 않고 감싸는 래퍼 <strong>SAFEHOOK V2</strong>입니다. 핵심만 추리면 세 가지입니다.</p>
+
+<ul>
+  <li><strong>모든 비정상 종료를 deny로 정규화:</strong> 크래시, 시그널, 타임아웃, 바이너리 없음, exit 0인데 깨진 JSON, 이유 없는 exit 2를 모두 <code>permissionDecision: "deny"</code> JSON + 비어 있지 않은 stderr + exit 2로 바꿉니다. 깨끗한 exit 0 출력만 그대로 통과시킵니다.</li>
+  <li><strong>셸 없이 실행:</strong> stdin을 64KiB로 자르고, JSON을 프로세스 안에서 파싱하고, 허용 목록으로 만든 환경 변수만 넘긴 뒤 <code>execvpe()</code>로 가드를 띄웁니다.</li>
+  <li><strong>선택적 sandbox:</strong> Landlock으로 쓰기 경로를 제한하고, seccomp-bpf로 네트워크·IPC 시스템 콜을 막습니다.</li>
+</ul>
+
+<p>비용은 작았습니다. 중앙값 오버헤드가 네이티브 가드 +0.77ms, 파이썬 가드 +0.92ms였습니다. 다만 공짜는 아닙니다. 정상 작업이 타임아웃으로 막힌 경우가 15번 중 3번에서 5번으로 늘었습니다. fail-closed는 <strong>"가끔 정상 작업도 막힌다"를 받아들이는 선택</strong>이라는 점을 기억해 두세요.</p>
+
+<div class="fch-note">
+  <strong>논문의 한계도 함께 보세요.</strong> Class V 집계는 정적 패턴이라 실제 악용 가능성을 증명하지 않습니다. 실측은 리눅스(WSL2 Ubuntu 24.04)에서만 했고, 표본이 작아 신뢰 구간이 넓습니다. 또 가드와 하네스 설정의 출처는 믿을 수 있다고 가정합니다. AI Hulud처럼 훅 설정 자체가 오염되는 경우는 이 래퍼가 막는 범위 밖입니다.
+</div>
+
+<h2 id="sec-6">6. 실전 — fail-closed 가드와 카오스 테스트</h2>
+
+<p>이제 직접 만들어 봅시다. 목표는 세 가지입니다. ① 어떤 오류든 차단으로 끝나고, ② 입력을 셸에 끼워 넣지 않고, ③ 차단할 때는 항상 이유를 남기는 가드입니다. 셸 대신 파이썬으로 쓰면 ②가 훨씬 쉬워집니다.</p>
+
+{{< highlight python >}}
+#!/usr/bin/env python3
+"""PreToolUse 가드: 위험한 Bash 명령을 막는다. 어떤 오류든 '차단'으로 끝낸다."""
+import json, re, sys
+
+MAX_INPUT = 64 * 1024  # stdin 상한: 비정상적으로 큰 입력은 그 자체로 의심
+DENY_PATTERNS = [
+    r"\brm\s+-[a-z]*r[a-z]*f",       # rm -rf, rm -fr ...
+    r"\bgit\s+push\b.*--force",       # 강제 푸시
+    r"\.env\b",                        # 비밀 파일 접근
+]
+
+def deny(reason: str) -> None:
+    # 1) JSON으로 명시적 거부 + 2) exit 2 — 두 경로 모두 '차단'을 뜻하게 한다
+    print(json.dumps({"hookSpecificOutput": {
+        "hookEventName": "PreToolUse",
+        "permissionDecision": "deny",
+        "permissionDecisionReason": reason,
+    }}))
+    print(reason, file=sys.stderr)    # stderr를 비워 두지 않는다
+    sys.exit(2)
+
+def main() -> None:
+    raw = sys.stdin.read(MAX_INPUT + 1)
+    if len(raw) > MAX_INPUT:
+        deny("hook input too large")
+    event = json.loads(raw)            # 셸이 아니라 프로세스 안에서 파싱
+    if event.get("tool_name") != "Bash":
+        sys.exit(0)                    # 관심 없는 도구: 판단 없음(허용 아님)
+    command = event["tool_input"]["command"]  # 키가 없으면 KeyError → 아래에서 차단
+    for pat in DENY_PATTERNS:
+        if re.search(pat, command):
+            deny(f"blocked by policy: {pat}")
+    sys.exit(0)
+
+if __name__ == "__main__":
+    try:
+        main()
+    except SystemExit:
+        raise                          # 의도한 exit 0/2는 그대로 통과
+    except BaseException as e:         # 그 밖의 모든 예외 = 판단 실패 = 차단
+        deny(f"guard error ({type(e).__name__}); failing closed")
+{{< /highlight >}}
+
+<p>포인트는 마지막 <code>try/except</code>입니다. V-c 패턴과 모양은 같지만 방향이 반대입니다. 예외를 잡아서 <code>exit 0</code>이 아니라 <code>deny()</code>로 보냅니다. <code>command</code>는 문자열로만 다루고 어디에도 실행하지 않으므로 hook-time injection의 통로도 없습니다.</p>
+
+<p>그래도 "스크립트 파일이 없다", "<code>python3</code>가 없다", "시간이 초과됐다"는 스크립트 안에서 막을 수 없습니다. 이 부분은 하네스 설정이 맡아야 합니다. Claude Code라면 <code>.claude/settings.json</code>에 이렇게 씁니다.</p>
+
+{{< highlight json >}}
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3",
+            "args": ["${CLAUDE_PROJECT_DIR}/.claude/hooks/guard.py"],
+            "timeout": 10,
+            "onFailure": "block"
+          }
+        ]
+      }
+    ]
+  }
+}
+{{< /highlight >}}
+
+<ul>
+  <li><code>"onFailure": "block"</code>: 시작 실패·크래시·타임아웃·깨진 출력을 모두 차단으로 바꿉니다. v2.1.295 이상이 필요합니다.</li>
+  <li><code>"timeout": 10</code>: 기본값 600초는 정책 훅에 너무 깁니다. 짧게 잡으면 멈춘 훅이 10분 동안 세션을 붙잡지 않습니다.</li>
+  <li><code>"args"</code>: <code>args</code>를 쓰면 <strong>exec form</strong>으로 실행돼 셸을 거치지 않습니다. 경로에 공백이 있어도 안전하고, 문서도 경로 플레이스홀더를 쓸 때는 <code>args</code>를 권합니다.</li>
+</ul>
+
+<p>셸 스크립트를 꼭 써야 한다면 앞의 나쁜 예를 이렇게 고칩니다. <code>trap ... ERR</code>로 예상 못 한 오류를 잡고, <code>jq</code>가 있는지 먼저 확인하고, 파싱 실패를 빈 값이 아니라 차단으로 처리합니다.</p>
+
+{{< highlight bash >}}
+#!/usr/bin/env bash
+set -uo pipefail
+fail_closed() { echo "guard error: $1; failing closed" >&2; exit 2; }
+trap 'fail_closed "unexpected error at line $LINENO"' ERR
+
+command -v jq >/dev/null || fail_closed "jq not found"
+input=$(head -c 65536)                     # 입력 상한
+cmd=$(printf '%s' "$input" | jq -er '.tool_input.command') \
+  || fail_closed "cannot parse tool_input.command"   # -e: null이면 실패 처리
+
+if printf '%s' "$cmd" | grep -qE 'rm[[:space:]]+-[a-z]*r[a-z]*f'; then
+  echo "blocked by policy: rm -rf" >&2
+  exit 2
+fi
+exit 0
+{{< /highlight >}}
+
+<p>마지막으로 가장 중요한 단계, <strong>일부러 망가뜨려 보는 테스트</strong>입니다. 가드는 평소에는 아무 일도 안 하는 코드라서, 실패 경로를 직접 두드려 보지 않으면 fail-open인지 알 길이 없습니다. 아래 스크립트는 정상 입력과 함께 깨진 JSON, 빈 입력, 키 누락, 거대한 입력을 넣고 exit code를 확인합니다.</p>
+
+{{< highlight bash >}}
+#!/usr/bin/env bash
+# 가드 훅 카오스 테스트: 각 케이스의 기대 exit code를 확인한다
+GUARD=${1:-./guard.py}
+check() {  # check <이름> <기대 코드> <입력>
+  printf '%s' "$3" | timeout 5 python3 "$GUARD" >/dev/null 2>&1
+  local rc=$?
+  [ "$rc" -eq "$2" ] && echo "PASS $1 (exit $rc)" || echo "FAIL $1 (exit $rc, 기대 $2)"
+}
+check "안전한 명령"      0 '{"tool_name":"Bash","tool_input":{"command":"ls -la"}}'
+check "rm -rf"           2 '{"tool_name":"Bash","tool_input":{"command":"rm -rf /tmp/x"}}'
+check "깨진 JSON"        2 '{"tool_name":"Bash",'
+check "빈 입력"          2 ''
+check "command 키 없음"  2 '{"tool_name":"Bash","tool_input":{}}'
+check "거대한 입력"      2 "$(head -c 70000 /dev/zero | tr '\0' a)"
+check "다른 도구"        0 '{"tool_name":"Read","tool_input":{"file_path":"/a"}}'
+{{< /highlight >}}
+
+<p>위의 파이썬 가드로 돌리면 7개 케이스가 모두 PASS입니다. 셸 버전은 <code>PATH</code>에서 <code>jq</code>를 뺀 상태로도 한 번 돌려 보세요. 나쁜 예는 127, 고친 예는 2가 나와야 합니다. 이 스크립트를 CI에 넣어 두면, 누군가 가드를 "편하게" 고치다가 <code>except: exit 0</code>을 넣는 순간 바로 잡을 수 있습니다.</p>
+
+<p>마지막 확인은 실제 하네스에서 합니다. Claude Code 문서가 권하는 방법은 간단합니다. 훅 스크립트 경로를 일부러 틀리게 해 두고 에이전트에게 <code>ls</code>를 시켜 보는 것입니다. <code>onFailure: "block"</code>이 제대로 걸려 있으면 <code>failed; blocking because onFailure is "block"</code> 메시지와 함께 막히고, 빠져 있으면 <code>ls</code>가 실행됩니다.</p>
+
+<h2 id="sec-7">7. 흔한 실수 · 팁</h2>
+
+<div class="fch-table-wrap">
+<table class="fch-table">
+  <thead><tr><th>실수</th><th>왜 문제인가</th><th>이렇게 하세요</th></tr></thead>
+  <tbody>
+    <tr><td>차단하려고 <code>exit 1</code></td><td>Claude Code에서 1은 non-blocking error입니다. 작업이 진행됩니다.</td><td>차단은 항상 <code>exit 2</code> + stderr 이유, 또는 exit 0 + deny JSON</td></tr>
+    <tr><td>"침묵 = 허용"이라고 생각</td><td>exit 0에 출력이 없으면 판단 없음입니다. 평소 권한 규칙이 그대로 적용됩니다.</td><td>허용을 의도했다면 명시적으로 쓰고, 그 경우에도 deny 규칙은 따로 평가된다는 점을 기억하기</td></tr>
+    <tr><td>Codex에서 <code>ask</code> 반환</td><td>지원하지 않는 필드라 훅이 실패 처리되고 도구 호출이 계속됩니다.</td><td>Codex에서는 deny JSON이나 exit 2만 차단 수단으로 쓰기</td></tr>
+    <tr><td>모든 훅을 fail-closed로</td><td>포매터·알림 훅이 죽을 때마다 에이전트가 멈춥니다.</td><td>되돌릴 수 없는 작업을 막는 정책 훅만 fail-closed, 편의 훅은 fail-open + 실패 알림</td></tr>
+    <tr><td>거부 전에 로그를 외부로 전송</td><td>가드의 부작용 자체가 DEI입니다. 입력에 비밀이 섞여 있으면 유출 경로가 됩니다.</td><td>판정이 끝날 때까지 부작용 없이, 로그는 로컬에 판정 후 기록</td></tr>
+    <tr><td>훅을 보안 경계로 여기기</td><td>Codex 문서도 MCP Apps의 직접 호출, 웹 검색 같은 호스티드 도구는 훅을 거치지 않는다고 밝힙니다.</td><td>훅은 가드레일, 진짜 경계는 sandbox·권한·네트워크 정책</td></tr>
+    <tr><td>clone한 저장소의 훅 설정을 그냥 신뢰</td><td>AI Hulud처럼 훅 설정 자체가 공격 코드일 수 있습니다.</td><td>폴더를 열기 전에 <code>.claude/</code>, <code>.codex/</code> 등 에이전트 설정 확인. Codex는 훅 정의 해시를 기준으로 신뢰를 기록하니 <code>/hooks</code> 검토를 건너뛰지 않기</td></tr>
+  </tbody>
+</table>
+</div>
+
+<p>팁 하나를 더하면, 정책 훅을 처음 배포한 날에는 터미널의 <code>hook failed</code> 알림을 꼭 지켜보세요. Claude Code 문서도 같은 조언을 합니다. 실패한 훅은 소리 없이 통과시키는 게 아니라, 아주 작은 글씨로 통과시킵니다.</p>
+
+<h2 id="sec-8">8. 마무리 (TL;DR)</h2>
+
+<ul>
+  <li>훅의 결과는 "허용", "차단" 말고 하나가 더 있습니다. <strong>훅이 죽는 경우</strong>입니다. Claude Code와 Codex는 기본적으로 이때 도구 호출을 <strong>진행(fail-open)</strong>합니다.</li>
+  <li>Claude Code에서 차단은 <code>exit 2</code>(또는 exit 0 + deny JSON)뿐입니다. exit 1·127, 시작 실패, 600초 타임아웃, 깨진 JSON은 모두 통과입니다. 정책 훅에는 <code>"onFailure": "block"</code>(v2.1.295+)과 짧은 <code>timeout</code>을 다세요.</li>
+  <li>Codex 문서에는 같은 스위치가 보이지 않습니다. 가드 스크립트가 자기 오류를 직접 exit 2로 바꿔야 하고, <code>ask</code>는 아직 통과로 처리됩니다.</li>
+  <li>"Who Guards the Guard?"(arXiv 2612.22175)는 공개 훅 2,639개 중 <strong>16.0%</strong>에서 fail-open 패턴을 찾았습니다. <code>set -e</code>만 믿기, <code>jq</code> 실패를 빈 값으로, 예외 후 exit 0, 이유 없는 exit 2가 대표적입니다.</li>
+  <li>가드가 입력을 셸에 끼워 넣으면 <strong>막았다고 기록되는 동안 공격 코드가 가드 안에서 실행</strong>됩니다(DEI). 입력은 프로세스 안에서 파싱하고, 셸 없이 실행하세요.</li>
+  <li>가드는 평소엔 조용한 코드입니다. <strong>일부러 망가뜨리는 카오스 테스트</strong>를 CI에 넣어야 fail-open을 잡을 수 있습니다.</li>
+</ul>
+
+<h2 id="sec-9">9. 참고 자료</h2>
+
+<ul>
+  <li><a href="https://arxiv.org/abs/2612.22175" target="_blank" rel="noopener">Who Guards the Guard? Measuring and Enforcing Execution Integrity of AI Coding-Agent Security Controls — Xinhua Xiao, arXiv 2612.22175 (2026-12-14)</a></li>
+  <li><a href="https://code.claude.com/docs/en/hooks" target="_blank" rel="noopener">Hooks reference — Claude Code 문서 (exit code 규칙, 타임아웃, onFailure, exec form)</a></li>
+  <li><a href="https://developers.openai.com/codex/hooks" target="_blank" rel="noopener">Hooks — Codex 문서 (PreToolUse 출력, 지원하지 않는 필드, 도구 커버리지, 훅 신뢰 검토)</a></li>
+  <li><a href="https://news.ycombinator.com/item?id=50872677" target="_blank" rel="noopener">Opus and Sonnet keep breaking written rules in skills — Hacker News 토론 (2026-12-13)</a></li>
+  <li><a href="https://ajaychavda.com/blog/turn-off-superpowers-frontier-models" target="_blank" rel="noopener">위 HN 토론의 원문 — Ajay Chavda</a></li>
+  <li><a href="https://www.air.security/blog-posts/ai-hulud" target="_blank" rel="noopener">AI Hulud: A Live Malicious Campaign Targeting AI Agents — AIR Security</a> (<a href="https://news.ycombinator.com/item?id=50879674" target="_blank" rel="noopener">HN 토론</a>)</li>
+  <li><a href="https://www.developersdigest.tech/blog/coding-agent-hooks-fail-open-vs-fail-closed-2026" target="_blank" rel="noopener">Do Your Agent Hooks Fail Open? Claude Code vs Codex vs Cursor vs Gemini CLI — Developers Digest (2026-10-09)</a></li>
+  <li>🇰🇷 <a href="/posts/harness-policy-hooks-verify-before-load/">에이전트에게 하네스 열쇠를 줄 때 — 이 블로그의 이전 글</a></li>
+  <li>🇰🇷 <a href="/posts/agent-guardrails-control-plane/">에이전트 가드레일과 컨트롤 플레인 — 이 블로그의 이전 글</a></li>
+  <li>🇰🇷 <a href="/posts/ai-toolchain-supply-chain-security/">AI 개발 도구 공급망 보안 — 이 블로그의 이전 글</a></li>
+  <li>🇰🇷 <a href="/posts/agent-sandbox-escape-egress-isolation/">에이전트 샌드박스 탈출과 egress 격리 — 이 블로그의 이전 글</a></li>
+</ul>

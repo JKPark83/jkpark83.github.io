@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" role="img" aria-label="커버 그림. 왼쪽에는 가드 훅이 쓰러지자 문이 열린 채 도구 호출이 그대로 통과하는 fail-open 경로가, 오른쪽에는 가드가 쓰러져도 문이 잠긴 채 남는 fail-closed 경로가 그려져 있다">
+  <rect width="1200" height="630" fill="#0f172a"/>
+  <text x="60" y="95" font-family="sans-serif" font-size="44" font-weight="700" fill="#e2e8f0">가드가 넘어지면 문이 열린다</text>
+  <text x="60" y="145" font-family="sans-serif" font-size="26" fill="#94a3b8">fail-open 훅과 fail-closed 에이전트 가드 설계</text>
+
+  <!-- 왼쪽: fail-open -->
+  <g transform="translate(60 210)">
+    <rect width="500" height="340" rx="18" fill="#1e293b"/>
+    <text x="30" y="50" font-family="monospace" font-size="26" font-weight="700" fill="#fb7185">fail-open</text>
+    <text x="30" y="84" font-family="sans-serif" font-size="18" fill="#94a3b8">가드가 죽으면 → 통과</text>
+    <!-- 도구 호출 화살표 -->
+    <rect x="30" y="170" width="120" height="50" rx="10" fill="#334155"/>
+    <text x="90" y="202" text-anchor="middle" font-family="monospace" font-size="18" fill="#e2e8f0">rm -rf</text>
+    <path d="M155 195 H440" stroke="#fb7185" stroke-width="6"/>
+    <path d="M440 180 L470 195 L440 210 z" fill="#fb7185"/>
+    <!-- 열린 문 -->
+    <rect x="270" y="120" width="14" height="150" fill="#475569"/>
+    <path d="M284 120 L340 100 L340 250 L284 270 z" fill="#334155" stroke="#64748b"/>
+    <!-- 쓰러진 가드 -->
+    <g transform="translate(200 300) rotate(-80)">
+      <rect x="-10" y="-30" width="20" height="44" rx="6" fill="#64748b"/>
+      <circle cx="0" cy="-42" r="11" fill="#64748b"/>
+    </g>
+    <text x="230" y="320" font-family="monospace" font-size="16" fill="#fb7185">exit 127 · timeout</text>
+  </g>
+
+  <!-- 오른쪽: fail-closed -->
+  <g transform="translate(640 210)">
+    <rect width="500" height="340" rx="18" fill="#1e293b"/>
+    <text x="30" y="50" font-family="monospace" font-size="26" font-weight="700" fill="#2dd4bf">fail-closed</text>
+    <text x="30" y="84" font-family="sans-serif" font-size="18" fill="#94a3b8">가드가 죽어도 → 차단</text>
+    <rect x="30" y="170" width="120" height="50" rx="10" fill="#334155"/>
+    <text x="90" y="202" text-anchor="middle" font-family="monospace" font-size="18" fill="#e2e8f0">rm -rf</text>
+    <path d="M155 195 H250" stroke="#2dd4bf" stroke-width="6"/>
+    <!-- 닫힌 문 -->
+    <rect x="262" y="110" width="40" height="170" rx="4" fill="#0d9488"/>
+    <circle cx="292" cy="198" r="5" fill="#0f172a"/>
+    <text x="330" y="190" font-family="monospace" font-size="20" fill="#2dd4bf">exit 2</text>
+    <text x="330" y="218" font-family="sans-serif" font-size="16" fill="#94a3b8">+ 이유(stderr)</text>
+    <g transform="translate(200 300) rotate(-80)">
+      <rect x="-10" y="-30" width="20" height="44" rx="6" fill="#64748b"/>
+      <circle cx="0" cy="-42" r="11" fill="#64748b"/>
+    </g>
+    <text x="230" y="320" font-family="monospace" font-size="16" fill="#2dd4bf">onFailure: "block"</text>
+  </g>
+</svg>

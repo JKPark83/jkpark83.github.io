@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 380" width="900" height="380" role="img" aria-label="Gemini Titanium 벤치마크" font-family="Pretendard, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', sans-serif">
+<rect width="900" height="380" rx="14" fill="#ffffff"/>
+<text x="24" y="38" font-size="20" fill="#1f2937" font-weight="700">Gemini Titanium — Google 발표 수치</text>
+<text x="24" y="62" font-size="13" fill="#6b7280">공격·방어 벤치마크(%, 높을수록 좋음) · 간접 프롬프트 인젝션 공격 성공률(낮을수록 좋음)</text>
+<text x="318" y="108" font-size="13.5" fill="#1f2937" text-anchor="end">SEC-bench Pro (pass@1)</text>
+<rect x="330" y="86" width="387.2" height="32" rx="6" fill="#2563eb"/>
+<text x="725.2" y="108" font-size="14" fill="#1f2937" font-weight="700">92.2%</text>
+<text x="318" y="156" font-size="13.5" fill="#1f2937" text-anchor="end">ExploitBench V8</text>
+<rect x="330" y="134" width="420.0" height="32" rx="6" fill="#2563eb"/>
+<text x="758.0" y="156" font-size="14" fill="#1f2937" font-weight="700">100%</text>
+<text x="318" y="204" font-size="13.5" fill="#1f2937" text-anchor="end">SRE-Bench</text>
+<rect x="330" y="182" width="416.6" height="32" rx="6" fill="#2563eb"/>
+<text x="754.6" y="204" font-size="14" fill="#1f2937" font-weight="700">99.2%</text>
+<text x="318" y="252" font-size="13.5" fill="#1f2937" text-anchor="end">ExploitBench PLUS (Chrome ACE)</text>
+<rect x="330" y="230" width="266.7" height="32" rx="6" fill="#2563eb"/>
+<text x="604.7" y="252" font-size="14" fill="#1f2937" font-weight="700">63.5%</text>
+<text x="24" y="282" font-size="14" fill="#1f2937" font-weight="700">Gray Swan IPI 2.0 · ASR@15</text>
+<text x="318" y="312" font-size="13.5" fill="#1f2937" text-anchor="end">Gemini Titanium</text>
+<rect x="330" y="290" width="50.4" height="30" rx="6" fill="#059669"/>
+<text x="388.4" y="311" font-size="14" fill="#1f2937" font-weight="700">0.3%</text>
+<text x="318" y="352" font-size="13.5" fill="#1f2937" text-anchor="end">Gemini 4 Neon</text>
+<rect x="330" y="330" width="386.4" height="30" rx="6" fill="#9ca3af"/>
+<text x="724.4" y="351" font-size="14" fill="#1f2937" font-weight="700">2.3%</text>
+</svg>

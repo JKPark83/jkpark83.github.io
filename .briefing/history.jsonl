@@ -2265,3 +2265,28 @@
 {"date":"2026-12-17","type":"visual","path":"/images/ai-news-2026-12-17/change-map.svg","topic":"오늘의 AI 변화 지도","source":"generated"}
 {"date":"2026-12-17","type":"visual","path":"/images/ai-news-2026-12-17/titanium-bench.svg","topic":"gemini titanium 벤치마크","source":"generated"}
 {"date":"2026-12-17","type":"visual","path":"/images/ai-news-2026-12-17/hn-ranking.svg","topic":"HN 화제 글 순위","source":"generated"}
+{"date":"2026-12-18","type":"model","source":"https://mistral.ai/news/mistral-5/","topic":"mistral 5 flash 422b-a24b nano 95b-a7b nemochonk nvidia 1m context $0.21/$0.60 open weights preview","vendor":"Mistral"}
+{"date":"2026-12-18","type":"model","source":"https://blog.google/innovation-and-ai/technology/health/embeddinggemma-biomed/","topic":"embeddinggemma biomed 270m 440m 768-dim 8192 ctx hai-def","vendor":"Google"}
+{"date":"2026-12-18","type":"agent","source":"https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md","topic":"claude code 2.1.351/2.1.352 mcp parameter deny ask rules code-review --stack pluginRedirects /v1/messages proxy 2027-01-05","version":"2.1.352"}
+{"date":"2026-12-18","type":"agent","source":"https://github.com/openai/codex/releases/tag/rust-v0.179.0","topic":"codex cli 0.179.0 focus mode vim motions sandbox retry approval symlink read-only","version":"0.179.0"}
+{"date":"2026-12-18","type":"agent","source":"https://github.com/anomalyco/opencode/blob/dev/CHANGELOG.md","topic":"opencode 2.6.0 electron to rust rune nested subagents mcp skills hn 720","version":"2.6.0"}
+{"date":"2026-12-18","type":"agent","source":"https://github.com/google/adk-python/blob/main/CHANGELOG.md","topic":"google adk python 2.17.0 to_mcp_server a2a fileuripolicy deny default oauth2 state","version":"2.17.0"}
+{"date":"2026-12-18","type":"trend","source":"https://claude.com/resources/articles/talk-instead-of-type","topic":"claude quick write dictation any app live translation 60 dictation 50 voice languages","company":"Anthropic","segment":"personal"}
+{"date":"2026-12-18","type":"trend","source":"https://claude.com/resources/articles/offer-zero-data-retention-with-enterprise-frontier-safeguards","topic":"enterprise frontier safeguards zdr for platforms beta blitzy grok build harvey","company":"Anthropic","segment":"enterprise"}
+{"date":"2026-12-18","type":"trend","source":"https://developers.googleblog.com/beyond-the-chat-window-calling-gemini-enterprise-agents-with-a2a/","topic":"gemini enterprise managed a2a 0.3.0 endpoint headless","company":"Google","segment":"enterprise"}
+{"date":"2026-12-18","type":"trend","source":"https://claude.com/changelog/smart-reports-mcp","topic":"claude enterprise smart reports mcp usage analytics beta","company":"Anthropic","segment":"enterprise"}
+{"date":"2026-12-18","type":"trend","source":"https://claude.com/resources/articles/how-t-mobile-uses-claude","topic":"t-mobile nexcode mira claude 3x faster","company":"Anthropic","segment":"enterprise"}
+{"date":"2026-12-18","type":"global","source":"https://www.anthropic.com/conjectures","topic":"claude conjectures thousands of agents biology catalog $100m grants + google.org research activation fund","company":"Anthropic","category":"research"}
+{"date":"2026-12-18","type":"global","source":"https://arxiv.org/abs/2612.26127","topic":"delegation is the attack surface indirect prompt injection make tests pass 24/24 171/286","company":"arXiv","category":"security"}
+{"date":"2026-12-18","type":"global","source":"https://arxiv.org/abs/2612.25697","topic":"74 agent-authored security fix prs 15 of 55 verified","company":"arXiv","category":"security"}
+{"date":"2026-12-18","type":"global","source":"https://arxiv.org/abs/2612.27067","topic":"molmoweb2 open web agents 75.3% online-mind2web","company":"arXiv","category":"research"}
+{"date":"2026-12-18","type":"global","source":"https://arxiv.org/abs/2612.27214","topic":"reckless self-improvement ai r&d risk evals no system safe","company":"arXiv","category":"research"}
+{"date":"2026-12-18","type":"social","source":"https://news.ycombinator.com/item?id=50927814","topic":"tell hn i don't want your claude output","handle":"hn","platform":"x","popularity":"HN 1785 / 794","watchlist":false}
+{"date":"2026-12-18","type":"social","source":"https://news.ycombinator.com/item?id=50933107","topic":"opus 5.5 safeguards fallback huawei gpu frontier llm development classifier","handle":"hn","platform":"x","popularity":"HN 658 / 309","watchlist":false}
+{"date":"2026-12-18","type":"social","source":"https://x.com/MistralAI/status/2133584867233268201","topic":"mistral magnet link nemochonk nano mxfp4","handle":"MistralAI","platform":"x","popularity":"HN 125 / 25","watchlist":false}
+{"date":"2026-12-18","type":"blog","source":"https://claude.com/resources/articles/how-teams-evaluate-new-models","topic":"how teams evaluate new models effort levels optiver 53% fewer tokens","vendor":"anthropic"}
+{"date":"2026-12-18","type":"blog","source":"https://claude.com/resources/articles/the-path-to-an-ai-native-sdlc-where-and-how-to-start","topic":"ai-native sdlc path stripe 1370 block 1000 prs","vendor":"anthropic"}
+{"date":"2026-12-18","type":"blog","source":"https://openai.com/business/customer-stories/perfectted","topic":"perfectted chatgpt codex api customer story","vendor":"openai"}
+{"date":"2026-12-18","type":"visual","path":"/images/ai-news-2026-12-18/change-map.svg","topic":"오늘의 AI 변화 지도","source":"generated"}
+{"date":"2026-12-18","type":"visual","path":"/images/ai-news-2026-12-18/mistral5-spec.svg","topic":"mistral 5 flash nano 스펙 비교","source":"generated"}
+{"date":"2026-12-18","type":"visual","path":"/images/ai-news-2026-12-18/hn-ranking.svg","topic":"HN 화제 글 순위","source":"generated"}

@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 418" width="900" height="418" role="img" aria-label="HN 화제 글 순위 12/17" font-family="Pretendard, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', sans-serif">
+<rect width="900" height="418" rx="14" fill="#ffffff"/>
+<text x="24" y="38" font-size="20" fill="#1f2937" font-weight="700">에이전트 관련 HN 화제 글 — 12/17</text>
+<text x="24" y="62" font-size="13" fill="#6b7280">Hacker News 점수·댓글(Algolia API, 2026-12-18 07시 KST 기준) · 회색은 다른 섹션에서 다룸</text>
+<text x="318" y="108" font-size="13.5" fill="#1f2937" text-anchor="end">I don't want your Claude output</text>
+<rect x="330" y="86" width="400.0" height="32" rx="6" fill="#2563eb"/>
+<text x="738.0" y="108" font-size="14" fill="#1f2937" font-weight="700">1785점 · 댓글 794</text>
+<text x="318" y="156" font-size="13.5" fill="#1f2937" text-anchor="end">OpenCode 2.6.0 (Electron→Rust)</text>
+<rect x="330" y="134" width="161.3" height="32" rx="6" fill="#9ca3af"/>
+<text x="499.3" y="156" font-size="14" fill="#1f2937" font-weight="700">720점 · 댓글 405</text>
+<text x="318" y="204" font-size="13.5" fill="#1f2937" text-anchor="end">Opus 5.5 안전장치 폴백 논란</text>
+<rect x="330" y="182" width="147.5" height="32" rx="6" fill="#2563eb"/>
+<text x="485.5" y="204" font-size="14" fill="#1f2937" font-weight="700">658점 · 댓글 309</text>
+<text x="318" y="252" font-size="13.5" fill="#1f2937" text-anchor="end">Mistral 5 Nano·Flash</text>
+<rect x="330" y="230" width="143.9" height="32" rx="6" fill="#9ca3af"/>
+<text x="481.9" y="252" font-size="14" fill="#1f2937" font-weight="700">642점 · 댓글 189</text>
+<text x="318" y="300" font-size="13.5" fill="#1f2937" text-anchor="end">Claude Conjectures</text>
+<rect x="330" y="278" width="87.2" height="32" rx="6" fill="#9ca3af"/>
+<text x="425.2" y="300" font-size="14" fill="#1f2937" font-weight="700">389점 · 댓글 227</text>
+<text x="318" y="348" font-size="13.5" fill="#1f2937" text-anchor="end">@MistralAI 마그넷 링크 글</text>
+<rect x="330" y="326" width="28.0" height="32" rx="6" fill="#2563eb"/>
+<text x="366.0" y="348" font-size="14" fill="#1f2937" font-weight="700">125점 · 댓글 25</text>
+</svg>

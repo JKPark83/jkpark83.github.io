@@ -1,0 +1,32 @@
+<svg viewBox="0 0 1200 630" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="12월 18일 마켓 브리핑 표지. 나스닥은 4.14% 오른 24,420.18로 마감해 재매수 기준 24,063을 넘었습니다. 비트코인은 45,900달러 안팎입니다. 주식 심리 32, 코인 심리 8입니다. 나스닥은 관망(매수 대기), 비트코인은 관망입니다">
+  <defs>
+    <linearGradient id="mbcov1218-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#101723"/>
+      <stop offset="1" stop-color="#14201b"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="630" fill="url(#mbcov1218-bg)"/>
+  <text x="80" y="120" font-family="sans-serif" font-size="44" font-weight="700" fill="#e2e8f0">마켓 브리핑</text>
+  <text x="80" y="168" font-family="sans-serif" font-size="22" fill="#94a3b8">2026.12.18 · 나스닥 &amp; 비트코인 5분 요약 · 금요일판</text>
+  <text x="80" y="210" font-family="sans-serif" font-size="20" fill="#fde68a">엔비디아 12% 급등에 나스닥 4.14% 상승 — 나스닥은 관망(매수 대기), 비트코인은 관망</text>
+  <g transform="translate(90,280)">
+    <text x="220" y="0" text-anchor="middle" font-family="sans-serif" font-size="22" font-weight="700" fill="#e2e8f0">주식 — 24,063 돌파</text>
+    <rect x="30" y="40" width="180" height="150" rx="10" fill="#22c55e" opacity="0.16"/>
+    <text x="120" y="100" text-anchor="middle" font-family="sans-serif" font-size="25" font-weight="700" fill="#86efac">24,420</text>
+    <text x="120" y="132" text-anchor="middle" font-family="sans-serif" font-size="17" fill="#bbf7d0">+4.14% · 심리 32</text>
+    <rect x="240" y="40" width="180" height="150" rx="10" fill="#eab308" opacity="0.18"/>
+    <text x="330" y="100" text-anchor="middle" font-family="sans-serif" font-size="25" font-weight="700" fill="#facc15">나스닥 관망</text>
+    <text x="330" y="132" text-anchor="middle" font-family="sans-serif" font-size="17" fill="#fef08a">매수 대기 · 종가 확인</text>
+  </g>
+  <g transform="translate(620,280)">
+    <text x="220" y="0" text-anchor="middle" font-family="sans-serif" font-size="22" font-weight="700" fill="#e2e8f0">코인 — 하루 만에 반등</text>
+    <rect x="30" y="40" width="180" height="150" rx="10" fill="#22c55e" opacity="0.16"/>
+    <text x="120" y="100" text-anchor="middle" font-family="sans-serif" font-size="25" font-weight="700" fill="#86efac">BTC 45,930</text>
+    <text x="120" y="132" text-anchor="middle" font-family="sans-serif" font-size="17" fill="#bbf7d0">24h 약 +4.5% · 심리 8</text>
+    <rect x="240" y="40" width="180" height="150" rx="10" fill="#eab308" opacity="0.18"/>
+    <text x="330" y="100" text-anchor="middle" font-family="sans-serif" font-size="25" font-weight="700" fill="#facc15">비트코인 관망</text>
+    <text x="330" y="132" text-anchor="middle" font-family="sans-serif" font-size="17" fill="#fef08a">ETF 닷새째 유출</text>
+  </g>
+  <text x="80" y="560" font-family="sans-serif" font-size="18" fill="#64748b">마이크론 시간외 약 -4~5% · 12/18 트리플 위칭 · 24,063 종가 유지 여부</text>
+  <text x="80" y="596" font-family="sans-serif" font-size="16" fill="#475569">본 글은 정보 제공 목적이며 투자 자문이 아닙니다</text>
+</svg>

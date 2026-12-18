@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 420" font-family="'Pretendard','Apple SD Gothic Neo','Noto Sans KR',sans-serif">
+<rect width="720" height="420" fill="#ffffff"/>
+<text x="24" y="36" font-size="20" font-weight="700" fill="#111">HN 화제 순위 · AI 관련 (12/18)</text>
+<text x="24" y="58" font-size="12" fill="#666">Hacker News 점수 · Algolia API, 2026-12-18 22시 UTC 무렵 기준</text>
+<text x="280" y="92" font-size="12.5" fill="#222" text-anchor="end">Gemini Helium</text>
+<rect x="290" y="78" width="334.1" height="20" rx="3" fill="#1a73e8"/>
+<text x="630.1" y="93" font-size="12.5" font-weight="700" fill="#333">511</text>
+<text x="280" y="127" font-size="12.5" fill="#222" text-anchor="end">Anthropic Rattle</text>
+<rect x="290" y="113" width="305.3" height="20" rx="3" fill="#d97757"/>
+<text x="601.3" y="128" font-size="12.5" font-weight="700" fill="#333">467</text>
+<text x="280" y="162" font-size="12.5" fill="#222" text-anchor="end">Lies, Damned Lies, and AI Benchmarks</text>
+<rect x="290" y="148" width="282.5" height="20" rx="3" fill="#555"/>
+<text x="578.5" y="163" font-size="12.5" font-weight="700" fill="#333">432</text>
+<text x="280" y="197" font-size="12.5" fill="#222" text-anchor="end">GPT-Live-1.2</text>
+<rect x="290" y="183" width="227.5" height="20" rx="3" fill="#10a37f"/>
+<text x="523.5" y="198" font-size="12.5" font-weight="700" fill="#333">348</text>
+<text x="280" y="232" font-size="12.5" fill="#222" text-anchor="end">Dive Makeup (Skydive 대안)</text>
+<rect x="290" y="218" width="174.6" height="20" rx="3" fill="#555"/>
+<text x="470.6" y="233" font-size="12.5" font-weight="700" fill="#333">267</text>
+<text x="280" y="267" font-size="12.5" fill="#222" text-anchor="end">AlphaProof Code · libsignal 검증</text>
+<rect x="290" y="253" width="123.6" height="20" rx="3" fill="#1a73e8"/>
+<text x="419.6" y="268" font-size="12.5" font-weight="700" fill="#333">189</text>
+<text x="280" y="302" font-size="12.5" fill="#222" text-anchor="end">Relic-Y2K 모델</text>
+<rect x="290" y="288" width="88.3" height="20" rx="3" fill="#555"/>
+<text x="384.3" y="303" font-size="12.5" font-weight="700" fill="#333">135</text>
+<text x="280" y="337" font-size="12.5" fill="#222" text-anchor="end">Neel Nanda 퇴사 X 글</text>
+<rect x="290" y="323" width="80.4" height="20" rx="3" fill="#555"/>
+<text x="376.4" y="338" font-size="12.5" font-weight="700" fill="#333">123</text>
+<text x="280" y="372" font-size="12.5" fill="#222" text-anchor="end">chonk.cpp · Mistral 5 Nano</text>
+<rect x="290" y="358" width="73.9" height="20" rx="3" fill="#555"/>
+<text x="369.9" y="373" font-size="12.5" font-weight="700" fill="#333">113</text>
+</svg>

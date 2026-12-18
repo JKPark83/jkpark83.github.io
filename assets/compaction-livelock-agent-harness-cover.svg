@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" role="img" aria-label="커버 그림. 책상 크기를 뜻하는 점선 아래에서 파일 a, b, c가 번갈아 밀려났다가 다시 읽히는 순환 화살표가 그려져 있고, 오른쪽에는 진척 없는 compaction이 3번 쌓이면 실행을 멈추는 진척 감시기가 있다">
+  <rect width="1200" height="630" fill="#0f172a"/>
+  <text x="60" y="95" font-family="sans-serif" font-size="44" font-weight="700" fill="#e2e8f0">읽으면 지워지고, 지우면 다시 읽는다</text>
+  <text x="60" y="145" font-family="sans-serif" font-size="26" fill="#94a3b8">컨텍스트 compaction이 만드는 자기유발 라이브락과 진척 감시기</text>
+
+  <!-- 왼쪽: 순환 -->
+  <g transform="translate(60 200)">
+    <rect width="660" height="370" rx="18" fill="#1e293b"/>
+    <text x="30" y="48" font-family="sans-serif" font-size="22" font-weight="700" fill="#fb7185">라이브락: 요청은 계속 나가는데 일은 안 끝난다</text>
+    <line x1="30" y1="95" x2="630" y2="95" stroke="#fbbf24" stroke-width="3" stroke-dasharray="10 8"/>
+    <text x="630" y="85" text-anchor="end" font-family="sans-serif" font-size="16" fill="#fbbf24">compaction 트리거 θ</text>
+    <!-- 세 파일 원형 배치 -->
+    <g font-family="monospace" font-size="24" font-weight="700" text-anchor="middle">
+      <circle cx="330" cy="170" r="48" fill="#0d9488"/>
+      <text x="330" y="179" fill="#f8fafc">a.py</text>
+      <circle cx="190" cy="300" r="48" fill="#0284c7"/>
+      <text x="190" y="309" fill="#f8fafc">b.py</text>
+      <circle cx="470" cy="300" r="48" fill="#7c3aed"/>
+      <text x="470" y="309" fill="#f8fafc">c.py</text>
+    </g>
+    <g fill="none" stroke="#e2e8f0" stroke-width="3">
+      <path d="M375 190 Q445 220 462 248"/>
+      <path d="M420 315 Q330 350 240 315"/>
+      <path d="M182 250 Q200 200 282 175"/>
+    </g>
+    <g fill="#e2e8f0">
+      <polygon points="462,252 452,238 470,238"/>
+      <polygon points="236,312 252,304 250,322"/>
+      <polygon points="286,172 272,166 276,184"/>
+    </g>
+    <g font-family="sans-serif" font-size="15" fill="#94a3b8">
+      <text x="470" y="210">읽기 → 넘침</text>
+      <text x="290" y="358">compaction → 축출</text>
+      <text x="70" y="205">다시 읽기</text>
+    </g>
+  </g>
+
+  <!-- 오른쪽: 감시기 -->
+  <g transform="translate(750 200)">
+    <rect width="390" height="370" rx="18" fill="#1e293b"/>
+    <text x="30" y="48" font-family="sans-serif" font-size="22" font-weight="700" fill="#2dd4bf">진척 감시기(governor)</text>
+    <text x="30" y="80" font-family="sans-serif" font-size="16" fill="#94a3b8">새 정보 없이 compaction만 쌓이면</text>
+    <g font-family="sans-serif" font-size="18" fill="#e2e8f0">
+      <rect x="30" y="110" width="90" height="56" rx="10" fill="#334155"/>
+      <text x="75" y="145" text-anchor="middle">1</text>
+      <rect x="140" y="110" width="90" height="56" rx="10" fill="#334155"/>
+      <text x="185" y="145" text-anchor="middle">2</text>
+      <rect x="250" y="110" width="90" height="56" rx="10" fill="#e11d48"/>
+      <text x="295" y="145" text-anchor="middle" font-weight="700">3 = K</text>
+    </g>
+    <rect x="30" y="200" width="310" height="64" rx="12" fill="#0d9488"/>
+    <text x="185" y="240" text-anchor="middle" font-family="sans-serif" font-size="22" font-weight="700" fill="#f8fafc">진단과 함께 중단</text>
+    <text x="30" y="305" font-family="sans-serif" font-size="16" fill="#94a3b8">스크립트 루프 48/48 차단, 정상 실행 48/48 통과</text>
+    <text x="30" y="333" font-family="sans-serif" font-size="16" fill="#94a3b8">루프 토큰 86.8~99.8% 절감 (arXiv 2612.29384)</text>
+  </g>
+</svg>

@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" role="img" aria-label="커버 그림. 왼쪽의 에이전트가 코드와 증명을 만들어 오른쪽의 증명 검사기로 보내고, 검사기는 통과 또는 열린 goal을 돌려준다. 아래에는 사람이 읽는 것은 증명이 아니라 명세라는 문장이 있다">
+  <rect width="1200" height="630" fill="#0f172a"/>
+  <text x="60" y="95" font-family="sans-serif" font-size="44" font-weight="700" fill="#e2e8f0">증명은 기계가 읽고, 명세는 사람이 읽는다</text>
+  <text x="60" y="145" font-family="sans-serif" font-size="26" fill="#94a3b8">Anthropic Rattle로 배우는 계약·증명 기반 에이전트 코드 검증</text>
+
+  <!-- 에이전트 -->
+  <g transform="translate(60 200)">
+    <rect width="330" height="300" rx="18" fill="#1e293b"/>
+    <text x="30" y="50" font-family="sans-serif" font-size="24" font-weight="700" fill="#38bdf8">에이전트 (신뢰 안 함)</text>
+    <g font-family="monospace" font-size="19" fill="#e2e8f0">
+      <text x="30" y="105">fn at(&amp;self, i)</text>
+      <text x="50" y="140" fill="#fbbf24">requires { i &lt; len }</text>
+      <text x="50" y="175" fill="#fbbf24">ensures  { IsAt .. }</text>
+      <text x="30" y="225" fill="#94a3b8">proofs/Lib.antt</text>
+      <text x="30" y="260" fill="#94a3b8">  ... 수천 줄 ...</text>
+    </g>
+  </g>
+
+  <!-- 화살표 -->
+  <g stroke="#e2e8f0" stroke-width="4" fill="none">
+    <path d="M400 300 L560 300"/>
+    <path d="M560 400 L400 400"/>
+  </g>
+  <polygon points="575,300 556,290 556,310" fill="#e2e8f0"/>
+  <polygon points="385,400 404,390 404,410" fill="#e2e8f0"/>
+  <text x="480" y="285" text-anchor="middle" font-family="sans-serif" font-size="18" fill="#94a3b8">코드 + 증명</text>
+  <text x="480" y="440" text-anchor="middle" font-family="sans-serif" font-size="18" fill="#fb7185">열린 goal</text>
+
+  <!-- 검사기 -->
+  <g transform="translate(590 200)">
+    <rect width="250" height="300" rx="18" fill="#1e293b" stroke="#2dd4bf" stroke-width="3"/>
+    <text x="125" y="60" text-anchor="middle" font-family="sans-serif" font-size="24" font-weight="700" fill="#2dd4bf">증명 검사기</text>
+    <text x="125" y="95" text-anchor="middle" font-family="sans-serif" font-size="18" fill="#94a3b8">(신뢰 기반)</text>
+    <circle cx="125" cy="185" r="55" fill="#0d9488"/>
+    <path d="M98 185 L118 205 L155 165" stroke="#f8fafc" stroke-width="9" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="125" y="275" text-anchor="middle" font-family="monospace" font-size="18" fill="#e2e8f0">bazel build → 0</text>
+  </g>
+
+  <!-- 사람 -->
+  <g transform="translate(880 200)">
+    <rect width="260" height="300" rx="18" fill="#1e293b"/>
+    <text x="130" y="55" text-anchor="middle" font-family="sans-serif" font-size="24" font-weight="700" fill="#fbbf24">사람</text>
+    <g font-family="sans-serif" font-size="19" fill="#e2e8f0" text-anchor="middle">
+      <text x="130" y="115">증명은 안 읽는다</text>
+      <text x="130" y="165" fill="#fbbf24" font-weight="700">명세·계약을 읽는다</text>
+      <text x="130" y="215">"이게 내가 원한</text>
+      <text x="130" y="245">  성질인가?"</text>
+    </g>
+  </g>
+
+  <text x="60" y="570" font-family="sans-serif" font-size="20" fill="#94a3b8">검증(verification)은 기계에게, 확인(validation)은 여전히 사람에게</text>
+</svg>

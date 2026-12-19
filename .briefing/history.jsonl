@@ -2320,3 +2320,22 @@
 {"date": "2026-12-19", "type": "visual", "path": "/images/ai-news-2026-12-19/today-map.svg", "topic": "오늘의 AI 변화 지도", "source": "generated"}
 {"date": "2026-12-19", "type": "visual", "path": "/images/ai-news-2026-12-19/helium-vs-hydrogen.svg", "topic": "gemini helium vs hydrogen benchmarks", "source": "generated"}
 {"date": "2026-12-19", "type": "visual", "path": "/images/ai-news-2026-12-19/hn-ranking.svg", "topic": "hn 화제 순위", "source": "generated"}
+{"date": "2026-12-20", "type": "model", "source": "https://huggingface.co/PrimeIntellect/INTELLECT-4", "topic": "intellect-4 284b-a13b rlm mit 1m ctx $0.10/$0.40 openrouter", "vendor": "prime intellect"}
+{"date": "2026-12-20", "type": "model", "source": "https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B", "topic": "muse glimmer 1.5 30b dense apache 2.0 1m+ ctx $0.30/$1.20 muse-inference", "vendor": "meta"}
+{"date": "2026-12-20", "type": "model", "source": "https://huggingface.co/nvidia/Nemotron-Labs-Cascade-3-30B-A3B", "topic": "nemotron cascade-3 30b-a3b openmdw tb2.1 85.3 swe verified 75.7", "vendor": "nvidia"}
+{"date": "2026-12-20", "type": "agent", "source": "https://github.com/cloudspannerecosystem/spannercg", "topic": "spannercg shared code graph spanner claude code codex plugin hn 83", "version": "0.1.19"}
+{"date": "2026-12-20", "type": "agent", "source": "https://github.com/Bndrwe/bob", "topic": "bob 3d engine for ai agents rattle mcp 1097 stars", "version": "0.1.6"}
+{"date": "2026-12-20", "type": "agent", "source": "https://github.com/anomalyco/opencode/blob/dev/CHANGELOG.md#v265", "topic": "opencode 2.6.5 gemini helium default prompt shortcuts stateless llm()", "version": "2.6.5"}
+{"date": "2026-12-20", "type": "trend", "source": "https://claude.com/changelog/personal-finance-privacy-mode", "topic": "claude personal finance privacy mode beta us", "company": "anthropic", "segment": "personal"}
+{"date": "2026-12-20", "type": "trend", "source": "https://help.openai.com/en/articles/6825453-chatgpt-release-notes#intel-mac-eol", "topic": "chatgpt desktop codex cli ide intel mac support ends 2027-01-15", "company": "openai", "segment": "personal"}
+{"date": "2026-12-20", "type": "trend", "source": "https://claude.com/changelog/files-now-work-with-connectors", "topic": "claude files with connectors ga team/enterprise owner enable", "company": "anthropic", "segment": "enterprise"}
+{"date": "2026-12-20", "type": "global", "source": "https://www.anthropic.com/news/expanding-safeguards-ai-research", "topic": "anthropic block llm pretraining research next opus fable 5.2 training changes hn 733", "company": "anthropic", "category": "policy"}
+{"date": "2026-12-20", "type": "social", "source": "https://x.com/mark_k/status/2134189805395120497", "topic": "anthropic threat to scientific freedom", "handle": "@mark_k", "platform": "x", "popularity": "HN 1681/635", "watchlist": false}
+{"date": "2026-12-20", "type": "social", "source": "https://github.com/the-shop/mitnc", "topic": "mit + no claude license mitnc-1.0", "handle": "the-shop", "platform": "x", "popularity": "HN 1456/374", "watchlist": false}
+{"date": "2026-12-20", "type": "social", "source": "https://news.ycombinator.com/item?id=50968353", "topic": "opus 5.5 bio safeguard refuses biology-adjacent code", "handle": "Tell HN", "platform": "x", "popularity": "HN 744/264", "watchlist": false}
+{"date": "2026-12-20", "type": "social", "source": "https://news.ycombinator.com/item?id=50960937", "topic": "ask hn how to help improve open models", "handle": "Ask HN", "platform": "x", "popularity": "HN 394/151", "watchlist": false}
+{"date": "2026-12-20", "type": "social", "source": "https://x.com/ylecun/status/2134295429923676256", "topic": "time to declaude", "handle": "@ylecun", "platform": "x", "popularity": "HN 154", "watchlist": false}
+{"date": "2026-12-20", "type": "blog", "source": "https://www.anthropic.com/news/expanding-safeguards-ai-research", "topic": "expanding safeguards on ai research", "vendor": "anthropic"}
+{"date": "2026-12-20", "type": "visual", "path": "/images/ai-news-2026-12-20/today-map.svg", "topic": "오늘의 AI 변화 지도", "source": "generated"}
+{"date": "2026-12-20", "type": "visual", "path": "/images/ai-news-2026-12-20/open-models.svg", "topic": "오픈 웨이트 모델 3종 스펙", "source": "generated"}
+{"date": "2026-12-20", "type": "visual", "path": "/images/ai-news-2026-12-20/hn-ranking.svg", "topic": "hn 화제 순위 safeguard 논란", "source": "generated"}

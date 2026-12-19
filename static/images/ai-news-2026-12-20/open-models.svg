@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 280" font-family="'Pretendard','Apple SD Gothic Neo','Noto Sans KR',sans-serif">
+<rect width="800" height="280" fill="#fff"/>
+<text x="24" y="36" font-size="20" font-weight="700" fill="#111">오픈 웨이트 에이전트 모델 3종 스펙</text>
+<text x="24" y="58" font-size="12" fill="#666">출처: 각 Hugging Face 모델 카드 · 가격은 OpenRouter API(1M 토큰당 입력/출력, USD)</text>
+<rect x="16" y="76" width="768" height="30" fill="#f1f3f5"/>
+<text x="24" y="96" font-size="12.5" font-weight="700" fill="#333">모델</text>
+<text x="186" y="96" font-size="12.5" font-weight="700" fill="#333">회사</text>
+<text x="306" y="96" font-size="12.5" font-weight="700" fill="#333">전체 / 활성</text>
+<text x="420" y="96" font-size="12.5" font-weight="700" fill="#333">컨텍스트</text>
+<text x="528" y="96" font-size="12.5" font-weight="700" fill="#333">가격 입/출</text>
+<text x="668" y="96" font-size="12.5" font-weight="700" fill="#333">라이선스</text>
+<text x="24" y="133" font-size="13" font-weight="700" fill="#222">INTELLECT-4</text>
+<text x="186" y="133" font-size="13" font-weight="400" fill="#222">Prime Intellect</text>
+<text x="306" y="133" font-size="13" font-weight="400" fill="#222">284B / 13B</text>
+<text x="420" y="133" font-size="13" font-weight="400" fill="#222">1M</text>
+<text x="528" y="133" font-size="13" font-weight="400" fill="#222">$0.10 / $0.40</text>
+<text x="668" y="133" font-size="13" font-weight="400" fill="#222">MIT</text>
+<rect x="16" y="150" width="768" height="44" fill="#fafafa"/>
+<text x="24" y="177" font-size="13" font-weight="700" fill="#222">Muse Glimmer 1.5</text>
+<text x="186" y="177" font-size="13" font-weight="400" fill="#222">Meta</text>
+<text x="306" y="177" font-size="13" font-weight="400" fill="#222">29.6B dense</text>
+<text x="420" y="177" font-size="13" font-weight="400" fill="#222">1M+</text>
+<text x="528" y="177" font-size="13" font-weight="400" fill="#222">$0.30 / $1.20</text>
+<text x="668" y="177" font-size="13" font-weight="400" fill="#222">Apache 2.0</text>
+<text x="24" y="221" font-size="13" font-weight="700" fill="#222">Cascade-3-30B-A3B</text>
+<text x="186" y="221" font-size="13" font-weight="400" fill="#222">NVIDIA</text>
+<text x="306" y="221" font-size="13" font-weight="400" fill="#222">~30B / ~3B</text>
+<text x="420" y="221" font-size="13" font-weight="400" fill="#222">1M (설정값)</text>
+<text x="528" y="221" font-size="13" font-weight="400" fill="#222">—</text>
+<text x="668" y="221" font-size="13" font-weight="400" fill="#222">OpenMDW 1.1</text>
+<text x="24" y="262" font-size="11.5" fill="#666">Cascade-3는 OpenRouter 등록 가격 없음(—). 벤치마크는 벤더 자체 표이며 하니스가 서로 달라 직접 비교는 어렵습니다.</text>
+</svg>

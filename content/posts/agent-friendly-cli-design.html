@@ -1,0 +1,483 @@
+---
+title: "CLI의 다음 사용자는 에이전트다 — 종료 코드·JSON·다음 명령으로 추측을 줄이는 CLI 설계"
+date: 2026-12-21T07:30:00+09:00
+draft: false
+tags: ["AI", "LLM", "에이전트", "코딩 에이전트", "CLI", "도구 설계", "tool design", "LangSmith", "exit code", "JSON", "AI 엔지니어링"]
+categories: ["AI 엔지니어링"]
+summary: "12월 17일 LangChain이 'Building a CLI for coding agents'를 공개했습니다. LangSmith CLI 트래픽의 대부분이 이미 코딩 에이전트에서 오고, 이를 위해 석 달 동안 CLI를 다시 설계했더니 디버깅 작업에서 토큰이 30~78% 줄었다는 내용입니다. 에이전트는 CLI를 사람과 다르게 씁니다. 도움말을 훑지 않고 추측하며, 추측 한 번마다 지금까지의 대화 전체를 다시 읽는 모델 호출 비용이 듭니다. 이 글은 에이전트가 CLI에서 무엇을 읽는지(stdout·stderr·종료 코드), 실패를 설명하는 에러, 안전한 재시도와 삭제 확인 프로토콜, 예측 가능한 출력, 자주 하는 일을 한 번에 끝내는 명령까지 정리하고, 표준 라이브러리만으로 만드는 100줄짜리 에이전트 친화적 CLI 예제를 함께 다룹니다."
+ShowToc: false
+cover:
+  image: "agent-friendly-cli-design-cover.svg"
+  alt: "커버 그림. 코딩 에이전트가 터미널 명령을 실행하면 CLI는 stdout으로 데이터, stderr로 다음 명령을 알려 주는 에러, 그리고 종료 코드를 돌려준다"
+  caption: "에이전트에게 CLI는 세 개의 채널로 된 프로토콜입니다 (참고: LangChain 'Building a CLI for coding agents', 2026-12-17)"
+  relative: false
+---
+
+<style>
+/* ── 에이전트 친화적 CLI 포스트 전용 스타일 (acl- 접두사) ── */
+.acl-fig{
+  --acl-teal:#0d9488; --acl-rose:#e11d48; --acl-amber:#d97706; --acl-sky:#0284c7;
+  --acl-slate:#64748b; --acl-ink:#1e293b; --acl-box:#f1f5f9; --acl-line:#cbd5e1;
+  margin:2rem 0;
+}
+html[data-theme="dark"] .acl-fig{
+  --acl-teal:#2dd4bf; --acl-rose:#fb7185; --acl-amber:#fbbf24; --acl-sky:#38bdf8;
+  --acl-slate:#94a3b8; --acl-ink:#e2e8f0; --acl-box:#1e293b; --acl-line:#334155;
+}
+@media (prefers-color-scheme:dark){
+  html:not([data-theme]) .acl-fig{
+    --acl-teal:#2dd4bf; --acl-rose:#fb7185; --acl-amber:#fbbf24; --acl-sky:#38bdf8;
+    --acl-slate:#94a3b8; --acl-ink:#e2e8f0; --acl-box:#1e293b; --acl-line:#334155;
+  }
+}
+.acl-fig svg{width:100%;height:auto;display:block;margin:0 auto}
+.acl-fig text{font-family:inherit;fill:var(--acl-ink)}
+.acl-fig .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.acl-fig figcaption{text-align:center;font-size:.86rem;opacity:.62;margin-top:.7rem;line-height:1.5}
+.acl-toc{border:1px solid var(--border);border-radius:12px;padding:1rem 1.4rem;margin:1.6rem 0 2.2rem;background:var(--entry)}
+.acl-toc-title{font-weight:700;font-size:.95rem;margin-bottom:.55rem;opacity:.92}
+.acl-toc ol{margin:0;padding-left:1.25rem}
+.acl-toc li{margin:.22rem 0;font-size:.95rem}
+.acl-toc a{text-decoration:none}
+.acl-table-wrap{overflow-x:auto;margin:1.4rem 0}
+.acl-table{width:100%;border-collapse:collapse;font-size:.92rem}
+.acl-table th,.acl-table td{border:1px solid var(--border);padding:.55rem .7rem;text-align:left;vertical-align:top}
+.acl-table th{background:var(--entry);font-weight:700}
+.acl-note{border-left:4px solid var(--primary);background:var(--entry);border-radius:0 10px 10px 0;padding:.9rem 1.2rem;margin:1.4rem 0;font-size:.95rem;line-height:1.7}
+.acl-warn{border-left:4px solid #d97706;background:var(--entry);border-radius:0 10px 10px 0;padding:.9rem 1.2rem;margin:1.4rem 0;font-size:.95rem;line-height:1.7}
+</style>
+
+<div class="acl-toc">
+  <div class="acl-toc-title">목차</div>
+  <ol>
+    <li><a href="#sec-1">도입 — CLI 트래픽의 대부분이 에이전트에서 온다면</a></li>
+    <li><a href="#sec-2">배경 — 에이전트는 CLI에서 무엇을 읽나</a></li>
+    <li><a href="#sec-3">원칙 1·2 — 실패를 설명하고, 재시도를 안전하게</a></li>
+    <li><a href="#sec-4">원칙 3·4·5 — 예측 가능하게, 한 번에, 빠짐없이</a></li>
+    <li><a href="#sec-5">실전 — 100줄짜리 에이전트 친화적 CLI 만들기</a></li>
+    <li><a href="#sec-6">흔한 실수 · 팁</a></li>
+    <li><a href="#sec-7">마무리 (TL;DR)</a></li>
+    <li><a href="#sec-8">참고 자료</a></li>
+  </ol>
+</div>
+
+<h2 id="sec-1">1. 도입 — CLI 트래픽의 대부분이 에이전트에서 온다면</h2>
+
+<p>Claude Code나 Codex 같은 코딩 에이전트에게 일을 시키면, 에이전트는 생각보다 자주 터미널 명령을 칩니다. <code>git</code>, <code>gh</code>, <code>kubectl</code>, 회사 내부 CLI까지 가리지 않습니다. 그런데 이 CLI들은 대부분 <strong>사람</strong>을 위해 만들어졌습니다. 색깔 있는 표, 진행 막대, "정말 삭제할까요? (y/N)" 같은 대화형 프롬프트가 그 흔적입니다.</p>
+
+<p>12월 17일 LangChain이 공개한 <a href="https://www.langchain.com/blog/building-a-cli-for-coding-agents" target="_blank" rel="noopener">"Building a CLI for coding agents"</a>는 이 간극을 숫자로 보여 줍니다. 3월에 사람용으로 만든 LangSmith CLI의 트래픽 대부분을 이제 코딩 에이전트가 보내고, 그 트래픽은 5주 만에 거의 4배가 됐습니다. 팀은 에이전트가 CLI를 쓰는 모습을 관찰한 뒤 석 달에 걸쳐 CLI를 다시 설계했습니다. 그 결과 디버깅 벤치마크 작업에서 전용 명령이 범용 <code>langsmith api</code> 명령만 쓸 때보다 토큰을 30~78% 적게 썼습니다.</p>
+
+<p>글 전체를 관통하는 문장은 이것입니다. <em>"Every guess an agent makes is a call you pay for."</em> 에이전트가 하는 추측 하나하나가 돈을 내는 모델 호출이라는 뜻입니다. 같은 주제를 다룬 Arcjet의 글(<a href="https://arcjet.com/blog/designing-a-cli-for-ai-agents" target="_blank" rel="noopener">"Designing a CLI for AI agents"</a>)은 더 짧게 말합니다. <em>"The shell is a protocol now."</em> 이제 셸은 프로토콜이라는 겁니다.</p>
+
+<p>이 글은 사내 도구든 오픈소스든 CLI를 만드는 개발자가 "에이전트도 잘 쓰는 CLI"를 만들려면 무엇을 바꿔야 하는지 정리합니다. 왜 그래야 하는지부터 시작해, LangSmith·Arcjet의 설계를 비교하고, 마지막에는 Python 표준 라이브러리만으로 원칙을 담은 작은 CLI를 만들어 봅니다.</p>
+
+<h2 id="sec-2">2. 배경 — 에이전트는 CLI에서 무엇을 읽나</h2>
+
+<h3>세 개의 채널: stdout, stderr, 종료 코드</h3>
+
+<p>명령 하나를 실행하면 결과는 세 갈래로 나옵니다. <strong>stdout</strong>(표준 출력)은 명령의 본래 결과, <strong>stderr</strong>(표준 에러)는 로그·경고·에러 메시지, <strong>종료 코드(exit code)</strong>는 프로세스가 끝나며 돌려주는 0~255 사이 숫자입니다. 0이 성공이고 나머지는 실패입니다. 이 구분은 새로운 게 아닙니다. 오래된 CLI 설계 지침인 <a href="https://clig.dev/" target="_blank" rel="noopener">Command Line Interface Guidelines(clig.dev)</a>도 "주 결과는 stdout으로, 로그와 에러는 stderr로", "성공하면 0, 실패하면 0이 아닌 값"을 기본으로 꼽습니다.</p>
+
+<p>사람은 이 세 채널을 굳이 구분하지 않습니다. 화면에 섞여 나와도 눈으로 알아서 걸러 읽습니다. 에이전트 하네스는 다릅니다. 보통 세 채널을 따로 받아서 모델에게 넘기고, 모델은 그 텍스트를 보고 다음 행동을 정합니다. stdout에 진행 막대가 섞이면 JSON 파싱이 깨지고, 에러 메시지가 "Something went wrong"뿐이면 모델은 원인을 추측해야 합니다.</p>
+
+<figure class="acl-fig" role="img" aria-label="명령 한 번의 해부. 에이전트가 명령을 실행하면 CLI는 세 채널로 답한다. stdout에는 JSON 데이터만, stderr에는 에러 종류와 다음에 실행할 명령, 잘림 안내 같은 notice, 종료 코드에는 실패 유형을 나타내는 숫자가 담긴다. 하네스는 종료 코드로 분기하고, stdout은 데이터로 파싱하며, stderr는 모델에게 힌트로 보여 준다">
+<svg viewBox="0 0 760 330" xmlns="http://www.w3.org/2000/svg">
+  <rect x="20" y="120" width="170" height="90" rx="12" fill="var(--acl-box)" stroke="var(--acl-line)"/>
+  <text x="105" y="158" text-anchor="middle" font-size="16" font-weight="700">에이전트</text>
+  <text x="105" y="184" text-anchor="middle" font-size="13" class="mono">$ notes list</text>
+
+  <path d="M190 165 L250 165" stroke="var(--acl-slate)" stroke-width="2.5" fill="none"/>
+  <path d="M242 158 L252 165 L242 172" stroke="var(--acl-slate)" stroke-width="2.5" fill="none"/>
+
+  <rect x="255" y="120" width="110" height="90" rx="12" fill="var(--acl-box)" stroke="var(--acl-line)"/>
+  <text x="310" y="170" text-anchor="middle" font-size="16" font-weight="700">CLI</text>
+
+  <path d="M365 140 L420 60" stroke="var(--acl-teal)" stroke-width="2.5" fill="none"/>
+  <path d="M365 165 L420 165" stroke="var(--acl-amber)" stroke-width="2.5" fill="none"/>
+  <path d="M365 190 L420 270" stroke="var(--acl-rose)" stroke-width="2.5" fill="none"/>
+
+  <rect x="425" y="22" width="320" height="76" rx="10" fill="none" stroke="var(--acl-teal)" stroke-width="2"/>
+  <text x="440" y="46" font-size="14" font-weight="700" fill="var(--acl-teal)" style="fill:var(--acl-teal)">stdout — 데이터만</text>
+  <text x="440" y="70" font-size="12.5" class="mono">[{"name":"idea", ...}]  또는  []</text>
+  <text x="440" y="89" font-size="12" fill="var(--acl-slate)" style="fill:var(--acl-slate)">→ 하네스가 JSON으로 파싱</text>
+
+  <rect x="425" y="127" width="320" height="76" rx="10" fill="none" stroke="var(--acl-amber)" stroke-width="2"/>
+  <text x="440" y="151" font-size="14" font-weight="700" style="fill:var(--acl-amber)">stderr — 에러·안내</text>
+  <text x="440" y="175" font-size="12.5" class="mono">{"error":..., "next":"notes ..."}</text>
+  <text x="440" y="194" font-size="12" style="fill:var(--acl-slate)">→ 모델에게 힌트로 전달</text>
+
+  <rect x="425" y="232" width="320" height="76" rx="10" fill="none" stroke="var(--acl-rose)" stroke-width="2"/>
+  <text x="440" y="256" font-size="14" font-weight="700" style="fill:var(--acl-rose)">exit code — 분기용 숫자</text>
+  <text x="440" y="280" font-size="12.5" class="mono">0 성공 · 1 입력 · 3 없음 · 4 충돌 …</text>
+  <text x="440" y="299" font-size="12" style="fill:var(--acl-slate)">→ 메시지를 읽지 않고도 분기</text>
+</svg>
+<figcaption>명령 한 번의 해부. 세 채널이 섞이지 않아야 에이전트가 추측 없이 다음 행동을 고릅니다</figcaption>
+</figure>
+
+<h3>왜 추측 한 번이 비싼가</h3>
+
+<p>LLM API는 기본적으로 상태가 없습니다. 에이전트가 명령을 한 번 더 실행하면, 하네스는 지금까지의 대화(시스템 프롬프트, 이전 명령과 출력 전부)를 다시 모델에 보냅니다. 그래서 호출이 늘어날수록 호출 <em>한 번</em>의 입력 토큰도 함께 커집니다. 열 번째 호출은 앞선 아홉 번의 출력을 전부 등에 지고 갑니다.</p>
+
+<p>LangSmith 팀은 벤치마크에서 이 효과를 직접 쟀습니다. 작업 한 번에 쓴 입력 토큰은 호출 수의 대략 제곱에 비례해 늘었습니다. 아래는 그들이 공개한 호출 수 구간별 중앙값입니다.</p>
+
+<figure class="acl-fig" role="img" aria-label="작업 시도당 입력 토큰 중앙값 막대 그래프. 호출 1에서 4번은 8천, 5에서 8번은 2만 7천, 9에서 12번은 6만 4천, 13번 이상은 25만 4천 토큰. 호출 수가 약 3배 늘 때 토큰은 30배 이상 늘었다">
+<svg viewBox="0 0 760 270" xmlns="http://www.w3.org/2000/svg">
+  <text x="20" y="28" font-size="15" font-weight="700">작업 시도당 입력 토큰 (중앙값)</text>
+  <g font-size="13">
+    <text x="20" y="72">호출 1–4번</text>
+    <rect x="130" y="56" width="18" height="24" rx="3" style="fill:var(--acl-teal)"/>
+    <text x="156" y="73" class="mono">8K</text>
+
+    <text x="20" y="117">호출 5–8번</text>
+    <rect x="130" y="101" width="60" height="24" rx="3" style="fill:var(--acl-sky)"/>
+    <text x="198" y="118" class="mono">27K</text>
+
+    <text x="20" y="162">호출 9–12번</text>
+    <rect x="130" y="146" width="141" height="24" rx="3" style="fill:var(--acl-amber)"/>
+    <text x="279" y="163" class="mono">64K</text>
+
+    <text x="20" y="207">호출 13번+</text>
+    <rect x="130" y="191" width="560" height="24" rx="3" style="fill:var(--acl-rose)"/>
+    <text x="640" y="208" class="mono" text-anchor="end" style="fill:#ffffff">254K</text>
+  </g>
+  <line x1="130" y1="45" x2="130" y2="225" stroke="var(--acl-line)"/>
+  <text x="130" y="252" font-size="12" style="fill:var(--acl-slate)">호출이 몇 번 더 늘 때마다 비용은 몇 배씩 뜁니다 — 추측을 줄이는 설계가 곧 비용 절감입니다</text>
+</svg>
+<figcaption>호출 수 구간별 작업 시도당 입력 토큰 중앙값 (출처: LangChain, "Building a CLI for coding agents", 2026-12-17)</figcaption>
+</figure>
+
+<p>그래서 에이전트용 CLI 설계의 목표는 한 줄로 정리됩니다. <strong>호출 수를 줄여라.</strong> 에이전트가 명령 이름을 맞히고, 실패해도 다음에 뭘 할지 바로 알고, 흔한 일은 한 번에 끝내게 만드는 겁니다. LangSmith 팀은 이를 에이전트가 도구에서 필요로 하는 다섯 가지로 정리했습니다. 무엇이 잘못됐고 다음에 뭘 할지 알기, 망가뜨리지 않고 재시도하기, 인터페이스를 탐색하지 않고 예측하기, 흔한 일을 한 번에 끝내기, 전체 기능에 닿기입니다. 이제 하나씩 봅니다.</p>
+
+<div class="acl-note"><strong>CLI vs MCP?</strong> 에이전트에게 도구를 주는 방법은 CLI 말고도 MCP 서버, 함수 호출(tool calling) 정의 등이 있습니다. 둘은 경쟁 관계가 아닙니다. Arcjet은 CLI를 MCP 서버의 대체가 아닌 "동료"로 두고 같은 API 타입을 공유해 둘이 어긋나지 않게 합니다. Christian F. Jung은 <a href="https://www.christianfjung.com/cli-for-agents" target="_blank" rel="noopener">자신의 글</a>에서 대부분의 도구는 <code>--json</code>과 제대로 된 종료 코드를 갖춘 CLI로 충분하고, 상태가 있는 세션이나 스트리밍이 필요할 때 MCP가 낫다고 봅니다. 셸을 쓸 수 있는 에이전트라면 어떤 것이든 CLI를 부를 수 있다는 점이 CLI의 강점입니다.</div>
+
+<h2 id="sec-3">3. 원칙 1·2 — 실패를 설명하고, 재시도를 안전하게</h2>
+
+<h3>원칙 1: 실패의 종류를 숫자로, 해결책을 문장으로</h3>
+
+<p>애매한 에러는 에이전트를 추측하게 만들고, 추측은 곧 모델 호출입니다. LangSmith CLI는 에러에 두 가지를 담습니다. 실패 유형을 나타내는 <strong>종료 코드</strong>, 그리고 그 실패를 고치는 <strong>다음 명령</strong>입니다.</p>
+
+<div class="acl-table-wrap">
+<table class="acl-table">
+  <thead><tr><th>코드</th><th>LangSmith CLI 의미</th><th>에이전트가 할 일</th><th>Arcjet CLI 의미</th></tr></thead>
+  <tbody>
+    <tr><td>0</td><td>성공</td><td>결과 사용</td><td>성공</td></tr>
+    <tr><td>1</td><td>잘못된 입력</td><td>명령 고치기</td><td>일반 에러</td></tr>
+    <tr><td>2</td><td>인증</td><td>사용자에게 로그인 요청</td><td>인증</td></tr>
+    <tr><td>3</td><td>찾을 수 없음</td><td>올바른 ID 찾기</td><td>입력 검증 실패</td></tr>
+    <tr><td>4</td><td>충돌</td><td>이미 있는 리소스 사용</td><td>확인을 기다리는 변경</td></tr>
+    <tr><td>5</td><td>대기 시간 초과</td><td>기다리거나 다시 확인</td><td>—</td></tr>
+    <tr><td>6</td><td>서버 사용 불가</td><td>나중에 재시도</td><td>—</td></tr>
+    <tr><td>7</td><td>요청 한도 초과</td><td>백오프</td><td>—</td></tr>
+  </tbody>
+</table>
+</div>
+
+<p>두 회사의 표를 나란히 놓으면 바로 보이는 게 있습니다. <strong>숫자의 의미가 서로 다릅니다.</strong> 업계 표준이 있는 게 아니라는 뜻입니다. 중요한 건 특정 숫자가 아니라, 한 CLI 안에서 숫자의 의미를 고정하고 <code>--help</code>나 문서에 적어 두는 것입니다. 참고로 LangSmith는 이 종료 코드를 지금은 옵트인으로 두고 1.0에서 기본값으로 바꿀 계획입니다. 종료 코드를 바꾸면 그 값에 기대던 기존 스크립트가 깨질 수 있기 때문입니다.</p>
+
+<p>메시지도 "다음 명령"으로 끝납니다. 프로젝트나 데이터셋 이름이 틀리면 유효한 목록을 보여 주는 명령을, 조직 단위 키로 권한 에러가 나면 <code>langsmith workspaces list</code>와 <code>--workspace</code> 플래그를 알려 줍니다. 요청 한도나 시간 초과라면 얼마나 기다릴지, 무엇을 좁힐지 말해 줍니다. Anthropic의 <a href="https://www.anthropic.com/engineering/writing-tools-for-agents" target="_blank" rel="noopener">"Writing effective tools for agents"</a>(2025-09)가 말한 "에러 응답도 프롬프트 엔지니어링하라"와 같은 이야기입니다. Arcjet도 JSON 모드에서는 에러를 <code>error</code>, <code>code</code>, <code>remediation</code>(해결 방법) 필드가 있는 JSON으로 stderr에 씁니다.</p>
+
+<div class="acl-warn"><strong>의견이 갈리는 지점: "did you mean"을 줄까?</strong> LangSmith는 에이전트가 <code>--start-time</code>처럼 그럴듯한 이름을 자주 추측하는 걸 보고, 이를 실제 플래그(<code>--since</code>)의 숨은 별칭(alias)으로 받아 줍니다. 모르는 명령에는 "did you mean" 제안도 합니다. 반대로 Arcjet은 Go CLI 프레임워크 Cobra의 제안 기능을 <strong>꺼 버렸습니다</strong>. 오타는 오타로 실패해야 한다는 입장입니다. 읽기 전용 도구라면 관대하게, 결제·배포처럼 잘못 실행하면 아픈 도구라면 엄격하게 가는 식으로 정하면 됩니다.</div>
+
+<h3>원칙 2: 재시도해도 아무것도 망가지지 않게</h3>
+
+<p>에이전트는 재시도를 많이 합니다. 타임아웃이 났는데 실제로는 서버에서 처리가 끝났을 수도 있고, 이전 단계를 기억하지 못하고 같은 명령을 또 칠 수도 있습니다. 그래서 같은 명령을 두 번 실행해도 결과가 한 번 실행한 것과 같은 성질, 즉 <strong>멱등성(idempotency)</strong>이 중요합니다.</p>
+
+<p>LangSmith는 <code>datasets create</code>, <code>prompt create</code> 같은 생성 명령에 <code>--if-not-exists</code>를 붙였습니다. 이미 있으면 실패하거나 중복을 만들지 않고 기존 리소스를 돌려줍니다. <code>mkdir -p</code>와 같은 발상입니다.</p>
+
+<p>삭제처럼 되돌릴 수 없는 명령은 반대로 <strong>일부러 막아야</strong> 합니다. 여기서 두 CLI의 설계가 흥미롭습니다.</p>
+
+<ul>
+  <li><strong>LangSmith</strong>: 삭제 명령은 확인을 요구합니다. 터미널이 없으면(에이전트가 실행하면) 거부하고, 사용자에게 확인한 뒤 <code>--yes</code>로 다시 실행하라고 알려 줍니다. <code>yes | langsmith ...</code>처럼 "y"를 파이프로 밀어 넣는 꼼수는 통하지 않습니다.</li>
+  <li><strong>Arcjet</strong>: <code>--confirm</code> 없이 변경 명령을 실행하면 종료 코드 4와 함께 <code>confirmation_required</code> JSON 봉투(envelope)를 돌려줍니다. 봉투에는 바뀔 내용(<code>changes</code>)과 승인 후 실행할 <strong>정확한 명령</strong>(<code>confirmCommand</code>)이 들어 있습니다. 에이전트는 변경 내용을 사용자에게 보여 주고, 승인받은 뒤에만 그 명령을 실행합니다.</li>
+</ul>
+
+<figure class="acl-fig" role="img" aria-label="확인 프로토콜 흐름. 1 에이전트가 확인 플래그 없이 삭제 명령을 실행한다. 2 CLI는 아무것도 지우지 않고 확인 필요 종료 코드와 함께 changes와 confirm_command가 담긴 JSON 봉투를 돌려준다. 3 에이전트는 변경 내용을 사람에게 보여 준다. 4 사람이 승인하면 5 에이전트는 봉투에 적힌 명령을 그대로 실행하고 CLI는 삭제 후 0을 돌려준다. 거절하면 아무 일도 일어나지 않는다">
+<svg viewBox="0 0 760 360" xmlns="http://www.w3.org/2000/svg">
+  <g font-size="15" font-weight="700" text-anchor="middle">
+    <rect x="30" y="16" width="150" height="40" rx="10" fill="var(--acl-box)" stroke="var(--acl-line)"/>
+    <text x="105" y="42">사람</text>
+    <rect x="305" y="16" width="150" height="40" rx="10" fill="var(--acl-box)" stroke="var(--acl-line)"/>
+    <text x="380" y="42">에이전트</text>
+    <rect x="580" y="16" width="150" height="40" rx="10" fill="var(--acl-box)" stroke="var(--acl-line)"/>
+    <text x="655" y="42">CLI</text>
+  </g>
+  <g stroke="var(--acl-line)" stroke-dasharray="4 5">
+    <line x1="105" y1="56" x2="105" y2="345"/>
+    <line x1="380" y1="56" x2="380" y2="345"/>
+    <line x1="655" y1="56" x2="655" y2="345"/>
+  </g>
+  <g stroke-width="2.2" fill="none">
+    <path d="M385 90 L648 90" stroke="var(--acl-sky)"/><path d="M640 84 L650 90 L640 96" stroke="var(--acl-sky)"/>
+    <path d="M650 140 L387 140" stroke="var(--acl-rose)"/><path d="M395 134 L385 140 L395 146" stroke="var(--acl-rose)"/>
+    <path d="M375 200 L112 200" stroke="var(--acl-amber)"/><path d="M120 194 L110 200 L120 206" stroke="var(--acl-amber)"/>
+    <path d="M110 245 L373 245" stroke="var(--acl-teal)"/><path d="M365 239 L375 245 L365 251" stroke="var(--acl-teal)"/>
+    <path d="M385 290 L648 290" stroke="var(--acl-sky)"/><path d="M640 284 L650 290 L640 296" stroke="var(--acl-sky)"/>
+    <path d="M650 330 L387 330" stroke="var(--acl-teal)"/><path d="M395 324 L385 330 L395 336" stroke="var(--acl-teal)"/>
+  </g>
+  <g font-size="12.5">
+    <text x="515" y="82" text-anchor="middle" class="mono">① notes delete todo</text>
+    <text x="515" y="124" text-anchor="middle" class="mono">② exit 10 + {"changes":[...],</text>
+    <text x="515" y="160" text-anchor="middle" class="mono">"confirm_command":"... --yes"}</text>
+    <text x="242" y="192" text-anchor="middle">③ "todo 메모를 지워도 될까요?"</text>
+    <text x="242" y="237" text-anchor="middle">④ 승인 (거절하면 여기서 끝)</text>
+    <text x="515" y="282" text-anchor="middle" class="mono">⑤ notes delete todo --yes</text>
+    <text x="515" y="322" text-anchor="middle" class="mono">exit 0 · {"deleted": true}</text>
+  </g>
+</svg>
+<figcaption>확인 프로토콜. CLI는 스스로 지우지 않고, 무엇을 지울지와 승인 후 실행할 명령만 알려 줍니다 (Arcjet·LangSmith 설계를 바탕으로 재구성)</figcaption>
+</figure>
+
+<p>이 방식이 좋은 이유는 판단 주체가 분명하기 때문입니다. Arcjet 글의 표현대로 "에이전트에게는 사람과 같은 판단력이 없습니다". 위험한 결정은 사람이 하고, 에이전트는 전달만 하며, CLI는 승인 없이 실행할 길을 막습니다. CI처럼 사람이 없는 환경에서도 같은 프로토콜이 그대로 동작합니다. 다만 Arcjet도 강조하듯 CLI 확인은 <strong>심층 방어</strong>의 한 겹일 뿐이고, 실제 권한 검사는 백엔드가 해야 합니다.</p>
+
+<p>마지막으로 <strong>자격 증명은 에이전트 눈에 띄지 않게</strong> 합니다. LangSmith는 키를 OS 키체인에 넣어 에이전트가 키를 보거나 붙여 넣을 일이 없게 했습니다. Arcjet은 브라우저 로그인이 안 되는 CI·샌드박스를 위해 <code>ARCJET_TOKEN</code> 환경 변수를 저장된 자격 증명보다 우선합니다. 키가 컨텍스트에 한 번 들어가면 로그·트레이스·세션 파일 어디로든 새어 나갈 수 있습니다.</p>
+
+<h2 id="sec-4">4. 원칙 3·4·5 — 예측 가능하게, 한 번에, 빠짐없이</h2>
+
+<h3>원칙 3: 탐색하지 않고 예측할 수 있게</h3>
+
+<p>에이전트는 매뉴얼을 처음부터 읽지 않습니다. 비슷한 도구에서 본 패턴을 바탕으로 "아마 이렇게 쓰겠지" 하고 칩니다. 예측이 맞으면 호출 한 번, 틀리면 <code>--help</code>를 읽고 다시 치느라 두세 번입니다. 그래서 <strong>일관성</strong>이 곧 비용입니다.</p>
+
+<ul>
+  <li><strong>출력 모양 하나</strong>: LangSmith는 모든 명령에서 <code>--format json</code>이 동작하고, 빈 목록은 <code>null</code>이 아니라 항상 <code>[]</code>입니다. 1.0부터는 출력을 파이프로 넘기면 기본값이 JSON이 됩니다. Arcjet은 이미 stdout이 TTY(사람이 보는 터미널)가 아니면 JSON을 기본으로 씁니다.</li>
+  <li><strong>stdout은 순수 데이터</strong>: 목록이 한도에 걸려 잘렸거나, 검색이 기본 7일만 봤거나, 프로필이 여러 개라 헷갈릴 수 있으면 LangSmith는 그 사실을 JSON notice로 <strong>stderr</strong>에 씁니다. 잘렸다는 걸 모르는 에이전트는 "결과가 이게 전부"라고 잘못 결론 내립니다.</li>
+  <li><strong>페이지네이션 방식 하나</strong>: 목록 명령은 모두 커서 기반입니다. 페이지를 넘기다 항목을 건너뛰거나 두 번 받지 않습니다.</li>
+  <li><strong>필요한 필드만</strong>: LangSmith는 모든 명령에 <code>--jq</code>를 지원하고, 식을 요청 전에 컴파일해서 오타가 나면 API를 부르기 전에 실패합니다. Arcjet은 <code>--fields</code>로 JSON 최상위 필드를 골라 컨텍스트를 아낍니다. <code>traces get</code>은 기본으로 트리 구조만 주고, 입력·출력 본문은 요청할 때만 줍니다.</li>
+  <li><strong>계약으로서의 인터페이스</strong>: Arcjet은 1.0 이후 추가만 허용합니다. 명령·플래그·JSON 필드의 이름을 바꾸거나 의미를 바꾸지 않습니다. LangSmith는 이름이 바뀐 명령도 최소 3개월은 동작하게 두고, 대체 명령과 제거 버전을 담은 JSON 경고를 stderr에 씁니다. 에이전트가 쓰기 시작한 순간 명령 이름은 API가 됩니다.</li>
+</ul>
+
+<h3>원칙 4: 자주 하는 일은 명령 하나로</h3>
+
+<p>에이전트가 "어제부터 뭐가 깨졌지?"를 알아내려면 원래는 실행 목록 조회, 실패 필터링, 트레이스 몇 개 열어 보기, 비교… 를 여러 번 나눠 호출해야 합니다. 앞의 그래프를 떠올리면 이 자체가 비용입니다. LangSmith는 이런 흐름을 명령 하나로 묶었습니다.</p>
+
+<ul>
+  <li><code>investigate</code>: 최근 24시간을 직전 1주와 비교합니다. 실행 통계, 창마다 최대 200개의 실패 실행, 열린 이슈를 병렬로 읽고, ID와 숫자를 지워 같은 타임아웃이 한 그룹으로 묶이게 합니다. 각 그룹에 "새로 생김/계속됨" 라벨을 붙이고 후속 명령을 함께 돌려줍니다.</li>
+  <li><code>replay</code>: 고친 앱을 실패했던 프로덕션 입력으로 다시 돌립니다. 앱은 stdin으로 트레이스 입력 JSON을 받고 성공하면 0으로 끝나기만 하면 되니 어떤 언어로든 쓸 수 있습니다. 결과는 고쳐짐·여전히 실패·다르게 실패·시간 초과로 나오고, <code>--fail-on</code>으로 CI 게이트를 걸 수 있습니다.</li>
+  <li><code>verify</code>: 수정 뒤 실패가 멈췄는지 확인합니다. 실패가 0건이고, 원래 비율이라면 실패가 최소 3건은 나왔어야 할 만큼 트래픽이 들어왔을 때만 "고쳐짐"이라고 답합니다. 아니면 "판단 불가"입니다. 트래픽이 적어서 0건인 것과 진짜로 고쳐진 것을 구분하는 장치입니다.</li>
+</ul>
+
+<p>마지막 <code>verify</code>의 설계는 따로 기억해 둘 만합니다. 에이전트는 "에러가 안 보이니 고쳐졌다"라고 성급하게 결론 내리기 쉽습니다. 도구가 "아직 모른다"는 답을 정식 결과로 갖고 있으면 그 실수를 도구 차원에서 막을 수 있습니다.</p>
+
+<h3>원칙 5: 빠짐없이 닿게, 그리고 탈출구를 남겨라</h3>
+
+<p>전용 명령이 아무리 좋아도 모든 기능을 다 덮을 수는 없습니다. LangSmith는 대부분의 명령을 SDK와 같은 API 정의에서 <strong>생성</strong>하고 실제 API로 테스트합니다. 그래서 새 API가 나오면 명령도 같이 나옵니다. 그래도 빈틈은 남으니 <code>langsmith api</code>로 어떤 엔드포인트든 사용자 자격 증명으로 부를 수 있고, <code>langsmith api info &lt;operation&gt;</code>으로 정확한 요청 스키마를 볼 수 있게 했습니다.</p>
+
+<p>에이전트가 도구를 <strong>발견</strong>하는 경로도 챙겼습니다. <code>langsmith setup</code>은 Claude Code·Cursor·Codex를 찾아 LangChain 스킬과 LangSmith MCP 서버를 설치하고, <code>langsmith docs agents</code>는 설치된 버전에서 생성한 에이전트용 레퍼런스를 출력합니다. 문서가 실제 버전과 어긋나는 일을 막는 방법입니다.</p>
+
+<div class="acl-note"><strong>숫자를 정직하게 읽기.</strong> LangSmith 벤치마크(실제 작업 15개, 전체 CLI vs <code>api</code>만)는 장밋빛만은 아닙니다. 둘 다 통과한 13개 작업에서 전체 CLI는 조금 더 빨랐지만 <strong>평균 토큰은 오히려 더 많이</strong> 썼습니다. 토큰이 30~78% 줄어든 건 디버깅·분석 작업이고, 온라인 평가자 설정 작업은 <code>api</code>만으로는 한 번도 성공하지 못했습니다. 반대로 어노테이션 큐 생성처럼 전체 CLI가 최대 9배 비쌌던 작업도 있었는데, 트랜스크립트를 보니 도움이 안 되는 에러, 일관성 없는 명령 이름, 빠진 명령이 원인이었습니다. 바로 앞에서 본 원칙들을 어긴 곳에서 비용이 튄 겁니다. 그래서 팀의 마지막 조언이 "실제 작업으로 벤치마크하고, 진 곳의 트랜스크립트를 읽어라"입니다. 벤치마크 하네스는 <a href="https://github.com/langchain-ai/langsmith-cli/tree/main/evals" target="_blank" rel="noopener">저장소의 evals 디렉터리</a>에 공개돼 있습니다.</div>
+
+<h2 id="sec-5">5. 실전 — 100줄짜리 에이전트 친화적 CLI 만들기</h2>
+
+<p>원칙을 코드로 옮겨 봅니다. 메모를 만들고(<code>create</code>), 보고(<code>list</code>), 지우는(<code>delete</code>) 작은 CLI입니다. 외부 패키지 없이 Python 3 표준 라이브러리만 씁니다. 담은 원칙은 다음과 같습니다.</p>
+
+<ul>
+  <li>TTY면 사람용 텍스트, 파이프면 JSON (명시하려면 <code>--format</code>)</li>
+  <li>실패 유형별 종료 코드와 <code>next</code>(다음 명령)가 담긴 JSON 에러</li>
+  <li>stdout은 데이터만, 잘림 안내는 stderr notice</li>
+  <li>빈 목록은 <code>[]</code></li>
+  <li><code>--if-not-exists</code>로 멱등 생성</li>
+  <li><code>--yes</code> 없는 삭제는 실행하지 않고 확인 봉투 반환</li>
+</ul>
+
+{{< highlight python >}}
+#!/usr/bin/env python3
+"""에이전트 친화적 CLI 예제: 메모(notes) 관리."""
+import argparse, json, os, shlex, sys
+
+DB = os.environ.get("NOTES_DB", "notes.json")
+
+# 실패 유형별 종료 코드 — 에이전트는 메시지 대신 이 숫자로 분기한다
+EXIT_OK, EXIT_INPUT, EXIT_NOT_FOUND, EXIT_CONFLICT, EXIT_NEEDS_CONFIRM = 0, 1, 3, 4, 10
+
+def load():
+    try:
+        with open(DB) as f:
+            return json.load(f)
+    except FileNotFoundError:
+        return {}
+
+def save(db):
+    with open(DB, "w") as f:
+        json.dump(db, f, ensure_ascii=False, indent=2)
+
+def as_json(args):
+    # --format을 안 줬다면: 터미널이면 사람용 text, 파이프면 JSON
+    if args.format:
+        return args.format == "json"
+    return not sys.stdout.isatty()
+
+def out(args, data, text):
+    print(json.dumps(data, ensure_ascii=False) if as_json(args) else text)
+
+def fail(args, code, kind, message, next_cmd=None):
+    err = {"error": kind, "message": message, "next": next_cmd}
+    if as_json(args):
+        print(json.dumps(err, ensure_ascii=False), file=sys.stderr)
+    else:
+        print(f"error: {message}" + (f"\n  try: {next_cmd}" if next_cmd else ""), file=sys.stderr)
+    sys.exit(code)
+
+def notice(msg):
+    # 데이터가 아닌 안내는 stderr로. stdout은 순수 데이터만
+    print(json.dumps({"notice": msg}, ensure_ascii=False), file=sys.stderr)
+
+def cmd_list(args):
+    items = [{"name": k, "text": v} for k, v in sorted(load().items())]
+    page = items[: args.limit]
+    if len(items) > args.limit:
+        notice(f"{len(items)}개 중 {args.limit}개만 반환했습니다. --limit을 늘리세요.")
+    out(args, page, "\n".join(f"{i['name']}\t{i['text']}" for i in page) or "(비어 있음)")
+
+def cmd_create(args):
+    db = load()
+    if args.name in db:
+        if args.if_not_exists:  # 재시도해도 안전: 이미 있으면 그걸 돌려준다
+            return out(args, {"name": args.name, "text": db[args.name], "created": False}, f"exists: {args.name}")
+        fail(args, EXIT_CONFLICT, "conflict", f"'{args.name}' 메모가 이미 있습니다.",
+             f"notes create {args.name} {shlex.quote(args.text)} --if-not-exists")
+    db[args.name] = args.text
+    save(db)
+    out(args, {"name": args.name, "text": args.text, "created": True}, f"created: {args.name}")
+
+def cmd_delete(args):
+    db = load()
+    if args.name not in db:
+        fail(args, EXIT_NOT_FOUND, "not_found", f"'{args.name}' 메모가 없습니다.", "notes list --format json")
+    if not args.yes:
+        # 확인 없이 지우지 않는다: 무엇이 바뀌는지와 실행할 정확한 명령을 돌려준다
+        envelope = {"confirmation_required": True,
+                    "changes": [{"op": "delete", "name": args.name}],
+                    "confirm_command": f"notes delete {args.name} --yes"}
+        print(json.dumps(envelope, ensure_ascii=False))
+        sys.exit(EXIT_NEEDS_CONFIRM)
+    del db[args.name]
+    save(db)
+    out(args, {"name": args.name, "deleted": True}, f"deleted: {args.name}")
+
+class Parser(argparse.ArgumentParser):
+    def error(self, message):  # argparse 기본 종료 코드 2 대신 우리 표의 1(입력 오류)
+        self.print_usage(sys.stderr)
+        print(json.dumps({"error": "bad_input", "message": message, "next": "notes --help"},
+                         ensure_ascii=False), file=sys.stderr)
+        sys.exit(EXIT_INPUT)
+
+def main():
+    common = argparse.ArgumentParser(add_help=False)  # 모든 하위 명령에 같은 플래그
+    common.add_argument("--format", choices=["json", "text"])
+    p = Parser(prog="notes", epilog="exit codes: 0 ok, 1 bad input, 3 not found, 4 conflict, 10 needs confirmation")
+    sub = p.add_subparsers(dest="cmd", required=True, parser_class=Parser)
+    add = lambda name: sub.add_parser(name, parents=[common])
+
+    s = add("list"); s.add_argument("--limit", type=int, default=20); s.set_defaults(fn=cmd_list)
+    s = add("create"); s.add_argument("name"); s.add_argument("text")
+    s.add_argument("--if-not-exists", action="store_true"); s.set_defaults(fn=cmd_create)
+    s = add("delete"); s.add_argument("name"); s.add_argument("--yes", action="store_true")
+    s.set_defaults(fn=cmd_delete)
+
+    args = p.parse_args()
+    args.fn(args)
+
+if __name__ == "__main__":
+    main()
+{{< /highlight >}}
+
+<p><code>notes.py</code>로 저장하고 에이전트처럼 파이프로 실행해 봅니다. 셸에서 바로 치면 stdout이 TTY라 텍스트가 나오므로, 아래 결과는 <code>| cat</code>을 붙였거나 하네스가 출력을 받아 가는 상황이라고 생각하면 됩니다.</p>
+
+{{< highlight bash >}}
+$ python3 notes.py create todo "우유 사기" | cat
+{"name": "todo", "text": "우유 사기", "created": true}
+
+# 같은 명령을 또 치면: 충돌(4) + 다음에 칠 명령 (--format json으로 JSON 강제)
+$ python3 notes.py create todo "우유 사기" --format json; echo "exit=$?"
+{"error": "conflict", "message": "'todo' 메모가 이미 있습니다.", "next": "notes create todo '우유 사기' --if-not-exists"}
+exit=4
+
+# 확인 없는 삭제: 아무것도 지우지 않고 봉투를 돌려준다
+$ python3 notes.py delete todo | cat
+{"confirmation_required": true, "changes": [{"op": "delete", "name": "todo"}], "confirm_command": "notes delete todo --yes"}
+
+# 오타: argparse 기본값(2) 대신 우리 표의 1
+$ python3 notes.py lst 2>&1 | tail -1
+{"error": "bad_input", "message": "argument cmd: invalid choice: 'lst' (choose from 'list', 'create', 'delete')", "next": "notes --help"}
+{{< /highlight >}}
+
+<div class="acl-warn"><strong>주의:</strong> <code>a | b; echo $?</code>에서 <code>$?</code>는 마지막 명령(<code>b</code>)의 종료 코드입니다. <code>python3 notes.py delete todo | cat; echo $?</code>를 치면 확인 필요(10)가 아니라 <code>cat</code>의 0이 찍힙니다. 셸 스크립트에서 CLI의 코드를 보려면 bash의 <code>set -o pipefail</code>을 켜거나 <code>${PIPESTATUS[0]}</code>을 확인하세요. 하네스가 프로세스를 직접 실행하면 이 문제는 없습니다.</div>
+
+<p>이번엔 반대편, 즉 이 CLI를 부르는 하네스 쪽 코드입니다. 메시지 문자열을 정규식으로 뒤지지 않고 종료 코드로 분기하는 게 핵심입니다.</p>
+
+{{< highlight python >}}
+import json, shlex, subprocess
+
+def run(*argv):
+    """하네스 쪽: 종료 코드로 분기하고, stdout은 데이터로만 읽는다."""
+    r = subprocess.run(["python3", "notes.py", *argv], capture_output=True, text=True)
+    data = json.loads(r.stdout) if r.stdout.strip() else None
+    err = json.loads(r.stderr.strip().splitlines()[-1]) if r.stderr.strip() else None
+    return r.returncode, data, err
+
+code, data, err = run("delete", "todo")
+if code == 10:   # 확인 필요: 사람에게 변경 내용을 보여 주고, 승인받은 뒤에만 실행
+    print("승인 요청:", data["changes"])
+    # if user_approved(): run(*shlex.split(data["confirm_command"])[1:])
+elif code == 3:  # 없는 이름: 추측하지 말고 CLI가 알려 준 명령으로 목록부터
+    print("다음 명령:", err["next"])
+elif code != 0:
+    print("실패:", err)
+{{< /highlight >}}
+
+<p>여기서 자주 놓치는 점이 하나 있습니다. <code>subprocess</code>로 실행하면 stdout이 TTY가 아니므로, <code>--format</code>을 주지 않아도 JSON이 나옵니다. 사람에게는 표를, 기계에게는 JSON을 주는 동작이 플래그 없이 자동으로 맞춰지는 겁니다. Christian F. Jung의 표현대로 "사람은 기본으로 표를 받고, 요청하지 않는 한 JSON을 볼 일이 없습니다."</p>
+
+<p>직접 해 볼 다음 단계도 적어 둡니다.</p>
+
+<ol>
+  <li>프로젝트에 이미 있는 CLI 하나를 골라 코딩 에이전트에게 실제 작업을 시키고, 트랜스크립트에서 <strong>같은 명령을 두 번 이상 친 곳</strong>을 표시해 보세요. 그곳이 추측이 일어난 자리입니다.</li>
+  <li>그 자리의 에러 메시지에 "다음 명령"을 넣고, 같은 작업을 다시 돌려 호출 수를 비교해 보세요.</li>
+  <li><code>AGENTS.md</code>나 스킬 파일 맨 위에 "이 도구를 어떻게 쓰는지"를 두세요. Christian F. Jung은 기여 방법보다 사용법을 먼저 쓰라고 권합니다. 에이전트는 대부분 도구를 고치러 온 게 아니라 쓰러 왔기 때문입니다.</li>
+</ol>
+
+<h2 id="sec-6">6. 흔한 실수 · 팁</h2>
+
+<div class="acl-table-wrap">
+<table class="acl-table">
+  <thead><tr><th>실수</th><th>무슨 일이 생기나</th><th>대신 이렇게</th></tr></thead>
+  <tbody>
+    <tr><td>stdout에 진행 막대·스피너·"Loading..." 출력</td><td>JSON 파싱이 깨지고 쓸데없는 토큰이 컨텍스트에 쌓입니다.</td><td>TTY가 아니면 애니메이션 끄기(clig.dev 지침), 안내는 stderr로</td></tr>
+    <tr><td>빈 결과를 에러처럼 처리하거나 <code>null</code> 반환</td><td>에이전트가 "없음"과 "고장"을 구분하지 못하고 재시도를 반복합니다.</td><td>빈 결과는 <code>[]</code> + 종료 코드 0, 실패는 에러 객체 + 0이 아닌 코드</td></tr>
+    <tr><td>잘린 결과를 조용히 반환</td><td>에이전트가 일부만 보고 전체라고 결론 내립니다.</td><td>잘렸다는 사실과 좁히는 방법을 stderr notice로</td></tr>
+    <tr><td>대화형 확인 프롬프트만 제공</td><td>에이전트가 멈추거나, <code>yes |</code>로 확인을 우회합니다.</td><td>TTY가 없으면 거부하고 확인 봉투 + <code>--yes</code>/<code>--confirm</code> 경로 제공</td></tr>
+    <tr><td>모든 실패에 종료 코드 1</td><td>인증 문제인지 오타인지 알려면 메시지를 해석해야 합니다.</td><td>실패 유형별 코드를 정하고 <code>--help</code>에 문서화</td></tr>
+    <tr><td>명령·플래그 이름을 조용히 변경</td><td>어제 되던 에이전트 워크플로가 오늘 깨집니다.</td><td>추가만 하기, 바꿀 땐 유예 기간과 stderr 경고</td></tr>
+    <tr><td>API 키를 플래그로 받기</td><td>키가 셸 히스토리와 에이전트 트랜스크립트에 남습니다.</td><td>키체인이나 환경 변수, 에이전트에게는 보이지 않게</td></tr>
+    <tr><td>ID 하나당 프로세스 하나</td><td>에이전트가 루프를 돌며 호출 수가 늘어납니다.</td><td><code>show 2401 2402 2403</code>처럼 여러 입력을 한 번에 받기</td></tr>
+  </tbody>
+</table>
+</div>
+
+<p>팁 하나 더. 종료 코드 숫자를 고를 때 셸 관례와 겹치지 않게 조심하세요. 126(실행 권한 없음), 127(명령 없음), 128+N(시그널 N으로 종료, 예: Ctrl+C는 130)은 셸이 쓰는 값이라 내 CLI의 의미와 섞이면 혼란스럽습니다. 또 argparse처럼 프레임워크가 기본으로 쓰는 코드(argparse의 사용법 오류는 2)가 내 표와 충돌하지 않는지 확인하세요. 예제에서 <code>error()</code>를 재정의한 이유가 이것입니다.</p>
+
+<h2 id="sec-7">7. 마무리 (TL;DR)</h2>
+
+<ul>
+  <li>LangSmith CLI 트래픽의 대부분은 이미 <strong>코딩 에이전트</strong>에서 옵니다(5주 만에 약 4배). 에이전트용으로 다시 설계하자 디버깅 작업 토큰이 <strong>30~78%</strong> 줄었습니다.</li>
+  <li>에이전트가 명령을 한 번 더 칠 때마다 대화 전체가 다시 모델에 들어가므로, 작업당 토큰은 호출 수의 대략 <strong>제곱</strong>으로 늘어납니다(1–4회 8K → 13회+ 254K). 목표는 <strong>추측과 호출 수 줄이기</strong>입니다.</li>
+  <li><strong>세 채널을 분리</strong>하세요. stdout은 데이터만, stderr는 에러·안내, 종료 코드는 실패 유형. TTY가 아니면 JSON을 기본으로.</li>
+  <li><strong>에러는 다음 명령으로 끝내고</strong>, 종료 코드의 의미를 고정해 문서화하세요. 숫자 자체는 업계 표준이 없습니다.</li>
+  <li><strong>생성은 멱등하게</strong>(<code>--if-not-exists</code>), <strong>삭제는 확인 프로토콜로</strong>(실행 대신 변경 내용 + 확인 명령 반환). 위험한 결정은 사람이 합니다.</li>
+  <li>흔한 작업은 <code>investigate</code>·<code>replay</code>·<code>verify</code>처럼 <strong>명령 하나로</strong> 묶고, 빈틈은 <code>api</code> 같은 <strong>탈출구</strong>로 메우세요.</li>
+  <li>마지막으로, 실제 작업으로 <strong>벤치마크하고 진 곳의 트랜스크립트를 읽으세요.</strong> 비용이 튄 곳은 대개 원칙을 어긴 곳입니다.</li>
+</ul>
+
+<h2 id="sec-8">8. 참고 자료</h2>
+
+<ul>
+  <li><a href="https://www.langchain.com/blog/building-a-cli-for-coding-agents" target="_blank" rel="noopener">Building a CLI for coding agents — LangChain 블로그 (Marat Gaipov, 2026-12-17)</a></li>
+  <li><a href="https://github.com/langchain-ai/langsmith-cli" target="_blank" rel="noopener">langchain-ai/langsmith-cli — "A coding agent-first CLI for interacting with LangSmith" (GitHub)</a></li>
+  <li><a href="https://docs.langchain.com/langsmith/langsmith-cli" target="_blank" rel="noopener">LangSmith CLI 공식 문서</a></li>
+  <li><a href="https://arcjet.com/blog/designing-a-cli-for-ai-agents" target="_blank" rel="noopener">Designing a CLI for AI agents — Arcjet 블로그 (Rei Norvell, David Mytton, 2026-06-02)</a></li>
+  <li><a href="https://www.christianfjung.com/cli-for-agents" target="_blank" rel="noopener">Designing a CLI for AI Agents — Christian F. Jung (2026-02-15)</a></li>
+  <li><a href="https://trevinsays.com/p/10-principles-for-agent-native-clis" target="_blank" rel="noopener">10 Principles for Agent-Native CLIs — Trevin Chow (2026-05-01)</a></li>
+  <li><a href="https://www.anthropic.com/engineering/writing-tools-for-agents" target="_blank" rel="noopener">Writing effective tools for agents — with agents — Anthropic Engineering (2025-09-11)</a></li>
+  <li><a href="https://clig.dev/" target="_blank" rel="noopener">Command Line Interface Guidelines (clig.dev)</a></li>
+  <li><a href="https://docs.python.org/3/library/argparse.html" target="_blank" rel="noopener">argparse — Python 공식 문서</a></li>
+  <li>🇰🇷 <a href="/posts/tool-calling-design-agents/">에이전트가 도구를 헛짚는다면: 함수 호출(tool calling) 설계와 평가 — 이 블로그의 이전 글</a></li>
+  <li>🇰🇷 <a href="/posts/mcpfs-mcp-as-filesystem/">MCP 서버를 파일시스템으로 — OpenAI mcpfs 해부 — 이 블로그의 이전 글</a></li>
+  <li>🇰🇷 <a href="/posts/coding-agent-secrets-hygiene/">코딩 에이전트 설정 파일의 시크릿 유출 — 이 블로그의 이전 글</a></li>
+</ul>

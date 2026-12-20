@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" role="img" aria-label="커버 그림. 왼쪽의 코딩 에이전트가 터미널 명령을 실행하면, CLI는 stdout으로 JSON 데이터, stderr로 다음 명령을 알려 주는 에러, 그리고 종료 코드를 돌려준다">
+  <rect width="1200" height="630" fill="#0f172a"/>
+  <text x="60" y="95" font-family="sans-serif" font-size="44" font-weight="700" fill="#e2e8f0">CLI의 다음 사용자는 에이전트다</text>
+  <text x="60" y="145" font-family="sans-serif" font-size="26" fill="#94a3b8">종료 코드·JSON·다음 명령 — 추측을 줄이는 CLI 설계</text>
+
+  <!-- 에이전트 -->
+  <g transform="translate(60 210)">
+    <rect width="300" height="300" rx="18" fill="#1e293b"/>
+    <text x="30" y="52" font-family="sans-serif" font-size="26" font-weight="700" fill="#38bdf8">코딩 에이전트</text>
+    <g font-family="monospace" font-size="20" fill="#e2e8f0">
+      <text x="30" y="115">$ notes delete</text>
+      <text x="56" y="148">todo</text>
+      <text x="30" y="215" fill="#94a3b8"># 추측 1번 =</text>
+      <text x="30" y="248" fill="#94a3b8"># 모델 호출 1번</text>
+    </g>
+  </g>
+
+  <!-- 화살표 -->
+  <g stroke="#e2e8f0" stroke-width="4" fill="none">
+    <path d="M375 360 L480 360"/>
+    <path d="M468 348 L482 360 L468 372"/>
+  </g>
+
+  <!-- 세 채널 -->
+  <g transform="translate(500 210)" font-family="sans-serif">
+    <rect width="640" height="88" rx="14" fill="#1e293b"/>
+    <text x="24" y="38" font-size="22" font-weight="700" fill="#2dd4bf">stdout · 데이터만</text>
+    <text x="24" y="70" font-family="monospace" font-size="19" fill="#e2e8f0">{"confirmation_required": true, ...}</text>
+
+    <rect y="106" width="640" height="88" rx="14" fill="#1e293b"/>
+    <text x="24" y="144" font-size="22" font-weight="700" fill="#fbbf24">stderr · 에러와 안내</text>
+    <text x="24" y="176" font-family="monospace" font-size="19" fill="#e2e8f0">"next": "notes delete todo --yes"</text>
+
+    <rect y="212" width="640" height="88" rx="14" fill="#1e293b"/>
+    <text x="24" y="250" font-size="22" font-weight="700" fill="#fb7185">exit code · 분기용 숫자</text>
+    <text x="24" y="282" font-family="monospace" font-size="19" fill="#e2e8f0">10 → 사람에게 승인 요청</text>
+  </g>
+
+  <text x="60" y="585" font-family="sans-serif" font-size="22" fill="#94a3b8">"Every guess an agent makes is a call you pay for." — LangSmith CLI 팀 (2026-12-17)</text>
+</svg>

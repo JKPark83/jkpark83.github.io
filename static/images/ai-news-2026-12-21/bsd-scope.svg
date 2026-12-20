@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 330" font-family="'Pretendard','Apple SD Gothic Neo','Noto Sans KR',sans-serif">
+<rect width="760" height="330" fill="#fff"/>
+<text x="24" y="34" font-size="19" font-weight="700" fill="#111">openai/math 386번 묶음: 무엇이 Lean으로 검증됐나</text>
+<text x="24" y="54" font-size="12" fill="#666">출처: github.com/openai/math history.md · lean/docs/386.md (12/19 업데이트)</text>
+<rect x="24" y="72" width="712" height="42" rx="6" fill="#fafafa" stroke="#ddd"/>
+<text x="38" y="98" font-size="13" font-weight="700" fill="#222">BSD 랭크 추측 (ℚ 위 모든 타원곡선)</text>
+<rect x="380" y="82" width="120" height="22" rx="11" fill="#4a9a5a"/>
+<text x="440" y="97" font-size="12" font-weight="700" fill="#fff" text-anchor="middle">Lean 증명 ✓</text>
+<text x="512" y="98" font-size="11.5" fill="#555">선행계수는 일반적으로 미결</text>
+<rect x="24" y="122" width="712" height="42" rx="6" fill="#fafafa" stroke="#ddd"/>
+<text x="38" y="148" font-size="13" font-weight="700" fill="#222">타원곡선 리만 가설</text>
+<rect x="380" y="132" width="120" height="22" rx="11" fill="#4a9a5a"/>
+<text x="440" y="147" font-size="12" font-weight="700" fill="#fff" text-anchor="middle">Lean 증명 ✓</text>
+<text x="512" y="148" font-size="11.5" fill="#555">랭크 논증의 일부로 증명</text>
+<rect x="24" y="172" width="712" height="42" rx="6" fill="#fafafa" stroke="#ddd"/>
+<text x="38" y="198" font-size="13" font-weight="700" fill="#222">대칭 거듭제곱으로 확장</text>
+<rect x="380" y="182" width="120" height="22" rx="11" fill="#c0892b"/>
+<text x="440" y="197" font-size="12" font-weight="700" fill="#fff" text-anchor="middle">형식화 범위 밖</text>
+<text x="512" y="198" font-size="11.5" fill="#555">세 번째 논문의 확장 부분</text>
+<rect x="24" y="222" width="712" height="42" rx="6" fill="#fafafa" stroke="#ddd"/>
+<text x="38" y="248" font-size="13" font-weight="700" fill="#222">수체 위 아벨 다양체 Sha 유한성</text>
+<rect x="380" y="232" width="120" height="22" rx="11" fill="#4a9a5a"/>
+<text x="440" y="247" font-size="12" font-weight="700" fill="#fff" text-anchor="middle">Lean 증명 ✓</text>
+<text x="512" y="248" font-size="11.5" fill="#555"></text>
+<rect x="24" y="272" width="712" height="42" rx="6" fill="#fafafa" stroke="#ddd"/>
+<text x="38" y="298" font-size="13" font-weight="700" fill="#222">인자 Tate 추측 (유한체, 2차원 이하)</text>
+<rect x="380" y="282" width="120" height="22" rx="11" fill="#4a9a5a"/>
+<text x="440" y="297" font-size="12" font-weight="700" fill="#fff" text-anchor="middle">Lean 증명 ✓</text>
+<text x="512" y="298" font-size="11.5" fill="#555">함수체 위 BSD 전체 공식도 Lean 증명</text>
+</svg>

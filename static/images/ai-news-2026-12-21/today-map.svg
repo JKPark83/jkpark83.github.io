@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 430" font-family="'Pretendard','Apple SD Gothic Neo','Noto Sans KR',sans-serif">
+<rect width="760" height="430" fill="#fff"/>
+<text x="24" y="36" font-size="20" font-weight="700" fill="#111">오늘의 AI 변화 지도 (12/20 UTC, 주말)</text>
+<text x="24" y="58" font-size="12" fill="#666">신규 모델·에이전트 제품 출시 없음 · 화제는 OpenAI 수학 성과와 Anthropic 반발 2라운드</text>
+<rect x="30" y="90" width="320" height="92" rx="8" fill="#e8f0fb" stroke="#3b6fb6" stroke-width="1.5"/>
+<text x="190.0" y="112" font-size="13.5" font-weight="700" fill="#222" text-anchor="middle">OpenAI · openai/math 386번 묶음</text>
+<text x="190.0" y="129" font-size="11.5" font-weight="400" fill="#222" text-anchor="middle">BSD 랭크 추측 증명 주장 (896쪽)</text>
+<text x="190.0" y="146" font-size="11.5" font-weight="400" fill="#222" text-anchor="middle">Lean 형식화 포함 · 비공개 내부 모델</text>
+<rect x="30" y="230" width="150" height="70" rx="8" fill="#fff" stroke="#3b6fb6" stroke-width="1.5"/>
+<text x="105.0" y="252" font-size="13.5" font-weight="700" fill="#222" text-anchor="middle">HN 372점</text>
+<text x="105.0" y="269" font-size="11.5" font-weight="400" fill="#222" text-anchor="middle">alphaxiv 링크 · 댓글 275</text>
+<rect x="200" y="230" width="150" height="70" rx="8" fill="#fff" stroke="#3b6fb6" stroke-width="1.5"/>
+<text x="275.0" y="252" font-size="13.5" font-weight="700" fill="#222" text-anchor="middle">HN 86점</text>
+<text x="275.0" y="269" font-size="11.5" font-weight="400" fill="#222" text-anchor="middle">GitHub 링크</text>
+<line x1="115" y1="182" x2="105" y2="230" stroke="#3b6fb6" stroke-width="1.5"/>
+<line x1="265" y1="182" x2="275" y2="230" stroke="#3b6fb6" stroke-width="1.5"/>
+<rect x="410" y="90" width="320" height="92" rx="8" fill="#fbe9e2" stroke="#d97757" stroke-width="1.5"/>
+<text x="570.0" y="112" font-size="13.5" font-weight="700" fill="#222" text-anchor="middle">Anthropic AI 연구 safeguard 후폭풍</text>
+<text x="570.0" y="129" font-size="11.5" font-weight="400" fill="#222" text-anchor="middle">12/18 발표 → 사흘째 반발</text>
+<text x="570.0" y="146" font-size="11.5" font-weight="400" fill="#222" text-anchor="middle">직원: 기존 모델 파인튜닝은 대상 아님</text>
+<rect x="410" y="230" width="150" height="70" rx="8" fill="#fff" stroke="#d97757" stroke-width="1.5"/>
+<text x="485.0" y="252" font-size="13.5" font-weight="700" fill="#222" text-anchor="middle">Anthropic 차단 레포</text>
+<text x="485.0" y="269" font-size="11.5" font-weight="400" fill="#222" text-anchor="middle">HN 1,298점 · 댓글 552</text>
+<rect x="580" y="230" width="150" height="70" rx="8" fill="#fff" stroke="#d97757" stroke-width="1.5"/>
+<text x="655.0" y="252" font-size="13.5" font-weight="700" fill="#222" text-anchor="middle">Claude API 요금 글</text>
+<text x="655.0" y="269" font-size="11.5" font-weight="400" fill="#222" text-anchor="middle">HN 948점</text>
+<line x1="520" y1="182" x2="485" y2="230" stroke="#d97757" stroke-width="1.5"/>
+<line x1="620" y1="182" x2="655" y2="230" stroke="#d97757" stroke-width="1.5"/>
+<rect x="410" y="330" width="320" height="70" rx="8" fill="#eef7ee" stroke="#4a9a5a" stroke-width="1.5"/>
+<text x="570.0" y="352" font-size="13.5" font-weight="700" fill="#222" text-anchor="middle">OpenCode 2.6.6 → 2.6.7 (같은 날)</text>
+<text x="570.0" y="369" font-size="11.5" font-weight="400" fill="#222" text-anchor="middle">원격 GUI 플러그인 · 권한 격리 · Quiet TUI</text>
+<rect x="30" y="330" width="320" height="70" rx="8" fill="#f4f4f4" stroke="#aaa" stroke-width="1.5"/>
+<text x="190.0" y="352" font-size="13.5" font-weight="700" fill="#222" text-anchor="middle">조용했던 곳</text>
+<text x="190.0" y="369" font-size="11.5" font-weight="400" fill="#222" text-anchor="middle">Claude Code·Codex 정식·Gemini CLI·빅3 블로그</text>
+</svg>

@@ -2339,3 +2339,13 @@
 {"date": "2026-12-20", "type": "visual", "path": "/images/ai-news-2026-12-20/today-map.svg", "topic": "오늘의 AI 변화 지도", "source": "generated"}
 {"date": "2026-12-20", "type": "visual", "path": "/images/ai-news-2026-12-20/open-models.svg", "topic": "오픈 웨이트 모델 3종 스펙", "source": "generated"}
 {"date": "2026-12-20", "type": "visual", "path": "/images/ai-news-2026-12-20/hn-ranking.svg", "topic": "hn 화제 순위 safeguard 논란", "source": "generated"}
+{"date": "2026-12-21", "type": "agent", "source": "https://github.com/anomalyco/opencode/blob/dev/CHANGELOG.md#v267", "topic": "opencode 2.6.6 gui plugins web remote 512 files 2.6.7 privilege tier scoping hole quiet tui leader d unified search jobs tab", "version": "2.6.7"}
+{"date": "2026-12-21", "type": "global", "source": "https://github.com/openai/math/blob/main/history.md", "topic": "openai/math family 386 bsd rank conjecture 896 pages lean sha finiteness elliptic rh tate divisors unnamed internal model 756 manuscripts", "company": "openai", "category": "research"}
+{"date": "2026-12-21", "type": "global", "source": "https://x.com/edwinarbus/status/2134350677040374067", "topic": "anthropic edwin arbus next opus restrictions not aimed at fine-tuning existing models", "company": "anthropic", "category": "policy"}
+{"date": "2026-12-21", "type": "social", "source": "https://news.ycombinator.com/item?id=50976255", "topic": "block anthropic traffic from your websites lexuge/robotic removed", "handle": "LEXUGE", "platform": "x", "popularity": "HN 1298/552", "watchlist": false}
+{"date": "2026-12-21", "type": "social", "source": "https://news.ycombinator.com/item?id=50971112", "topic": "don't pay claude api rates lukasschwab", "handle": "lukasschwab.me", "platform": "x", "popularity": "HN 948/429", "watchlist": false}
+{"date": "2026-12-21", "type": "social", "source": "https://news.ycombinator.com/item?id=50972208", "topic": "bsd rank conjecture openai hn", "handle": "openai/math", "platform": "x", "popularity": "HN 372/275 + 86", "watchlist": false}
+{"date": "2026-12-21", "type": "social", "source": "https://x.com/IndieGameJoe/status/2134655237818294442", "topic": "rozz games quits chatgpt clone super polygon grand prix", "handle": "@IndieGameJoe", "platform": "x", "popularity": "HN 79/82", "watchlist": false}
+{"date": "2026-12-21", "type": "visual", "path": "/images/ai-news-2026-12-21/today-map.svg", "topic": "오늘의 AI 변화 지도", "source": "generated"}
+{"date": "2026-12-21", "type": "visual", "path": "/images/ai-news-2026-12-21/hn-ranking.svg", "topic": "hn 화제 순위 anthropic 반발 bsd", "source": "generated"}
+{"date": "2026-12-21", "type": "visual", "path": "/images/ai-news-2026-12-21/bsd-scope.svg", "topic": "openai/math 386 lean 형식화 범위", "source": "generated"}

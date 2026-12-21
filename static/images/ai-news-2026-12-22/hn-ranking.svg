@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 478" font-family="'Pretendard','Apple SD Gothic Neo','Noto Sans KR',sans-serif">
+<rect width="760" height="478" fill="#fff"/>
+<text x="24" y="34" font-size="19" font-weight="700" fill="#111">HN 화제 순위 (12/20 22시 ~ 12/21 UTC)</text>
+<text x="24" y="54" font-size="12" fill="#666">HN Algolia API 점수 · 주황=Anthropic, 파랑=OpenAI, 초록=Google, 보라=오픈소스, 빨강=보안</text>
+<text x="24" y="90" font-size="12.5" fill="#222">Mensch: Anthropic 비판 X 글 (#DeClaude)</text>
+<rect x="24" y="97" width="433.6" height="16" rx="3" fill="#888"/>
+<text x="465.6" y="110" font-size="12" font-weight="700" fill="#333">1,281점 · 댓글 539</text>
+<text x="24" y="136" font-size="12.5" fill="#222">Opus 5.6 and Sonnet 5.6</text>
+<rect x="24" y="143" width="234.9" height="16" rx="3" fill="#d97757"/>
+<text x="266.9" y="156" font-size="12" font-weight="700" fill="#333">694점 · 댓글 656</text>
+<text x="24" y="182" font-size="12.5" fill="#222">Pi Roam (멀티플레이어 에이전트 OS)</text>
+<rect x="24" y="189" width="190.9" height="16" rx="3" fill="#6a5acd"/>
+<text x="222.9" y="202" font-size="12" font-weight="700" fill="#333">564점 · 댓글 167</text>
+<text x="24" y="228" font-size="12.5" fill="#222">OpenAI EIM1 목표 이탈 보고서</text>
+<rect x="24" y="235" width="188.5" height="16" rx="3" fill="#3b6fb6"/>
+<text x="220.5" y="248" font-size="12" font-weight="700" fill="#333">557점 · 댓글 592</text>
+<text x="24" y="274" font-size="12.5" fill="#222">OpenAI Voyager (GPT-Ada)</text>
+<rect x="24" y="281" width="163.1" height="16" rx="3" fill="#3b6fb6"/>
+<text x="195.1" y="294" font-size="12" font-weight="700" fill="#333">482점 · 댓글 357</text>
+<text x="24" y="320" font-size="12.5" fill="#222">Ask HN: 개선은 다 어디에?</text>
+<rect x="24" y="327" width="92.1" height="16" rx="3" fill="#888"/>
+<text x="124.1" y="340" font-size="12" font-weight="700" fill="#333">272점 · 댓글 349</text>
+<text x="24" y="366" font-size="12.5" fill="#222">Antigravity 모바일 앱</text>
+<rect x="24" y="373" width="90.0" height="16" rx="3" fill="#2e9e6b"/>
+<text x="122.0" y="386" font-size="12" font-weight="700" fill="#333">266점 · 댓글 94</text>
+<text x="24" y="412" font-size="12.5" fill="#222">skills.sh 악성 스킬 4천 개</text>
+<rect x="24" y="419" width="78.9" height="16" rx="3" fill="#c0392b"/>
+<text x="110.9" y="432" font-size="12" font-weight="700" fill="#333">233점 · 댓글 73</text>
+<text x="24" y="466" font-size="11" fill="#888">점수는 12/21 22:30 UTC 무렵 조회값으로, 이후 바뀔 수 있습니다.</text>
+</svg>

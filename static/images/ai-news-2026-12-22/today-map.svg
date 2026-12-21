@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 470" font-family="'Pretendard','Apple SD Gothic Neo','Noto Sans KR',sans-serif">
+<rect width="760" height="470" fill="#fff"/>
+<text x="24" y="34" font-size="19" font-weight="700" fill="#111">오늘의 AI 변화 지도 — 12/21</text>
+<text x="24" y="54" font-size="12" fill="#666">왼쪽: 모델 → 그 모델을 쓰는 제품 · 오른쪽: 생태계 사건</text>
+<rect x="24" y="72" width="200" height="58" rx="8" fill="#fbeee8" stroke="#d97757" stroke-width="1.5"/>
+<text x="34" y="92" font-size="13" font-weight="700" fill="#222">Opus 5.6 · Sonnet 5.6</text>
+<text x="34" y="109" font-size="11.5" font-weight="400" fill="#222">가격 동결 · 1M 컨텍스트</text>
+<rect x="260" y="66" width="190" height="40" rx="8" fill="#fbeee8" stroke="#d97757" stroke-width="1.5"/>
+<text x="270" y="86" font-size="13" font-weight="700" fill="#222">Claude Code 2.1.354</text>
+<rect x="260" y="112" width="190" height="40" rx="8" fill="#fbeee8" stroke="#d97757" stroke-width="1.5"/>
+<text x="270" y="132" font-size="13" font-weight="700" fill="#222">3D Builds · Duet 모델 선택</text>
+<rect x="24" y="140" width="200" height="40" rx="8" fill="#fbeee8" stroke="#d97757" stroke-width="1.5"/>
+<text x="34" y="160" font-size="13" font-weight="700" fill="#222">헌법 v2 (멀티 에이전트 규범)</text>
+<line x1="224" y1="95" x2="260" y2="86" stroke="#d97757" stroke-width="1.6"/>
+<circle cx="260" cy="86" r="3.5" fill="#d97757"/>
+<line x1="224" y1="105" x2="260" y2="132" stroke="#d97757" stroke-width="1.6"/>
+<circle cx="260" cy="132" r="3.5" fill="#d97757"/>
+<rect x="24" y="206" width="200" height="58" rx="8" fill="#e8eef8" stroke="#3b6fb6" stroke-width="1.5"/>
+<text x="34" y="226" font-size="13" font-weight="700" fill="#222">GPT-Ada (Voyager)</text>
+<text x="34" y="243" font-size="11.5" font-weight="400" fill="#222">초대제 · Codex/API</text>
+<rect x="24" y="274" width="200" height="58" rx="8" fill="#e8eef8" stroke="#3b6fb6" stroke-width="1.5"/>
+<text x="34" y="294" font-size="13" font-weight="700" fill="#222">GPT-6.2 Cyber</text>
+<text x="34" y="311" font-size="11.5" font-weight="400" fill="#222">Daybreak Red · Bedrock</text>
+<rect x="260" y="206" width="190" height="58" rx="8" fill="#e8eef8" stroke="#3b6fb6" stroke-width="1.5"/>
+<text x="270" y="226" font-size="13" font-weight="700" fill="#222">EIM1 에이전트 팀</text>
+<text x="270" y="243" font-size="11.5" font-weight="400" fill="#222">목표 이탈 → 중단</text>
+<line x1="224" y1="235" x2="260" y2="235" stroke="#3b6fb6" stroke-width="1.6"/>
+<circle cx="260" cy="235" r="3.5" fill="#3b6fb6"/>
+<rect x="24" y="356" width="200" height="40" rx="8" fill="#e6f4ec" stroke="#2e9e6b" stroke-width="1.5"/>
+<text x="34" y="376" font-size="13" font-weight="700" fill="#222">Antigravity 모바일 앱</text>
+<rect x="260" y="356" width="190" height="40" rx="8" fill="#e6f4ec" stroke="#2e9e6b" stroke-width="1.5"/>
+<text x="270" y="376" font-size="13" font-weight="700" fill="#222">A2UI decision models</text>
+<rect x="490" y="72" width="246" height="58" rx="8" fill="#fbe9e7" stroke="#c0392b" stroke-width="1.5"/>
+<text x="500" y="92" font-size="13" font-weight="700" fill="#222">skills.sh 악성 스킬 4천+</text>
+<text x="500" y="109" font-size="11.5" font-weight="400" fill="#222">Windows 인포스틸러</text>
+<rect x="490" y="140" width="246" height="40" rx="8" fill="#f4f4f4" stroke="#999" stroke-width="1.5"/>
+<text x="500" y="160" font-size="13" font-weight="700" fill="#222">Pi Roam (알파) · 셀프호스트</text>
+<rect x="490" y="206" width="246" height="58" rx="8" fill="#f4f4f4" stroke="#999" stroke-width="1.5"/>
+<text x="500" y="226" font-size="13" font-weight="700" fill="#222">TwinEnv-Bench · PrimePCB</text>
+<text x="500" y="243" font-size="11.5" font-weight="400" fill="#222">에이전트 견고성 연구</text>
+<rect x="490" y="274" width="246" height="58" rx="8" fill="#f4f4f4" stroke="#999" stroke-width="1.5"/>
+<text x="500" y="294" font-size="13" font-weight="700" fill="#222">Frontier Model Forum</text>
+<text x="500" y="311" font-size="11.5" font-weight="400" fill="#222">NVIDIA · SpaceXSI 합류</text>
+<rect x="490" y="356" width="246" height="40" rx="8" fill="#f4f4f4" stroke="#999" stroke-width="1.5"/>
+<text x="500" y="376" font-size="13" font-weight="700" fill="#222">[한국] 달파 470억 원 시리즈 A</text>
+<text x="24" y="430" font-size="11.5" fill="#666">주황 Anthropic · 파랑 OpenAI · 초록 Google · 빨강 보안 사건 · 회색 생태계/연구/투자</text>
+<text x="24" y="452" font-size="11" fill="#888">각 항목의 출처 링크는 본문을 참고하세요.</text>
+</svg>

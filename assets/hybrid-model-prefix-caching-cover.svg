@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" role="img" aria-label="커버 그림. 왼쪽에는 토큰마다 한 칸씩 쌓여 어디서든 자를 수 있는 KV 캐시 테이프가, 오른쪽에는 한 장의 상태 행렬이 계속 덮어써지고 블록 경계에서만 체크포인트 사본이 남는 순환 상태가 그려져 있다">
+  <rect width="1200" height="630" fill="#0f172a"/>
+  <text x="60" y="95" font-family="sans-serif" font-size="46" font-weight="700" fill="#e2e8f0">되감을 수 없는 기억</text>
+  <text x="60" y="145" font-family="sans-serif" font-size="26" fill="#94a3b8">하이브리드 모델(선형 어텐션 + 어텐션)의 prefix caching</text>
+
+  <!-- 왼쪽: KV 캐시 -->
+  <g transform="translate(60 200)">
+    <rect width="520" height="370" rx="18" fill="#1e293b"/>
+    <text x="30" y="50" font-family="sans-serif" font-size="24" font-weight="700" fill="#2dd4bf">어텐션 KV 캐시</text>
+    <text x="30" y="84" font-family="sans-serif" font-size="18" fill="#94a3b8">토큰마다 한 칸씩 추가 → 어디서든 자른다</text>
+    <g fill="#2dd4bf">
+      <rect x="30" y="140" width="26" height="70" rx="3"/><rect x="62" y="140" width="26" height="70" rx="3"/>
+      <rect x="94" y="140" width="26" height="70" rx="3"/><rect x="126" y="140" width="26" height="70" rx="3"/>
+      <rect x="158" y="140" width="26" height="70" rx="3"/><rect x="190" y="140" width="26" height="70" rx="3"/>
+      <rect x="222" y="140" width="26" height="70" rx="3"/><rect x="254" y="140" width="26" height="70" rx="3"/>
+      <rect x="286" y="140" width="26" height="70" rx="3"/><rect x="318" y="140" width="26" height="70" rx="3"/>
+    </g>
+    <g fill="#475569">
+      <rect x="350" y="140" width="26" height="70" rx="3"/><rect x="382" y="140" width="26" height="70" rx="3"/>
+      <rect x="414" y="140" width="26" height="70" rx="3"/><rect x="446" y="140" width="26" height="70" rx="3"/>
+    </g>
+    <line x1="347" y1="118" x2="347" y2="232" stroke="#fb7185" stroke-width="4" stroke-dasharray="10 6"/>
+    <text x="347" y="270" text-anchor="middle" font-family="sans-serif" font-size="22" fill="#fb7185">✂ 여기까지 재사용</text>
+    <text x="30" y="330" font-family="sans-serif" font-size="18" fill="#cbd5e1">공유 prefix 길이 = 재사용 길이</text>
+  </g>
+
+  <!-- 오른쪽: 순환 상태 -->
+  <g transform="translate(620 200)">
+    <rect width="520" height="370" rx="18" fill="#1e293b"/>
+    <text x="30" y="50" font-family="sans-serif" font-size="24" font-weight="700" fill="#a78bfa">선형 어텐션 순환 상태</text>
+    <text x="30" y="84" font-family="sans-serif" font-size="18" fill="#94a3b8">한 장을 계속 덮어쓴다 → 체크포인트만 남는다</text>
+    <line x1="30" y1="175" x2="480" y2="175" stroke="#334155" stroke-width="4"/>
+    <polygon points="480,166 498,175 480,184" fill="#334155"/>
+    <g opacity="0.35" fill="#a78bfa">
+      <rect x="40" y="140" width="70" height="70" rx="8"/>
+      <rect x="240" y="140" width="70" height="70" rx="8"/>
+    </g>
+    <rect x="140" y="140" width="70" height="70" rx="8" fill="#2dd4bf"/>
+    <rect x="340" y="140" width="70" height="70" rx="8" fill="#2dd4bf"/>
+    <rect x="425" y="132" width="60" height="86" rx="8" fill="#a78bfa"/>
+    <text x="175" y="252" text-anchor="middle" font-family="sans-serif" font-size="18" fill="#2dd4bf">체크포인트</text>
+    <text x="375" y="252" text-anchor="middle" font-family="sans-serif" font-size="18" fill="#2dd4bf">체크포인트</text>
+    <text x="30" y="310" font-family="sans-serif" font-size="18" fill="#cbd5e1">재사용 길이 = ⌊공유 길이 ÷ 블록⌋ × 블록</text>
+    <text x="30" y="340" font-family="sans-serif" font-size="18" fill="#fbbf24">블록 528토큰 → 479토큰 공유 시 적중 0%</text>
+  </g>
+</svg>

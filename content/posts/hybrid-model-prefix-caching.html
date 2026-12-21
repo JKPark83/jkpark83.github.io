@@ -1,0 +1,502 @@
+---
+title: "되감을 수 없는 기억 — Mistral 5로 배우는 하이브리드 모델의 prefix caching"
+date: 2026-12-22T07:30:00+09:00
+draft: false
+tags: ["AI", "LLM", "추론 서빙", "prefix caching", "KV 캐시", "하이브리드 모델", "선형 어텐션", "Gated DeltaNet", "Mistral 5", "vLLM", "SGLang", "AI 엔지니어링"]
+categories: ["AI 엔지니어링"]
+summary: "12월 17일 공개된 Mistral 5 Flash·Nano는 레이어 대부분이 선형 어텐션인 하이브리드 모델입니다. 1M 컨텍스트를 싸게 굴리는 구조지만, 에이전트 서빙 비용을 떠받치는 prefix caching과는 궁합이 나쁩니다. 선형 어텐션의 순환 상태는 제자리에서 덮어써지기 때문에 '앞 1,000토큰 시점'으로 되감을 수 없습니다. 이 글에서는 KV 캐시와 순환 상태가 어떻게 다른지, vLLM·SGLang이 체크포인트로 이 문제를 어떻게 우회하는지, 528토큰 블록 때문에 캐시 적중률이 0%로 떨어지는 함정, 그리고 Tail-Replay·FrontierReplay 같은 재생(replay) 방식까지 직접 돌려 볼 수 있는 코드로 풀어 봅니다."
+ShowToc: false
+cover:
+  image: "hybrid-model-prefix-caching-cover.svg"
+  alt: "커버 그림. 왼쪽에는 토큰마다 한 칸씩 쌓여 어디서든 자를 수 있는 KV 캐시 테이프가, 오른쪽에는 한 장의 상태 행렬이 계속 덮어써지고 블록 경계에서만 체크포인트 사본이 남는 순환 상태가 그려져 있다"
+  caption: "KV 캐시는 되감을 수 있고, 순환 상태는 되감을 수 없다 — 하이브리드 모델의 prefix caching"
+  relative: false
+---
+
+<style>
+/* ── 하이브리드 prefix caching 포스트 전용 스타일 (hpc- 접두사) ── */
+.hpc-fig{
+  --hpc-teal:#0d9488; --hpc-rose:#e11d48; --hpc-amber:#d97706; --hpc-sky:#0284c7; --hpc-violet:#7c3aed;
+  --hpc-slate:#64748b; --hpc-ink:#1e293b; --hpc-box:#f1f5f9; --hpc-line:#cbd5e1; --hpc-floor:#94a3b8;
+  margin:2rem 0;
+}
+html[data-theme="dark"] .hpc-fig{
+  --hpc-teal:#2dd4bf; --hpc-rose:#fb7185; --hpc-amber:#fbbf24; --hpc-sky:#38bdf8; --hpc-violet:#a78bfa;
+  --hpc-slate:#94a3b8; --hpc-ink:#e2e8f0; --hpc-box:#1e293b; --hpc-line:#334155; --hpc-floor:#475569;
+}
+@media (prefers-color-scheme:dark){
+  html:not([data-theme]) .hpc-fig{
+    --hpc-teal:#2dd4bf; --hpc-rose:#fb7185; --hpc-amber:#fbbf24; --hpc-sky:#38bdf8; --hpc-violet:#a78bfa;
+    --hpc-slate:#94a3b8; --hpc-ink:#e2e8f0; --hpc-box:#1e293b; --hpc-line:#334155; --hpc-floor:#475569;
+  }
+}
+.hpc-fig svg{width:100%;height:auto;display:block;margin:0 auto}
+.hpc-fig text{font-family:inherit;fill:var(--hpc-ink)}
+.hpc-fig .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.hpc-fig .dim{fill:var(--hpc-slate)}
+.hpc-fig figcaption{text-align:center;font-size:.86rem;opacity:.62;margin-top:.7rem;line-height:1.5}
+.hpc-toc{border:1px solid var(--border);border-radius:12px;padding:1rem 1.4rem;margin:1.6rem 0 2.2rem;background:var(--entry)}
+.hpc-toc-title{font-weight:700;font-size:.95rem;margin-bottom:.55rem;opacity:.92}
+.hpc-toc ol{margin:0;padding-left:1.25rem}
+.hpc-toc li{margin:.22rem 0;font-size:.95rem}
+.hpc-toc a{text-decoration:none}
+.hpc-table-wrap{overflow-x:auto;margin:1.4rem 0}
+.hpc-table{width:100%;border-collapse:collapse;font-size:.92rem}
+.hpc-table th,.hpc-table td{border:1px solid var(--border);padding:.55rem .7rem;text-align:left;vertical-align:top}
+.hpc-table th{background:var(--entry);font-weight:700}
+.hpc-note{border-left:4px solid var(--primary);background:var(--entry);border-radius:0 10px 10px 0;padding:.9rem 1.2rem;margin:1.4rem 0;font-size:.95rem;line-height:1.7}
+.hpc-warn{border-left:4px solid #d97706;background:var(--entry);border-radius:0 10px 10px 0;padding:.9rem 1.2rem;margin:1.4rem 0;font-size:.95rem;line-height:1.7}
+</style>
+
+<div class="hpc-toc">
+  <div class="hpc-toc-title">목차</div>
+  <ol>
+    <li><a href="#sec-1">도입 — 캐시 입력이 8배 싼 모델, 그런데 캐시가 안 맞는다면</a></li>
+    <li><a href="#sec-2">배경 — KV 캐시, prefix caching, 선형 어텐션</a></li>
+    <li><a href="#sec-3">왜 깨지나 — '되감기'가 안 되는 상태</a></li>
+    <li><a href="#sec-4">해법 1: 블록 경계마다 체크포인트 (vLLM · SGLang)</a></li>
+    <li><a href="#sec-5">528토큰의 함정 — 적중률이 계단처럼 움직이는 이유</a></li>
+    <li><a href="#sec-6">해법 2: 저장 대신 다시 돌리기 (Tail-Replay · FrontierReplay)</a></li>
+    <li><a href="#sec-7">같은 병이 옮는 곳 — 투기적 디코딩과 PD 분리</a></li>
+    <li><a href="#sec-8">실전 — 장난감 모델로 재현하고 서빙 엔진에 켜 보기</a></li>
+    <li><a href="#sec-9">흔한 실수 · 팁</a></li>
+    <li><a href="#sec-10">마무리 (TL;DR)</a></li>
+    <li><a href="#sec-11">참고 자료</a></li>
+  </ol>
+</div>
+
+<h2 id="sec-1">1. 도입 — 캐시 입력이 8배 싼 모델, 그런데 캐시가 안 맞는다면</h2>
+
+<p>12월 17일 Mistral이 NVIDIA와 함께 사전학습한 <a href="https://mistral.ai/news/mistral-5/" target="_blank" rel="noopener">Mistral 5 Flash와 Nano</a>를 오픈 웨이트 프리뷰로 공개했습니다. Flash는 전체 422.1B 파라미터 중 토큰당 24.1B만 쓰는 MoE이고, 컨텍스트 창은 1M 토큰입니다. 다음 날 Sebastian Raschka가 올린 <a href="https://sebastianraschka.com/blog/2026/mistral-5-architecture-notes.html" target="_blank" rel="noopener">Mistral 5 Architecture Notes</a>는 Hacker News에서 590점을 받으며 이번 주 엔지니어들 사이에서 가장 많이 읽힌 아키텍처 글이 됐습니다.</p>
+
+<p>Raschka의 분석에서 눈에 띄는 대목은 레이어 구성입니다. Flash의 블록 52개 중 <strong>40개가 Gated DeltaProduct라는 선형 어텐션</strong>이고, 나머지 12개만 (희소) 소프트맥스 어텐션입니다. Nano도 40개 중 32개가 선형 어텐션입니다. 이런 구조를 <strong>하이브리드 모델</strong>이라고 부릅니다. 긴 컨텍스트에서 메모리와 계산을 크게 아끼는 대신, 서빙 쪽에 숙제를 하나 남깁니다.</p>
+
+<p>그 숙제가 <strong>prefix caching</strong>입니다. Mistral API 가격표를 보면 Flash의 입력은 100만 토큰당 $0.21인데 캐시된 입력은 $0.025로 약 8배 쌉니다. 시스템 프롬프트와 지난 대화를 매 턴 다시 보내는 에이전트에게는 이 할인이 사실상 비용 구조 전체입니다. 그런데 하이브리드 모델을 직접 서빙하면 이 캐시가 생각대로 맞지 않는 경우가 생깁니다. 실제로 vLLM에는 "Qwen3.5 하이브리드 모델에서 프롬프트가 528토큰보다 짧으면 prefix cache 적중률이 0%"라는 <a href="https://github.com/vllm-project/vllm/issues/40696" target="_blank" rel="noopener">이슈</a>가 올라와 있습니다.</p>
+
+<p>이 글에서는 왜 그런 일이 생기는지 원리부터 짚고, vLLM과 SGLang이 쓰는 해법과 최근 논문의 대안, 그리고 직접 서빙할 때 무엇을 조심해야 하는지까지 정리합니다.</p>
+
+<h2 id="sec-2">2. 배경 — KV 캐시, prefix caching, 선형 어텐션</h2>
+
+<p>먼저 용어 세 개를 정리하겠습니다.</p>
+
+<p><strong>KV 캐시(KV cache).</strong> 트랜스포머의 어텐션은 새 토큰을 만들 때 앞선 모든 토큰의 key와 value 벡터를 다시 봅니다. 매번 다시 계산하면 느리니까 한 번 계산한 key·value를 GPU 메모리에 쌓아 둡니다. 이게 KV 캐시입니다. 토큰이 하나 늘 때마다 한 칸씩 <strong>추가(append)</strong>되고, 기존 칸은 바뀌지 않습니다.</p>
+
+<p><strong>prefix caching.</strong> 두 요청의 앞부분(prefix)이 같으면 그 부분의 KV 캐시를 재사용하는 기법입니다. vLLM은 KV 캐시를 16토큰짜리 블록으로 나눠 관리하고, 블록 내용의 해시로 같은 블록을 찾아 재사용합니다. KV 캐시는 토큰 단위로 쌓이니까 "앞 1,000토큰까지만 같다"면 그 지점에서 잘라 쓰면 됩니다. 이 성질이 prefix caching의 전제입니다.</p>
+
+<p><strong>선형 어텐션과 순환 상태(recurrent state).</strong> Mamba, Gated DeltaNet 같은 선형 어텐션 계열 레이어는 지난 토큰을 전부 들고 있지 않습니다. 대신 <strong>고정 크기 행렬 하나</strong>에 지금까지 본 내용을 압축해 담고, 토큰이 들어올 때마다 그 행렬을 <strong>제자리에서(in-place) 갱신</strong>합니다. 가장 단순한 형태는 이렇습니다.</p>
+
+{{< highlight text >}}
+S_t = g · S_{t-1} + v_t k_tᵀ      # g: 오래된 기억을 흐리는 게이트, v·k: 이번 토큰
+{{< /highlight >}}
+
+<p>상태 크기가 시퀀스 길이와 무관하니 긴 컨텍스트에서 유리합니다. vLLM 팀이 <a href="https://pytorch.org/blog/hybrid-models-as-first-class-citizens-in-vllm/" target="_blank" rel="noopener">PyTorch 블로그</a>에 공개한 NVIDIA-Nemotron-Nano-12B-v2 기준 수치를 보면, 어텐션 KV 캐시는 16토큰 블록당 약 64KiB, Mamba 상태는 시퀀스당 약 2.57MiB입니다. 짧을 때는 상태가 더 크지만, 128k 토큰에서는 KV 캐시가 상태보다 <strong>약 200배</strong> 커집니다. 하이브리드 모델은 대부분의 레이어를 선형으로 바꿔 이 이득을 챙기고, 일부 레이어에만 정확한 회상을 위한 어텐션을 남깁니다.</p>
+
+<div class="hpc-note">
+<strong>비유로 정리하면.</strong> KV 캐시는 <em>회의록 전문</em>입니다. 30분 시점까지 내용이 필요하면 30분까지만 잘라 읽으면 됩니다. 순환 상태는 <em>통장 잔액</em>입니다. 지금 잔액이 얼마인지는 알지만, 지난주 화요일 잔액은 거래 내역을 처음부터 다시 더해 보지 않으면 알 수 없습니다. 은행이 월말마다 잔액을 따로 기록해 두지 않았다면 말이죠.
+</div>
+
+<h2 id="sec-3">3. 왜 깨지나 — '되감기'가 안 되는 상태</h2>
+
+<p>요청 A가 1,200토큰을 처리했고, 요청 B는 앞 1,000토큰이 A와 같다고 해 봅시다. 어텐션 레이어라면 A의 KV 캐시에서 앞 1,000토큰 분량을 그대로 가져다 씁니다. 그런데 선형 레이어에 남아 있는 건 <strong>1,200토큰 시점의 상태 한 장</strong>뿐입니다. 1,000토큰 시점의 상태는 그 뒤 200토큰이 들어오면서 이미 덮어써졌습니다.</p>
+
+<figure class="hpc-fig" role="img" aria-label="두 줄 비교 그림. 위 줄은 어텐션 KV 캐시로, 토큰마다 칸이 하나씩 추가되어 1,200칸이 쌓여 있고 1,000칸 위치에 가위 표시가 있어 어디서든 잘라 재사용할 수 있다. 아래 줄은 선형 어텐션의 순환 상태로, 상태 행렬 한 장이 토큰마다 덮어써져 마지막 1,200토큰 시점의 상태만 남는다. 528과 1,056 지점에 저장해 둔 체크포인트 사본이 있을 때만 그 지점부터 다시 계산을 이어 갈 수 있고, 1,000 지점의 상태는 없다">
+<svg viewBox="0 0 820 400" xmlns="http://www.w3.org/2000/svg">
+  <text x="20" y="34" font-size="16" font-weight="700" style="fill:var(--hpc-teal)">어텐션 레이어 — KV 캐시 (추가만 한다)</text>
+  <g>
+    <rect x="20" y="52" width="760" height="44" rx="6" fill="var(--hpc-box)" stroke="var(--hpc-line)"/>
+    <!-- 토큰 칸 -->
+    <g fill="var(--hpc-teal)" opacity="0.85">
+      <rect x="24" y="58" width="15" height="32"/><rect x="42" y="58" width="15" height="32"/><rect x="60" y="58" width="15" height="32"/>
+      <rect x="78" y="58" width="15" height="32"/><rect x="96" y="58" width="15" height="32"/><rect x="114" y="58" width="15" height="32"/>
+      <rect x="132" y="58" width="15" height="32"/><rect x="150" y="58" width="15" height="32"/><rect x="168" y="58" width="15" height="32"/>
+      <rect x="186" y="58" width="15" height="32"/><rect x="204" y="58" width="15" height="32"/><rect x="222" y="58" width="15" height="32"/>
+      <rect x="240" y="58" width="15" height="32"/><rect x="258" y="58" width="15" height="32"/><rect x="276" y="58" width="15" height="32"/>
+      <rect x="294" y="58" width="15" height="32"/><rect x="312" y="58" width="15" height="32"/><rect x="330" y="58" width="15" height="32"/>
+      <rect x="348" y="58" width="15" height="32"/><rect x="366" y="58" width="15" height="32"/><rect x="384" y="58" width="15" height="32"/>
+      <rect x="402" y="58" width="15" height="32"/><rect x="420" y="58" width="15" height="32"/><rect x="438" y="58" width="15" height="32"/>
+      <rect x="456" y="58" width="15" height="32"/><rect x="474" y="58" width="15" height="32"/><rect x="492" y="58" width="15" height="32"/>
+      <rect x="510" y="58" width="15" height="32"/><rect x="528" y="58" width="15" height="32"/><rect x="546" y="58" width="15" height="32"/>
+      <rect x="564" y="58" width="15" height="32"/><rect x="582" y="58" width="15" height="32"/><rect x="600" y="58" width="15" height="32"/>
+    </g>
+    <g fill="var(--hpc-floor)" opacity="0.85">
+      <rect x="618" y="58" width="15" height="32"/><rect x="636" y="58" width="15" height="32"/><rect x="654" y="58" width="15" height="32"/>
+      <rect x="672" y="58" width="15" height="32"/><rect x="690" y="58" width="15" height="32"/><rect x="708" y="58" width="15" height="32"/>
+      <rect x="726" y="58" width="15" height="32"/><rect x="744" y="58" width="15" height="32"/><rect x="762" y="58" width="15" height="32"/>
+    </g>
+    <line x1="616" y1="44" x2="616" y2="104" stroke="var(--hpc-rose)" stroke-width="3" stroke-dasharray="6 4"/>
+    <text x="616" y="124" text-anchor="middle" font-size="13" style="fill:var(--hpc-rose)">✂ 1,000토큰에서 자르면 끝</text>
+    <text x="20" y="124" font-size="12" class="dim">토큰 0</text>
+    <text x="780" y="124" text-anchor="end" font-size="12" class="dim">1,200</text>
+  </g>
+
+  <text x="20" y="178" font-size="16" font-weight="700" style="fill:var(--hpc-violet)">선형 어텐션 레이어 — 순환 상태 (덮어쓴다)</text>
+  <!-- 흐름 화살표 -->
+  <line x1="40" y1="250" x2="770" y2="250" stroke="var(--hpc-line)" stroke-width="3"/>
+  <polygon points="770,243 784,250 770,257" fill="var(--hpc-line)"/>
+  <!-- 덮어써지는 상태들 (희미하게) -->
+  <g opacity="0.35">
+    <rect x="70" y="222" width="56" height="56" rx="6" fill="var(--hpc-violet)"/>
+    <rect x="190" y="222" width="56" height="56" rx="6" fill="var(--hpc-violet)"/>
+    <rect x="430" y="222" width="56" height="56" rx="6" fill="var(--hpc-violet)"/>
+  </g>
+  <!-- 체크포인트 -->
+  <rect x="310" y="222" width="56" height="56" rx="6" fill="var(--hpc-teal)"/>
+  <rect x="550" y="222" width="56" height="56" rx="6" fill="var(--hpc-teal)"/>
+  <!-- 최종 상태 -->
+  <rect x="690" y="216" width="68" height="68" rx="8" fill="var(--hpc-violet)"/>
+  <g font-size="12" text-anchor="middle" style="fill:#f8fafc">
+    <text x="338" y="255" style="fill:#f8fafc">S₅₂₈</text>
+    <text x="578" y="255" style="fill:#f8fafc">S₁₀₅₆</text>
+    <text x="724" y="255" style="fill:#f8fafc">S₁₂₀₀</text>
+  </g>
+  <!-- 1000 지점: 없음 -->
+  <rect x="616" y="222" width="56" height="56" rx="6" fill="none" stroke="var(--hpc-rose)" stroke-width="2.5" stroke-dasharray="5 4"/>
+  <text x="644" y="256" text-anchor="middle" font-size="18" style="fill:var(--hpc-rose)">?</text>
+  <g font-size="12" text-anchor="middle">
+    <text x="338" y="304" style="fill:var(--hpc-teal)">체크포인트 사본</text>
+    <text x="578" y="304" style="fill:var(--hpc-teal)">체크포인트 사본</text>
+    <text x="644" y="210" style="fill:var(--hpc-rose)">S₁₀₀₀은 이미 사라짐</text>
+    <text x="745" y="304">남아 있는 건 이것뿐</text>
+    <text x="158" y="304" class="dim">중간 상태는 매 토큰 덮어써짐</text>
+  </g>
+  <text x="20" y="346" font-size="13">B가 앞 1,000토큰을 공유해도 쓸 수 있는 건 <tspan style="fill:var(--hpc-teal)">S₅₂₈</tspan>까지입니다.</text>
+  <text x="20" y="370" font-size="13">528 → 1,000 구간(472토큰)은 다시 계산해야 합니다.</text>
+</svg>
+<figcaption>그림 1. KV 캐시는 토큰 단위로 쌓여 어디서든 잘라 재사용할 수 있지만, 순환 상태는 저장해 둔 체크포인트 지점에서만 이어 갈 수 있습니다.</figcaption>
+</figure>
+
+<p>SGLang 팀은 <a href="https://pytorch.org/blog/hybrid-models-meet-sglang-more-than-full-attention/" target="_blank" rel="noopener">하이브리드 모델 지원기</a>에서 이 문제를 세 가지 성질로 정리했습니다.</p>
+
+<ol>
+  <li><strong>제자리 갱신.</strong> 상태가 덮어써지므로 요청의 상태를 짧은 prefix 시점으로 되돌릴 수 없습니다.</li>
+  <li><strong>크기.</strong> 상태 하나가 토큰 하나 분량의 KV보다 몇 자릿수 큽니다. 토큰마다 사본을 저장하는 건 메모리상 불가능합니다.</li>
+  <li><strong>전부 아니면 전무.</strong> 대부분의 상태 계산 커널은 특정 지점의 상태를 통째로 갖고 있을 때만 이어서 계산할 수 있습니다.</li>
+</ol>
+
+<p>그런데 하이브리드 모델에서는 <strong>모든 레이어가 같은 지점까지 재사용돼야</strong> 의미가 있습니다. 어텐션 레이어가 1,000토큰까지 캐시를 갖고 있어도 선형 레이어가 528토큰까지밖에 못 이어 가면, 모델 전체의 재사용 지점은 528입니다. 가장 약한 레이어가 전체 적중 길이를 정합니다.</p>
+
+<h2 id="sec-4">4. 해법 1: 블록 경계마다 체크포인트 (vLLM · SGLang)</h2>
+
+<p>현재 주요 서빙 엔진의 기본 해법은 통장 비유 그대로입니다. <strong>정해진 지점마다 상태 사본(체크포인트)을 저장</strong>하고, 캐시를 찾을 때 "공유 prefix 안에서 체크포인트가 있는 가장 깊은 지점"까지만 재사용합니다.</p>
+
+<h3>vLLM: 어텐션 블록을 상태 크기에 맞춰 키운다</h3>
+
+<p>vLLM V1은 어텐션 KV 캐시와 Mamba 상태를 <strong>하나의 할당기</strong>로 관리합니다. 메모리를 같은 크기의 페이지로 나눠 두 종류가 나눠 쓰는 구조라서, 두 쪽의 페이지 크기가 같아야 합니다. 그런데 상태 한 장(약 2.57MiB)이 어텐션 블록 하나(약 64KiB)보다 훨씬 큽니다. 그래서 vLLM은 <strong>어텐션 블록의 토큰 수를 상태 페이지 크기에 맞을 때까지 키우고</strong>, 상태 페이지는 살짝 패딩해서 크기를 정확히 맞춥니다.</p>
+
+<p>계산해 보면 이렇습니다. Nemotron-Nano-12B-v2에서 어텐션 KV는 토큰당 약 4KiB(64KiB ÷ 16)입니다. 상태 2.57MiB를 덮으려면 약 658토큰 분량이 필요하고, 16의 배수로 올리면 672토큰입니다. vLLM 블로그가 예로 든 "블록당 672토큰"이 바로 이 숫자입니다. Qwen3.5-4B에서는 같은 계산으로 528토큰이 나왔습니다. 일반 트랜스포머의 16토큰과 비교하면 수십 배 거친 단위입니다.</p>
+
+<p>prefix 탐색 규칙은 <a href="https://docs.vllm.ai/en/v0.35.0/design/hybrid_kv_cache_manager/" target="_blank" rel="noopener">설계 문서</a>에 나와 있습니다. 먼저 전체 어텐션 레이어 기준으로 앞에서부터 가장 긴 적중 길이를 찾고, 그 안에서 Mamba 상태가 저장된 가장 깊은 블록 경계를 뒤에서부터 찾습니다. 상태는 <strong>블록 경계에서만</strong> 저장됩니다. 문서는 이 기능을 아직 초기 단계라고 명시하고, Mamba 계열 prefix caching을 실험적 기능으로 분류합니다.</p>
+
+<p>캐시 교체(eviction)에도 하이브리드다운 규칙이 있습니다. 멀티턴 대화에서는 한 턴 전 상태(<code>t-1</code>)를 일반 LRU에 남겨 한 턴 되돌리기에 대비하고, 두 턴 이상 지난 상태는 우선순위를 낮춰 먼저 내보냅니다. 새 턴이 오면 옛 상태는 거의 다시 쓰이지 않는다는 관찰을 반영한 정책입니다.</p>
+
+<h3>SGLang: 기수 트리(radix tree)에 체크포인트를 매단다</h3>
+
+<p>SGLang은 원래부터 prefix를 <strong>기수 트리(radix tree)</strong>로 관리합니다. 기수 트리는 공통 접두사를 공유하는 문자열들을 가지 하나로 묶는 트리입니다. 하이브리드 모델용 <code>MambaRadixCache</code>는 이 트리의 노드에 KV와 함께 상태 체크포인트를 매답니다.</p>
+
+<ul>
+  <li><strong>match</strong>: 입력의 prefix이면서 상태 체크포인트가 <em>있는</em> 가장 깊은 노드를 찾습니다. 찾은 상태는 공유본이므로 요청 전용 슬롯에 <strong>복사</strong>한 뒤 이어서 계산합니다. 원본을 직접 갱신하면 다른 요청의 캐시가 오염되기 때문입니다.</li>
+  <li><strong>insert</strong>: 청크 단위 prefill이나 디코딩이 끝나면 KV와 함께 상태 사본을 트리에 넣습니다.</li>
+  <li><strong>evict</strong>: LRU 목록을 KV용과 상태용으로 따로 둡니다. KV는 잎에서 뿌리 방향으로만 지울 수 있지만, 상태는 어느 노드에서든 지울 수 있습니다.</li>
+</ul>
+
+<p>2026년 8월 LMSYS가 공개한 <a href="https://lmsys.org/blog/2026-08-11-unified-radix-cache/" target="_blank" rel="noopener">Unified Radix Cache</a>는 이를 일반화했습니다. 토큰 기준 기수 트리 하나에 레이어 종류별 <strong>컴포넌트</strong>를 붙입니다. 전체 어텐션(FULL)은 경로 전체가 있어야 하고, 슬라이딩 윈도우(SWA)는 끝쪽 창만 있으면 되고, MAMBA는 재사용 경계에 체크포인트 하나가 있어야 합니다. 탐색은 트리를 따라 내려가며 <strong>모든 컴포넌트가 승인한 가장 깊은 노드</strong>를 고릅니다. 앞에서 말한 "가장 약한 레이어가 전체를 정한다"를 그대로 코드로 옮긴 셈입니다.</p>
+
+<h2 id="sec-5">5. 528토큰의 함정 — 적중률이 계단처럼 움직이는 이유</h2>
+
+<p>체크포인트를 블록 경계에만 저장하면 재사용 가능한 길이는 <code>⌊공유 길이 ÷ 블록⌋ × 블록</code>이 됩니다. 블록이 528토큰이면 공유 prefix가 527토큰이어도 재사용은 0입니다. 앞에서 언급한 vLLM 이슈 #40696의 측정이 정확히 이 모양입니다.</p>
+
+<figure class="hpc-fig" role="img" aria-label="꺾은선 그래프. 가로축은 공유 prefix 길이로 0부터 1,600토큰, 세로축은 재사용 비율로 0에서 100퍼센트다. 블록이 528토큰일 때 계산한 재사용 비율은 528 미만에서 0이고, 528에서 100퍼센트로 뛰었다가 1,055까지 약 50퍼센트로 서서히 떨어지고, 1,056에서 다시 100퍼센트로 뛰는 톱니 모양이다. vLLM 이슈 40696에서 보고된 측정값 네 개, 479토큰 약 0퍼센트, 552토큰 95.4퍼센트, 597토큰 88.2퍼센트, 979토큰 53.7퍼센트가 이 곡선 위에 거의 겹친다">
+<svg viewBox="0 0 820 380" xmlns="http://www.w3.org/2000/svg">
+  <!-- 축 -->
+  <line x1="80" y1="300" x2="770" y2="300" stroke="var(--hpc-line)" stroke-width="2"/>
+  <line x1="80" y1="50" x2="80" y2="300" stroke="var(--hpc-line)" stroke-width="2"/>
+  <g font-size="12" class="dim" text-anchor="end">
+    <text x="72" y="304">0%</text>
+    <text x="72" y="184">50%</text>
+    <text x="72" y="64">100%</text>
+  </g>
+  <line x1="80" y1="180" x2="770" y2="180" stroke="var(--hpc-line)" stroke-width="1" stroke-dasharray="3 5"/>
+  <line x1="80" y1="60" x2="770" y2="60" stroke="var(--hpc-line)" stroke-width="1" stroke-dasharray="3 5"/>
+  <!-- 블록 경계 -->
+  <g stroke="var(--hpc-amber)" stroke-width="1.5" stroke-dasharray="6 5">
+    <line x1="304.4" y1="50" x2="304.4" y2="300"/>
+    <line x1="528.8" y1="50" x2="528.8" y2="300"/>
+    <line x1="753.2" y1="50" x2="753.2" y2="300"/>
+  </g>
+  <g font-size="12" text-anchor="middle" style="fill:var(--hpc-amber)">
+    <text x="304.4" y="320" style="fill:var(--hpc-amber)">528</text>
+    <text x="528.8" y="320" style="fill:var(--hpc-amber)">1,056</text>
+    <text x="753.2" y="320" style="fill:var(--hpc-amber)">1,584</text>
+  </g>
+  <text x="80" y="320" font-size="12" class="dim" text-anchor="middle">0</text>
+  <text x="425" y="348" font-size="13" text-anchor="middle">공유 prefix 길이 (토큰)</text>
+  <text x="22" y="180" font-size="13" text-anchor="middle" transform="rotate(-90 22 180)">재사용 비율</text>
+  <!-- 이론 곡선 -->
+  <polyline fill="none" stroke="var(--hpc-violet)" stroke-width="2.5" points="80,300 304.4,300 304.4,60 318.4,74.1 352.4,102.3 386.4,124.2 420.4,141.8 454.4,156.2 488.4,168.1 522.4,178.3 528.8,180 528.8,60 556.4,73.9 590.4,89 624.4,102.2 658.4,113.8 692.4,124.1 726.4,133.4 753.2,140 753.2,60 760,62.4"/>
+  <!-- 측정점 -->
+  <g fill="var(--hpc-rose)">
+    <circle cx="283.6" cy="300" r="6"/>
+    <circle cx="314.6" cy="71" r="6"/>
+    <circle cx="333.7" cy="88.3" r="6"/>
+    <circle cx="496.1" cy="171.1" r="6"/>
+  </g>
+  <g font-size="12">
+    <text x="200" y="288" style="fill:var(--hpc-rose)">479토큰: ~0%</text>
+    <text x="326" y="58" style="fill:var(--hpc-rose)">552: 95.4%</text>
+    <text x="346" y="92" style="fill:var(--hpc-rose)">597: 88.2%</text>
+    <text x="440" y="200" style="fill:var(--hpc-rose)">979: 53.7%</text>
+  </g>
+  <!-- 범례 -->
+  <g font-size="12">
+    <line x1="560" y1="220" x2="590" y2="220" stroke="var(--hpc-violet)" stroke-width="2.5"/>
+    <text x="598" y="224">계산값 ⌊L/528⌋×528 ÷ L</text>
+    <circle cx="575" cy="244" r="5" fill="var(--hpc-rose)"/>
+    <text x="598" y="248">vLLM #40696 측정</text>
+    <text x="598" y="266" class="dim">(Qwen3.5-4B, vLLM 0.19.1)</text>
+  </g>
+</svg>
+<figcaption>그림 2. 블록 528토큰일 때 공유 prefix 길이에 따른 재사용 비율. 계산값은 블록 경계 규칙으로 구한 이론치이고, 빨간 점은 이슈 #40696에 보고된 실측 적중률입니다.</figcaption>
+</figure>
+
+<p>이슈 작성자는 프롬프트가 약 560토큰에서 480토큰으로 짧아지자 처리량이 초당 약 200건에서 100건 미만으로 떨어졌다고 보고했습니다. vLLM 메인테이너는 "현재 하이브리드 prefix caching 설계의 한계"라고 답했고, 이슈는 진척 없이 2026년 10월 자동으로 닫혔습니다. 같은 문제를 겪은 한 외부 프로젝트는 해당 모델을 SGLang으로 옮겨 우회했습니다.</p>
+
+<p>에이전트 워크로드에는 이게 특히 아픕니다. 시스템 프롬프트가 짧은 분류·라우팅용 에이전트는 공유 prefix가 블록 하나도 못 채울 수 있습니다. 멀티턴 대화에서도 턴 경계가 블록 경계와 맞지 않으면 <strong>매 턴 마지막 블록 경계부터 턴 끝까지</strong>를 다시 계산합니다. 평균적으로 블록 절반 분량을 매번 버리는 셈입니다.</p>
+
+<h2 id="sec-6">6. 해법 2: 저장 대신 다시 돌리기 (Tail-Replay · FrontierReplay)</h2>
+
+<p>체크포인트 방식의 한계는 결국 "저장해 둔 지점에서만 이어 갈 수 있다"는 점입니다. 최근 논문 두 편은 방향을 바꿔 <strong>필요한 지점의 상태를 짧게 다시 계산(replay)</strong>하는 쪽을 택했습니다.</p>
+
+<p><a href="https://arxiv.org/abs/2608.30310" target="_blank" rel="noopener">Tail-Replay</a>(arXiv 2608.30310)는 상태 체크포인트를 아예 저장하지 않습니다. Gated DeltaNet의 게이트는 오래된 입력의 기여를 점점 흐리게 만듭니다. 그러니 어떤 prefix의 상태는 <strong>그 prefix의 끝부분만 다시 돌려도</strong> 근사할 수 있다는 아이디어입니다. 어텐션 KV는 정확히 캐시하고, 적중하면 선형 레이어 상태를 최근 구간 재생으로 복원합니다. 재생 예산 5~10%로 LongBench·RULER에서 전체 prefill 대비 품질 92.8~99.9%를 유지했고, 32K 공유 prefix에서 TTFT를 9.1~14.3배 줄였습니다. 대신 <strong>근사</strong>라서 결과가 원본과 조금 달라질 수 있습니다.</p>
+
+<p><a href="https://arxiv.org/abs/2611.26020" target="_blank" rel="noopener">FrontierReplay</a>(arXiv 2611.26020, 2026년 11월)는 정확성을 지키는 쪽입니다. 출발점은 관찰 하나입니다. 멀티턴 채팅, 에이전트 루프, 문서 QA, 트리 탐색에서 prefix 재사용은 거의 항상 <strong>턴 끝이나 분기점처럼 미리 예측할 수 있는 구조적 경계</strong>에서 끝납니다. 그렇다면 고정 간격이 아니라 바로 그 경계에 체크포인트를 만들면 됩니다. prefill을 경계마다 끊으면 스케줄러 단계가 늘어 손해이므로, prefill은 끊지 않고 선형 레이어 입력의 짧은 창만 기록해 두었다가 전용 재생 커널로 목표 지점의 상태를 만듭니다. 전체 재계산보다 토큰당 6~37배 저렴하다고 합니다. 기존 정확 캐시 대비 TTFT 중앙값을 16~89% 낮췄고, 근사 재생 방식이 긴 컨텍스트에서 보인 최대 17% 정확도 하락은 없었다고 보고합니다.</p>
+
+<figure class="hpc-fig" role="img" aria-label="세 가지 전략 비교 그림. 첫째 고정 간격 체크포인트는 블록 경계마다 상태 사본을 저장하며 정확하지만 블록 경계에서만 재사용되고 메모리를 많이 쓴다. vLLM과 SGLang 기본 방식이다. 둘째 Tail-Replay는 상태를 저장하지 않고 prefix의 끝부분을 재생해 근사하며 아무 위치에서나 재사용되지만 근사라 품질이 92.8에서 99.9퍼센트다. 셋째 FrontierReplay는 턴 끝 같은 구조적 경계에만 정확한 상태를 재생으로 만들고 TTFT 중앙값을 16에서 89퍼센트 줄였다">
+<svg viewBox="0 0 820 380" xmlns="http://www.w3.org/2000/svg">
+  <g font-size="14" font-weight="700">
+    <text x="20" y="34" style="fill:var(--hpc-teal)">① 고정 간격 체크포인트</text>
+    <text x="20" y="154" style="fill:var(--hpc-amber)">② Tail-Replay (근사 재생)</text>
+    <text x="20" y="274" style="fill:var(--hpc-sky)">③ FrontierReplay (경계 정확 재생)</text>
+  </g>
+  <!-- 공통 타임라인 그리기: y 기준 60, 180, 300 -->
+  <g stroke="var(--hpc-line)" stroke-width="3">
+    <line x1="20" y1="70" x2="520" y2="70"/>
+    <line x1="20" y1="190" x2="520" y2="190"/>
+    <line x1="20" y1="310" x2="520" y2="310"/>
+  </g>
+  <!-- ① 블록 경계 체크포인트 -->
+  <g fill="var(--hpc-teal)">
+    <rect x="114" y="58" width="24" height="24" rx="4"/>
+    <rect x="232" y="58" width="24" height="24" rx="4"/>
+    <rect x="350" y="58" width="24" height="24" rx="4"/>
+    <rect x="468" y="58" width="24" height="24" rx="4"/>
+  </g>
+  <line x1="410" y1="50" x2="410" y2="92" stroke="var(--hpc-rose)" stroke-width="2.5"/>
+  <text x="410" y="108" text-anchor="middle" font-size="11" style="fill:var(--hpc-rose)">턴 끝</text>
+  <path d="M362 96 L408 96" stroke="var(--hpc-rose)" stroke-width="2" fill="none"/>
+  <text x="200" y="108" text-anchor="middle" font-size="11" class="dim">재사용은 ■까지, 나머지는 재계산</text>
+  <!-- ② Tail replay -->
+  <rect x="330" y="180" width="80" height="20" rx="4" fill="var(--hpc-amber)" opacity="0.75"/>
+  <line x1="410" y1="170" x2="410" y2="212" stroke="var(--hpc-rose)" stroke-width="2.5"/>
+  <text x="370" y="228" text-anchor="middle" font-size="11" style="fill:var(--hpc-amber)">끝부분만 재생 → 근사 상태</text>
+  <!-- ③ Frontier replay -->
+  <rect x="380" y="300" width="30" height="20" rx="4" fill="var(--hpc-sky)" opacity="0.75"/>
+  <rect x="398" y="298" width="24" height="24" rx="4" fill="var(--hpc-sky)"/>
+  <line x1="410" y1="290" x2="410" y2="332" stroke="var(--hpc-rose)" stroke-width="2.5"/>
+  <text x="410" y="348" text-anchor="middle" font-size="11" style="fill:var(--hpc-sky)">턴 끝에 정확한 체크포인트</text>
+  <!-- 오른쪽 설명 -->
+  <g font-size="12.5">
+    <text x="545" y="52">정확함 · 블록 경계에서만 재사용</text>
+    <text x="545" y="72">상태 사본만큼 메모리 사용</text>
+    <text x="545" y="92" class="dim">vLLM align 모드, SGLang MambaRadixCache</text>
+
+    <text x="545" y="172">아무 위치에서나 재사용</text>
+    <text x="545" y="192">근사: 품질 92.8~99.9% 유지</text>
+    <text x="545" y="212" class="dim">32K에서 TTFT 9.1~14.3배 단축</text>
+
+    <text x="545" y="292">정확함 · 예측 가능한 경계에 집중</text>
+    <text x="545" y="312">재생 커널이 재계산보다 6~37배 저렴</text>
+    <text x="545" y="332" class="dim">TTFT 중앙값 16~89% 감소 (논문)</text>
+  </g>
+</svg>
+<figcaption>그림 3. 순환 상태를 재사용하는 세 가지 전략. ②·③은 논문 단계로, 아직 주요 엔진의 기본 기능이 아닙니다. (수치 출처: arXiv 2608.30310, 2611.26020)</figcaption>
+</figure>
+
+<div class="hpc-warn">
+<strong>읽을 때 주의할 점.</strong> Tail-Replay와 FrontierReplay는 프리프린트이고, 수치는 저자들이 고른 모델·워크로드에서 측정한 값입니다. 오늘 vLLM이나 SGLang을 설치해서 바로 켤 수 있는 기능도 아닙니다. 그래도 "재사용 경계를 고정 간격이 아니라 <strong>워크로드 구조</strong>에 맞춰야 한다"는 방향은 엔진 로드맵에도 이미 반영되고 있습니다. SGLang의 세션 기반 eviction이 그 예입니다.
+</div>
+
+<h2 id="sec-7">7. 같은 병이 옮는 곳 — 투기적 디코딩과 PD 분리</h2>
+
+<p>"상태를 되감을 수 없다"는 성질은 prefix caching 말고도 두 군데서 문제를 일으킵니다.</p>
+
+<p><strong>투기적 디코딩(speculative decoding).</strong> 작은 드래프트가 토큰 여러 개를 미리 제안하고 본 모델이 한 번에 검증하는 기법입니다. 제안이 거절되면 그 토큰들을 없던 일로 돌려야 합니다. KV 캐시는 뒤 칸을 버리면 끝이지만, 상태는 이미 거절된 토큰을 흡수해 버렸습니다. SGLang의 해법은 <strong>드래프트 토큰마다 독립된 상태 슬롯</strong>을 두는 것입니다. 검증이 끝나면 마지막으로 채택된 토큰의 슬롯을 새 본 상태로 승격합니다. Mistral 5 체크포인트에는 3토큰 MTP(multi-token prediction) 투기적 디코딩이 들어 있으니, 이 모델을 서빙할 때도 같은 장치가 필요합니다.</p>
+
+<p><strong>PD 분리(prefill/decode disaggregation).</strong> prefill과 decode를 다른 서버에서 돌리면 prefill 서버가 만든 캐시를 decode 서버로 넘겨야 합니다. KV 캐시는 페이지 단위로 흘려보낼 수 있지만, 상태는 prefill이 끝난 뒤 <strong>한 덩어리로 원자적으로</strong> 보내야 합니다. 상태가 중간에 갱신되고 있기 때문입니다. 하이브리드 모델을 분산 서빙할 계획이라면 엔진이 이 별도 전송 채널을 지원하는지부터 확인하세요.</p>
+
+<h2 id="sec-8">8. 실전 — 장난감 모델로 재현하고 서빙 엔진에 켜 보기</h2>
+
+<h3>8-1. 넘파이로 '되감기 불가'와 체크포인트 재현하기</h3>
+
+<p>가장 단순한 게이트 선형 어텐션 한 층을 만들고, 블록 528토큰 체크포인트로 상태를 복원해 봅니다. GPU 없이 바로 돌아갑니다.</p>
+
+{{< highlight python >}}
+import numpy as np
+
+rng = np.random.default_rng(0)
+d, T = 8, 1200                      # 헤드 차원, 토큰 수
+K = rng.standard_normal((T, d)) / np.sqrt(d)
+V = rng.standard_normal((T, d))
+g = 0.98                            # 게이트(감쇠): 오래된 기억일수록 흐려짐
+
+def run(S, start, end):
+    """토큰 start..end-1 을 순서대로 접어 넣는다(in-place 갱신)."""
+    for t in range(start, end):
+        S = g * S + np.outer(V[t], K[t])
+    return S
+
+# 요청 A: 1,200토큰 처리. 남는 상태는 S_1200 한 장뿐이다.
+S_full = run(np.zeros((d, d)), 0, T)
+# 요청 B는 앞 1,000토큰이 같지만, S_1000은 이미 덮어써져 없다.
+
+# 체크포인트: 블록 경계(B토큰마다)에서 상태 사본을 저장
+B = 528
+ckpt, S = {}, np.zeros((d, d))
+for start in range(0, T, B):
+    end = min(start + B, T)
+    S = run(S, start, end)
+    if end % B == 0:
+        ckpt[end] = S.copy()        # 528, 1056 지점만 저장
+
+def resume(shared):
+    """공유 길이 shared 이하에서 가장 깊은 체크포인트부터 이어서 계산."""
+    usable = max([c for c in ckpt if c <= shared], default=0)
+    S0 = ckpt.get(usable, np.zeros((d, d)))
+    return usable, run(S0, usable, shared)   # 나머지는 다시 계산
+
+S_1000_true = run(np.zeros((d, d)), 0, 1000)
+usable, S_1000 = resume(1000)
+print("재사용한 토큰:", usable, "/ 다시 계산:", 1000 - usable)
+print("체크포인트로 복원한 상태가 정확한가:", np.allclose(S_1000, S_1000_true))
+
+for shared in [479, 552, 979, 1100]:
+    u = max([c for c in ckpt if c <= shared], default=0)
+    print(f"공유 {shared:>5}토큰 → 재사용 {u:>5}토큰 ({u/shared:5.1%})")
+{{< /highlight >}}
+
+<p>실행 결과입니다.</p>
+
+{{< highlight text >}}
+재사용한 토큰: 528 / 다시 계산: 472
+체크포인트로 복원한 상태가 정확한가: True
+공유   479토큰 → 재사용     0토큰 ( 0.0%)
+공유   552토큰 → 재사용   528토큰 (95.7%)
+공유   979토큰 → 재사용   528토큰 (53.9%)
+공유  1100토큰 → 재사용  1056토큰 (96.0%)
+{{< /highlight >}}
+
+<p>두 가지를 확인할 수 있습니다. 첫째, 체크포인트에서 이어 계산한 상태는 처음부터 계산한 상태와 <strong>정확히 같습니다</strong>. 체크포인트 방식이 '정확한' 캐시인 이유입니다. 둘째, 재사용 비율이 vLLM 이슈의 실측치(0%, 95.4%, 53.7%)와 거의 같은 계단 모양으로 움직입니다. 실측에서 조금 낮게 나오는 건 출력 토큰이나 요청별 고유 부분 같은 다른 요인이 섞였기 때문으로 보입니다. 여기에 <code>g</code>를 0.9로 낮추고 끝 50토큰만 재생해 보면 Tail-Replay의 근사가 왜 통하는지도 감을 잡을 수 있습니다. 게이트가 작을수록 오래된 토큰의 영향이 빨리 사라집니다.</p>
+
+<h3>8-2. 서빙 엔진에서 켜기</h3>
+
+<p>vLLM에서는 prefix caching과 함께 Mamba 캐시 모드를 <code>align</code>으로 지정합니다. <a href="https://docs.lmcache.ai/zh_CN/mp/hybrid_models.html" target="_blank" rel="noopener">LMCache 문서</a>에 따르면 Gated DeltaNet 계열 모델은 <code>all</code> 모드를 지원하지 않아 <code>align</code>이 필수입니다. 이 모드는 실험적 기능이고 플래그 이름이 버전마다 바뀔 수 있으니, 쓰는 버전의 <code>vllm serve --help</code>로 먼저 확인하세요.</p>
+
+{{< highlight bash >}}
+# vLLM: 하이브리드(GDN) 모델에서 prefix caching 켜기 — 실험적 기능
+vllm serve Qwen/Qwen3-Next-80B-A3B-Instruct-FP8 \
+  --tensor-parallel-size 2 \
+  --enable-prefix-caching \
+  --mamba-cache-mode align
+# 시작 로그에서 "Setting attention block size to N tokens" 줄을 찾아
+# 실제 블록 크기(N)를 꼭 확인하세요. 이 값이 캐시 적중의 최소 단위입니다.
+{{< /highlight >}}
+
+<p>SGLang은 Unified Radix Cache를 환경 변수로 켜고, 세션 기반 eviction과 캐시 리포트를 함께 쓸 수 있습니다. <code>--mamba-full-memory-ratio</code>는 상태 풀과 KV 풀의 메모리 비율입니다. 체크포인트를 많이 쌓을수록 상태 풀이 커져야 합니다.</p>
+
+{{< highlight bash >}}
+# SGLang: Unified Radix Cache + 세션 인식 eviction
+SGLANG_ENABLE_UNIFIED_RADIX_TREE=1 \
+python3 -m sglang.launch_server \
+  --model-path Qwen/Qwen3-Next-80B-A3B-Instruct-FP8 \
+  --tp 2 \
+  --enable-session-radix-cache \
+  --enable-cache-report \
+  --enable-metrics
+{{< /highlight >}}
+
+<h3>8-3. 내 워크로드에서 실제로 맞는지 재 보기</h3>
+
+<p>엔진 설정보다 중요한 건 <strong>내 프롬프트 길이 분포에서</strong> 캐시가 실제로 맞느냐입니다. 블록 경계 바로 아래와 위로 공유 prefix 길이를 바꿔 가며 TTFT(첫 토큰까지 걸린 시간)를 재 보면 계단이 바로 보입니다. OpenAI 호환 엔드포인트라면 아래 스크립트를 그대로 쓸 수 있습니다.</p>
+
+{{< highlight python >}}
+import time, uuid
+from openai import OpenAI
+
+client = OpenAI(base_url="http://localhost:8000/v1", api_key="EMPTY")
+MODEL = "Qwen/Qwen3-Next-80B-A3B-Instruct-FP8"
+
+def ttft(prompt: str) -> float:
+    t0 = time.perf_counter()
+    stream = client.chat.completions.create(
+        model=MODEL, stream=True, max_tokens=8,
+        messages=[{"role": "user", "content": prompt}],
+    )
+    for _ in stream:                 # 첫 청크가 오면 바로 측정 종료
+        return time.perf_counter() - t0
+
+for n_words in [300, 450, 600, 900]:        # 블록 크기 앞뒤로 바꿔 보기
+    shared = " ".join(["context"] * n_words)  # 공유 prefix (토큰 수는 대략값)
+    ttft(shared + " Q: warmup")                # 1회차: 캐시 채우기
+    tail = f" Q: {uuid.uuid4().hex[:6]}"       # 2회차: 끝만 다르게
+    print(n_words, f"{ttft(shared + tail):.3f}s")
+{{< /highlight >}}
+
+<p>단어 수는 토큰 수와 정확히 일치하지 않으니, 정밀하게 재려면 토크나이저로 공유 부분 토큰 수를 직접 세세요. 같은 실험을 일반 트랜스포머 모델에 돌려 보면 TTFT가 매끄럽게 줄어드는 반면, 하이브리드 모델에서는 블록 경계를 넘는 순간 뚝 떨어지는 걸 볼 수 있습니다.</p>
+
+<h2 id="sec-9">9. 흔한 실수 · 팁</h2>
+
+<p><strong>① "prefix caching 켰으니 됐다"고 믿기.</strong> 하이브리드 모델에서 캐시 적중의 최소 단위는 16토큰이 아니라 수백 토큰입니다. 시작 로그에서 실제 블록 크기를 확인하고, 공유 prefix가 그보다 짧은 워크로드라면 기대 효과를 0으로 잡으세요.</p>
+
+<p><strong>② API 가격표를 자체 서빙 비용으로 착각하기.</strong> Mistral API의 캐시 입력 할인은 Mistral이 자기 인프라에서 캐시를 잘 맞춘다는 뜻이지, 오픈 웨이트를 직접 올렸을 때 같은 적중률이 나온다는 뜻이 아닙니다. 모델 카드도 vLLM 포크를 "레퍼런스 구현"이라고 밝히고 있습니다. 자체 서빙 비용은 내 워크로드에서 재야 합니다.</p>
+
+<p><strong>③ 프롬프트 앞부분에 바뀌는 값 넣기.</strong> 시스템 프롬프트 맨 앞의 타임스탬프나 요청 ID는 어떤 모델에서든 캐시를 깨지만, 하이브리드 모델에서는 피해가 더 큽니다. 바뀌는 부분은 최대한 뒤로 보내고, 변하지 않는 앞부분을 블록 크기 이상으로 유지하세요.</p>
+
+<p><strong>④ 상태 풀 메모리를 기본값으로 두기.</strong> 체크포인트는 공짜가 아닙니다. Nemotron-Nano-12B-v2 기준으로 체크포인트 하나가 어텐션 KV 약 670토큰 분량의 메모리를 씁니다. 멀티턴 세션이 많은 서비스라면 SGLang의 <code>--mamba-full-memory-ratio</code> 같은 비율 설정을 워크로드에 맞춰 조정하고, 적중률 지표를 보면서 튜닝하세요.</p>
+
+<p><strong>⑤ 캐시 적중 결과가 비트 단위로 같기를 기대하기.</strong> LMCache 문서는 하이브리드 모델에서 캐시를 쓴 생성과 새로 계산한 생성이 비트 단위로 같지 않을 수 있다고 경고합니다. 회귀 테스트에서 토큰 단위 완전 일치를 비교하고 있다면 점수 기반 비교로 바꾸세요.</p>
+
+<p><strong>⑥ 기능 조합을 확인하지 않기.</strong> prefix caching, 투기적 디코딩, PD 분리, 외부 캐시 계층은 일반 트랜스포머에서는 당연히 같이 돌아가지만, 하이브리드 모델에서는 조합마다 지원 시기가 다릅니다. 엔진 릴리스 노트에서 "hybrid"나 "mamba" 항목을 확인하고, 켠 기능이 실제로 동작하는지 지표로 검증하세요.</p>
+
+<h2 id="sec-10">10. 마무리 (TL;DR)</h2>
+
+<ul>
+  <li>Mistral 5 Flash·Nano처럼 레이어 대부분이 <strong>선형 어텐션</strong>인 하이브리드 모델은 긴 컨텍스트에 강하지만, 선형 레이어의 <strong>순환 상태는 제자리에서 덮어써져 되감을 수 없습니다</strong>.</li>
+  <li>prefix caching은 "같은 prefix의 캐시를 잘라 쓴다"는 전제 위에 서 있으므로, 하이브리드 모델에서는 <strong>상태 체크포인트가 있는 지점까지만</strong> 재사용됩니다. 가장 약한 레이어가 전체 적중 길이를 정합니다.</li>
+  <li>vLLM은 어텐션 블록을 상태 크기에 맞춰 키워(예: 528·672토큰) 블록 경계마다 상태를 저장하고, SGLang은 기수 트리 노드에 체크포인트를 매답니다.</li>
+  <li>그래서 적중률이 <strong>계단 모양</strong>이 됩니다. 블록이 528토큰이면 공유 prefix 479토큰의 적중률은 0%입니다(vLLM #40696 실측).</li>
+  <li>대안 연구로는 끝부분만 재생해 근사하는 <strong>Tail-Replay</strong>, 턴 끝 같은 구조적 경계에 정확한 상태를 만드는 <strong>FrontierReplay</strong>가 있습니다.</li>
+  <li>같은 문제가 투기적 디코딩(드래프트 토큰별 상태 슬롯)과 PD 분리(상태 원자 전송)에도 있습니다. 직접 서빙한다면 <strong>블록 크기 확인 → 프롬프트 앞부분 고정 → TTFT로 계단 측정</strong> 순서로 점검하세요.</li>
+</ul>
+
+<h2 id="sec-11">11. 참고 자료</h2>
+
+<ul>
+  <li><a href="https://mistral.ai/news/mistral-5/" target="_blank" rel="noopener">Mistral AI — Mistral 5 Flash·Nano 발표 (2026-12-17, 사양·가격)</a></li>
+  <li><a href="https://huggingface.co/mistralai/NemoChonk-Flash-422B-A24B-Preview" target="_blank" rel="noopener">Hugging Face — mistralai/NemoChonk-Flash-422B-A24B-Preview 모델 카드 (1M 컨텍스트, vLLM 레퍼런스 포크, 3토큰 MTP)</a></li>
+  <li><a href="https://sebastianraschka.com/blog/2026/mistral-5-architecture-notes.html" target="_blank" rel="noopener">Sebastian Raschka — Mistral 5 Architecture Notes (2026-12-18, 레이어 구성 분석)</a></li>
+  <li><a href="https://news.ycombinator.com/item?id=50952276" target="_blank" rel="noopener">Hacker News — Mistral 5 Architecture Notes 토론</a></li>
+  <li><a href="https://siliconangle.com/2026/12/17/mistral-announces-nano-and-flash-the-first-two-mistral-5-ai-family-models/" target="_blank" rel="noopener">SiliconANGLE — Mistral announces Nano and Flash (2026-12-17)</a></li>
+  <li><a href="https://pytorch.org/blog/hybrid-models-as-first-class-citizens-in-vllm/" target="_blank" rel="noopener">PyTorch Blog — Hybrid Models as First-Class Citizens in vLLM (상태 크기, 페이지 정렬, 672토큰 블록)</a></li>
+  <li><a href="https://docs.vllm.ai/en/v0.35.0/design/hybrid_kv_cache_manager/" target="_blank" rel="noopener">vLLM 설계 문서 — Hybrid KV Cache Manager (prefix 탐색 규칙, Mamba 상태 eviction)</a></li>
+  <li><a href="https://github.com/vllm-project/vllm/issues/40696" target="_blank" rel="noopener">vLLM 이슈 #40696 — Prefix caching ineffective for Mamba-hybrid models when prompt &lt; block_size (528 tokens)</a></li>
+  <li><a href="https://pytorch.org/blog/hybrid-models-meet-sglang-more-than-full-attention/" target="_blank" rel="noopener">PyTorch Blog — Hybrid Models Meet SGLang: More than Full Attention (MambaRadixCache, 투기적 디코딩, PD 분리)</a></li>
+  <li><a href="https://lmsys.org/blog/2026-08-11-unified-radix-cache/" target="_blank" rel="noopener">LMSYS Blog — Unified Radix Cache (2026-08-11, FULL·SWA·MAMBA 컴포넌트, 세션 인식 eviction)</a></li>
+  <li><a href="https://docs.lmcache.ai/zh_CN/mp/hybrid_models.html" target="_blank" rel="noopener">LMCache 문서 — Hybrid Attention 모델 (mamba-cache-mode align, 비트 단위 비일치 주의) — 중국어</a></li>
+  <li><a href="https://arxiv.org/abs/2608.30310" target="_blank" rel="noopener">Tail-Replay: Escaping the Curse of Linear Attention in Prefix Caching for Hybrid LLMs (arXiv 2608.30310)</a></li>
+  <li><a href="https://arxiv.org/abs/2611.26020" target="_blank" rel="noopener">FrontierReplay: Split-Free Exact Prefix Caching for Hybrid Language Models (arXiv 2611.26020)</a></li>
+  <li><a href="https://arxiv.org/abs/2412.06464" target="_blank" rel="noopener">Gated Delta Networks: Improving Mamba2 with Delta Rule (arXiv 2412.06464)</a></li>
+  <li><a href="https://arxiv.org/abs/2502.10297" target="_blank" rel="noopener">DeltaProduct: Improving State-Tracking in Linear RNNs via Householder Products (arXiv 2502.10297)</a></li>
+  <li>🇰🇷 <a href="/posts/llm-architecture-anatomy-2026/">GPT-2 뼈대는 그대로다 — 오픈 LLM 아키텍처 해부학 2026 (Gated DeltaNet 하이브리드 소개) — 이 블로그의 이전 글</a></li>
+  <li>🇰🇷 <a href="/posts/prompt-caching-cache-aware-agents/">프롬프트 캐싱과 캐시를 의식하는 에이전트 설계 — 이 블로그의 이전 글</a></li>
+  <li>🇰🇷 <a href="/posts/speculative-decoding/">투기적 디코딩(speculative decoding) — 이 블로그의 이전 글</a></li>
+  <li>🇰🇷 <a href="/posts/prefill-decode-disaggregation/">prefill/decode 분리 서빙 — 이 블로그의 이전 글</a></li>
+</ul>

@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 492" font-family="'Pretendard','Apple SD Gothic Neo','Noto Sans KR',sans-serif">
+<rect width="760" height="492" fill="#fff"/>
+<text x="24" y="34" font-size="19" font-weight="700" fill="#111">Artificial Analysis 독립 평가: Opus 5.6이 1위</text>
+<text x="24" y="56" font-size="12" fill="#666">진한 막대 = Intelligence Index · 옅은 막대 = Coding Agent Index (높을수록 좋음)</text>
+<rect x="24" y="68" width="12" height="10" fill="#555"/><text x="42" y="77" font-size="11" fill="#444">Intelligence</text>
+<rect x="130" y="68" width="12" height="10" fill="#555" opacity="0.4"/><text x="148" y="77" font-size="11" fill="#444">Coding Agent</text>
+<text x="24" y="116" font-size="13" font-weight="600" fill="#222">Claude Opus 5.6</text>
+<rect x="190" y="102" width="455" height="18" rx="3" fill="#d97757"/>
+<text x="651" y="116" font-size="12" font-weight="700" fill="#222">65</text>
+<rect x="190" y="123" width="420" height="14" rx="3" fill="#d97757" opacity="0.45"/>
+<text x="616" y="134" font-size="11" fill="#555">60</text>
+<text x="24" y="172" font-size="13" font-weight="600" fill="#222">Claude Fable 5.2</text>
+<rect x="190" y="158" width="434" height="18" rx="3" fill="#b85c3c"/>
+<text x="630" y="172" font-size="12" font-weight="700" fill="#222">62</text>
+<rect x="190" y="179" width="406" height="14" rx="3" fill="#b85c3c" opacity="0.45"/>
+<text x="602" y="190" font-size="11" fill="#555">58</text>
+<text x="24" y="228" font-size="13" font-weight="600" fill="#222">GPT-6.3 Astra</text>
+<rect x="190" y="214" width="427" height="18" rx="3" fill="#3b6fb6"/>
+<text x="623" y="228" font-size="12" font-weight="700" fill="#222">61</text>
+<rect x="190" y="235" width="385" height="14" rx="3" fill="#3b6fb6" opacity="0.45"/>
+<text x="581" y="246" font-size="11" fill="#555">55</text>
+<text x="24" y="284" font-size="13" font-weight="600" fill="#222">Gemini 4 Neon</text>
+<rect x="190" y="270" width="413" height="18" rx="3" fill="#2e9e5b"/>
+<text x="609" y="284" font-size="12" font-weight="700" fill="#222">59</text>
+<rect x="190" y="291" width="413" height="14" rx="3" fill="#2e9e5b" opacity="0.45"/>
+<text x="609" y="302" font-size="11" fill="#555">59</text>
+<text x="24" y="340" font-size="13" font-weight="600" fill="#222">Claude Sonnet 5.6</text>
+<rect x="190" y="326" width="413" height="18" rx="3" fill="#e8a27f"/>
+<text x="609" y="340" font-size="12" font-weight="700" fill="#222">59</text>
+<rect x="190" y="347" width="399" height="14" rx="3" fill="#e8a27f" opacity="0.45"/>
+<text x="595" y="358" font-size="11" fill="#555">57</text>
+<text x="24" y="396" font-size="13" font-weight="600" fill="#222">Claude Opus 5.5</text>
+<rect x="190" y="382" width="385" height="18" rx="3" fill="#c9b8ae"/>
+<text x="581" y="396" font-size="12" font-weight="700" fill="#222">55</text>
+<rect x="190" y="403" width="406" height="14" rx="3" fill="#c9b8ae" opacity="0.45"/>
+<text x="602" y="414" font-size="11" fill="#555">58</text>
+<text x="24" y="460" font-size="11" fill="#888">출처: OpenRouter models API에 실린 Artificial Analysis 지표 (2026-12-22 조회).</text>
+<text x="24" y="476" font-size="11" fill="#888">1M 토큰당 가격(입력/출력): Opus 5.6 $4/$20, Sonnet 5.6 $2/$10, Fable 5.2·Astra $8/$40, Neon $3/$15</text></svg>

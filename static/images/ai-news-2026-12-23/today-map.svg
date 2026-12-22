@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 520" font-family="'Pretendard','Apple SD Gothic Neo','Noto Sans KR',sans-serif">
+<rect width="760" height="520" fill="#fff"/>
+<text x="24" y="34" font-size="19" font-weight="700" fill="#111">오늘의 AI 변화 지도 — Opus 5.6 출시 다음 날</text>
+<text x="24" y="54" font-size="12" fill="#666">가운데: Opus 5.6을 둘러싼 반응과 후속 조치 · 바깥: 같은 날 나온 다른 소식</text>
+<line x1="270" y1="230" x2="244" y2="120" stroke="#ccc" stroke-width="1.5"/>
+<line x1="270" y1="250" x2="244" y2="338" stroke="#ccc" stroke-width="1.5"/>
+<line x1="270" y1="270" x2="244" y2="455" stroke="#ccc" stroke-width="1.5"/>
+<line x1="490" y1="230" x2="516" y2="120" stroke="#ccc" stroke-width="1.5"/>
+<line x1="490" y1="250" x2="516" y2="338" stroke="#ccc" stroke-width="1.5"/>
+<line x1="490" y1="270" x2="516" y2="455" stroke="#ccc" stroke-width="1.5"/>
+<rect x="270" y="200" width="220" height="90" rx="10" fill="#fbe9e1" stroke="#d97757" stroke-width="1.5"/>
+<text x="282" y="222" font-size="13" font-weight="700" fill="#222">Claude Opus 5.6 (12/21 출시)</text>
+<text x="282" y="240" font-size="11.5" font-weight="400" fill="#222">AA Intelligence 65로 1위</text>
+<text x="282" y="258" font-size="11.5" font-weight="400" fill="#222">안전장치 오탐 → 5.5로 강등</text>
+<rect x="24" y="72" width="220" height="96" rx="10" fill="#fff4ef" stroke="#d97757" stroke-width="1.5"/>
+<text x="36" y="94" font-size="13" font-weight="700" fill="#222">😡 개발자 반발 (HN)</text>
+<text x="36" y="112" font-size="11.5" font-weight="400" fill="#222">tokenizer 2,804점</text>
+<text x="36" y="130" font-size="11.5" font-weight="400" fill="#222">XSS 감사 1,660점 · 구독 해지 1,239점</text>
+<text x="36" y="148" font-size="11.5" font-weight="400" fill="#222">“어디로 옮겼나” 1,203점</text>
+<rect x="24" y="290" width="220" height="96" rx="10" fill="#fff4ef" stroke="#d97757" stroke-width="1.5"/>
+<text x="36" y="312" font-size="13" font-weight="700" fill="#222">🔧 API 후속 조치</text>
+<text x="36" y="330" font-size="11.5" font-weight="400" fill="#222">Resumable Messages 베타</text>
+<text x="36" y="348" font-size="11.5" font-weight="400" fill="#222">schema_enforcement_failed 문서</text>
+<text x="36" y="366" font-size="11.5" font-weight="400" fill="#222">셀프서브 API 30일 보존</text>
+<rect x="24" y="410" width="220" height="90" rx="10" fill="#f3f0ff" stroke="#6a5acd" stroke-width="1.5"/>
+<text x="36" y="432" font-size="13" font-weight="700" fill="#222">🛠 생태계 대응</text>
+<text x="36" y="450" font-size="11.5" font-weight="400" fill="#222">unrefuse: 거절 시 모델 전환</text>
+<text x="36" y="468" font-size="11.5" font-weight="400" fill="#222">OpenRouter Verified ZDR</text>
+<text x="36" y="486" font-size="11.5" font-weight="400" fill="#222">Blood 언어 (opencode 팀)</text>
+<rect x="516" y="72" width="220" height="96" rx="10" fill="#eaf1fb" stroke="#3b6fb6" stroke-width="1.5"/>
+<text x="528" y="94" font-size="13" font-weight="700" fill="#222">OpenAI</text>
+<text x="528" y="112" font-size="11.5" font-weight="400" fill="#222">safety case 운영 현황 공개</text>
+<text x="528" y="130" font-size="11.5" font-weight="400" fill="#222">에이전트 1만→64→2,048 제한</text>
+<text x="528" y="148" font-size="11.5" font-weight="400" fill="#222">dots 회의 기록 · 금융용 ChatGPT</text>
+<rect x="516" y="290" width="220" height="96" rx="10" fill="#eaf6ef" stroke="#2e9e5b" stroke-width="1.5"/>
+<text x="528" y="312" font-size="13" font-weight="700" fill="#222">Google</text>
+<text x="528" y="330" font-size="11.5" font-weight="400" fill="#222">보안 감독 에이전트 (Allow/Ask/Deny)</text>
+<text x="528" y="348" font-size="11.5" font-weight="400" fill="#222">Antigravity Auto 모드 적용</text>
+<text x="528" y="366" font-size="11.5" font-weight="400" fill="#222">Gemini 사후학습 Q&amp;A</text>
+<rect x="516" y="410" width="220" height="90" rx="10" fill="#fdf6e6" stroke="#e0a030" stroke-width="1.5"/>
+<text x="528" y="432" font-size="13" font-weight="700" fill="#222">기타 · 연구</text>
+<text x="528" y="450" font-size="11.5" font-weight="400" fill="#222">Mistral Discovery (과학)</text>
+<text x="528" y="468" font-size="11.5" font-weight="400" fill="#222">Anthropic OSS Scanner 성과</text>
+<text x="528" y="486" font-size="11.5" font-weight="400" fill="#222">SMAT · ERC-8004 논문</text>
+<text x="24" y="514" font-size="11" fill="#888">본문에서 확인한 출처만 표시했습니다.</text></svg>

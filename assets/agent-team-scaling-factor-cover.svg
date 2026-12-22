@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" role="img" aria-label="커버 그림. 로그-로그 축 위에 에이전트 수에 따른 속도 향상이 직선으로 그려져 있고, 기울기 람다가 1이면 완벽한 확장, 0.5면 에이전트 4배에 속도 2배, 0이면 늘려도 그대로임을 보여 준다">
+  <rect width="1200" height="630" fill="#0f172a"/>
+  <text x="60" y="95" font-family="sans-serif" font-size="46" font-weight="700" fill="#e2e8f0">에이전트를 10배 늘리면, 몇 배 빨라질까</text>
+  <text x="60" y="145" font-family="sans-serif" font-size="26" fill="#94a3b8">팀 스케일링 팩터 λ — T(N) = t₀ + W / N^λ</text>
+  <g transform="translate(60 190)">
+    <rect width="1080" height="390" rx="18" fill="#1e293b"/>
+    <line x1="110" y1="330" x2="720" y2="330" stroke="#475569" stroke-width="3"/>
+    <line x1="110" y1="330" x2="110" y2="40" stroke="#475569" stroke-width="3"/>
+    <text x="415" y="372" text-anchor="middle" font-family="sans-serif" font-size="20" fill="#94a3b8">에이전트 수 N (로그 축)</text>
+    <text x="70" y="190" text-anchor="middle" font-family="sans-serif" font-size="20" fill="#94a3b8" transform="rotate(-90 70 190)">속도 향상 (로그 축)</text>
+    <line x1="110" y1="330" x2="700" y2="50" stroke="#2dd4bf" stroke-width="6" stroke-linecap="round"/>
+    <line x1="110" y1="330" x2="700" y2="190" stroke="#fbbf24" stroke-width="6" stroke-linecap="round"/>
+    <line x1="110" y1="330" x2="700" y2="330" stroke="#fb7185" stroke-width="6" stroke-linecap="round" stroke-dasharray="14 10"/>
+    <g font-family="sans-serif" font-size="24" font-weight="700">
+      <text x="760" y="70" fill="#2dd4bf">λ = 1</text>
+      <text x="760" y="104" font-size="19" font-weight="400" fill="#94a3b8">10배 늘리면 10배 빠름</text>
+      <text x="760" y="190" fill="#fbbf24">λ = 0.5</text>
+      <text x="760" y="224" font-size="19" font-weight="400" fill="#94a3b8">4배 늘리면 2배 빠름</text>
+      <text x="760" y="310" fill="#fb7185">λ = 0</text>
+      <text x="760" y="344" font-size="19" font-weight="400" fill="#94a3b8">늘려도 그대로</text>
+    </g>
+  </g>
+</svg>

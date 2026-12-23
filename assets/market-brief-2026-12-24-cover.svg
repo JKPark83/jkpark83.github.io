@@ -1,0 +1,32 @@
+<svg viewBox="0 0 1200 630" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="12월 24일 마켓 브리핑 표지. 근원 PCE가 예상보다 높았지만 나스닥은 1.14% 올라 25,029에 마감했습니다. 비트코인은 49,500달러까지 올랐다가 46,900달러 안팎으로 밀렸습니다. 주식 심리 약 50, 코인 심리 10입니다. 나스닥은 매수 유지, 비트코인은 관망 유지입니다">
+  <defs>
+    <linearGradient id="mbcov1224-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#121a16"/>
+      <stop offset="1" stop-color="#1a1520"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="630" fill="url(#mbcov1224-bg)"/>
+  <text x="80" y="120" font-family="sans-serif" font-size="44" font-weight="700" fill="#e2e8f0">마켓 브리핑</text>
+  <text x="80" y="168" font-family="sans-serif" font-size="22" fill="#94a3b8">2026.12.24 · 나스닥 &amp; 비트코인 5분 요약 · 크리스마스이브 조기 폐장일</text>
+  <text x="80" y="210" font-family="sans-serif" font-size="20" fill="#fde68a">뜨거운 PCE에도 주식은 반등, 비트코인은 급등분 절반 반납</text>
+  <g transform="translate(90,280)">
+    <text x="220" y="0" text-anchor="middle" font-family="sans-serif" font-size="22" font-weight="700" fill="#e2e8f0">주식 — 반도체 되돌림, 25,000선 회복</text>
+    <rect x="30" y="40" width="180" height="150" rx="10" fill="#22c55e" opacity="0.16"/>
+    <text x="120" y="100" text-anchor="middle" font-family="sans-serif" font-size="25" font-weight="700" fill="#86efac">25,029</text>
+    <text x="120" y="132" text-anchor="middle" font-family="sans-serif" font-size="17" fill="#bbf7d0">+1.14% · 심리 약 50</text>
+    <rect x="240" y="40" width="180" height="150" rx="10" fill="#22c55e" opacity="0.2"/>
+    <text x="330" y="100" text-anchor="middle" font-family="sans-serif" font-size="25" font-weight="700" fill="#4ade80">나스닥 매수</text>
+    <text x="330" y="132" text-anchor="middle" font-family="sans-serif" font-size="17" fill="#bbf7d0">유지 · 2차분 보류</text>
+  </g>
+  <g transform="translate(620,280)">
+    <text x="220" y="0" text-anchor="middle" font-family="sans-serif" font-size="22" font-weight="700" fill="#e2e8f0">코인 — 49,500 찍고 되밀림</text>
+    <rect x="30" y="40" width="180" height="150" rx="10" fill="#ef4444" opacity="0.16"/>
+    <text x="120" y="100" text-anchor="middle" font-family="sans-serif" font-size="25" font-weight="700" fill="#fca5a5">BTC 46,930</text>
+    <text x="120" y="132" text-anchor="middle" font-family="sans-serif" font-size="17" fill="#fecaca">약 -2.2% · 심리 10</text>
+    <rect x="240" y="40" width="180" height="150" rx="10" fill="#eab308" opacity="0.18"/>
+    <text x="330" y="100" text-anchor="middle" font-family="sans-serif" font-size="25" font-weight="700" fill="#facc15">비트코인 관망</text>
+    <text x="330" y="132" text-anchor="middle" font-family="sans-serif" font-size="17" fill="#fef08a">전환 조건 1/2 충족</text>
+  </g>
+  <text x="80" y="560" font-family="sans-serif" font-size="18" fill="#64748b">근원 PCE 3.4% · GDP 4.3% · 10년물 5.02% · 다우 50,106 · ETH 약 1,517 · 12/24 조기 폐장 · 12/25 휴장</text>
+  <text x="80" y="596" font-family="sans-serif" font-size="16" fill="#475569">본 글은 정보 제공 목적이며 투자 자문이 아닙니다</text>
+</svg>

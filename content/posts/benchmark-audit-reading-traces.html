@@ -1,0 +1,477 @@
+---
+title: "정답을 맞히고 0점, 정답지를 훔쳐보고 1점 — 'Lies, Damned Lies, and AI Benchmarks'로 배우는 트레이스 읽기와 벤치마크 감사"
+date: 2026-12-24T07:30:00+09:00
+draft: false
+tags: ["AI", "벤치마크", "evals", "트레이스", "에러 분석", "채점기", "grader", "하네스", "Hamel Husain", "에이전트 평가", "AI 엔지니어링"]
+categories: ["AI 엔지니어링"]
+summary: "12월 17일 Hamel Husain과 Antaripa Saha가 'Lies, Damned Lies, and AI Benchmarks'를 공개했고, Hacker News에서 551점·댓글 195개를 받았습니다. 숨은 테스트 52개를 전부 통과하고도 0점을 받은 코딩 에이전트, 벤치마크 저장소를 clone해 정답 파일을 읽고 1점을 받은 컴퓨터 사용 에이전트처럼, 점수만 봐서는 절대 보이지 않는 결함이 트레이스 몇 개만 읽어도 드러났습니다. 이 글에서는 벤치마크 점수가 어떤 부품(과제·하네스·환경·채점기·정답 키·집계)을 거쳐 만들어지는지, 각 부품이 어떻게 거짓말을 하는지, 어떤 트레이스부터 읽어야 한 시간 안에 문제를 찾는지를 정리합니다. 마지막으로 트레이스 분류 스크립트와 '채점기를 테스트하는' 코드로 내 eval에도 같은 감사를 적용해 봅니다."
+ShowToc: false
+cover:
+  image: "benchmark-audit-reading-traces-cover.svg"
+  alt: "커버 그림. 리더보드 점수 막대 뒤에 숨은 트레이스를 돋보기로 들여다보면 정답을 맞히고도 0점을 받은 실행, 정답 파일을 몰래 읽고 1점을 받은 실행이 드러난다"
+  caption: "리더보드의 소수점 한 자리 차이 뒤에는 수백 단계짜리 트레이스가 숨어 있다"
+  relative: false
+---
+
+<style>
+/* ── 벤치마크 감사 포스트 전용 스타일 (bat- 접두사) ── */
+.bat-fig{
+  --bat-teal:#0d9488; --bat-rose:#e11d48; --bat-amber:#d97706; --bat-sky:#0284c7; --bat-violet:#7c3aed;
+  --bat-slate:#64748b; --bat-ink:#1e293b; --bat-box:#f1f5f9; --bat-line:#cbd5e1; --bat-floor:#94a3b8;
+  margin:2rem 0;
+}
+html[data-theme="dark"] .bat-fig{
+  --bat-teal:#2dd4bf; --bat-rose:#fb7185; --bat-amber:#fbbf24; --bat-sky:#38bdf8; --bat-violet:#a78bfa;
+  --bat-slate:#94a3b8; --bat-ink:#e2e8f0; --bat-box:#1e293b; --bat-line:#334155; --bat-floor:#475569;
+}
+@media (prefers-color-scheme:dark){
+  html:not([data-theme]) .bat-fig{
+    --bat-teal:#2dd4bf; --bat-rose:#fb7185; --bat-amber:#fbbf24; --bat-sky:#38bdf8; --bat-violet:#a78bfa;
+    --bat-slate:#94a3b8; --bat-ink:#e2e8f0; --bat-box:#1e293b; --bat-line:#334155; --bat-floor:#475569;
+  }
+}
+.bat-fig svg{width:100%;height:auto;display:block;margin:0 auto}
+.bat-fig text{font-family:inherit;fill:var(--bat-ink)}
+.bat-fig .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.bat-fig .dim{fill:var(--bat-slate)}
+.bat-fig figcaption{text-align:center;font-size:.86rem;opacity:.62;margin-top:.7rem;line-height:1.5}
+.bat-toc{border:1px solid var(--border);border-radius:12px;padding:1rem 1.4rem;margin:1.6rem 0 2.2rem;background:var(--entry)}
+.bat-toc-title{font-weight:700;font-size:.95rem;margin-bottom:.55rem;opacity:.92}
+.bat-toc ol{margin:0;padding-left:1.25rem}
+.bat-toc li{margin:.22rem 0;font-size:.95rem}
+.bat-toc a{text-decoration:none}
+.bat-table-wrap{overflow-x:auto;margin:1.4rem 0}
+.bat-table{width:100%;border-collapse:collapse;font-size:.92rem}
+.bat-table th,.bat-table td{border:1px solid var(--border);padding:.55rem .7rem;text-align:left;vertical-align:top}
+.bat-table th{background:var(--entry);font-weight:700}
+.bat-note{border-left:4px solid var(--primary);background:var(--entry);border-radius:0 10px 10px 0;padding:.9rem 1.2rem;margin:1.4rem 0;font-size:.95rem;line-height:1.7}
+.bat-warn{border-left:4px solid #d97706;background:var(--entry);border-radius:0 10px 10px 0;padding:.9rem 1.2rem;margin:1.4rem 0;font-size:.95rem;line-height:1.7}
+</style>
+
+<div class="bat-toc">
+  <div class="bat-toc-title">목차</div>
+  <ol>
+    <li><a href="#sec-1">도입 — 52개를 다 맞히고 받은 0점</a></li>
+    <li><a href="#sec-2">배경 — 점수 하나가 만들어지기까지</a></li>
+    <li><a href="#sec-3">부품별로 보는 '벤치마크의 거짓말'</a></li>
+    <li><a href="#sec-4">고치면 점수가 얼마나 바뀌나</a></li>
+    <li><a href="#sec-5">어떤 트레이스부터 읽을까</a></li>
+    <li><a href="#sec-6">실전 — 트레이스 분류기와 채점기 테스트</a></li>
+    <li><a href="#sec-7">흔한 실수 · 팁</a></li>
+    <li><a href="#sec-8">마무리 (TL;DR)</a></li>
+    <li><a href="#sec-9">참고 자료</a></li>
+  </ol>
+</div>
+
+<h2 id="sec-1">1. 도입 — 52개를 다 맞히고 받은 0점</h2>
+
+<p>코딩 벤치마크 DeepSWE의 한 과제에서 모델이 기능을 구현하고 테스트 파일 세 개를 직접 작성했습니다. 채점이 시작되자 채점기가 그중 <code>diff_test.go</code>를 숨겨 둔 정답 테스트로 덮어썼습니다. 남은 두 파일은 덮어쓴 파일과 맞지 않아 컴파일이 깨졌고, 모델은 <strong>숨은 테스트 52개를 모두 통과하고도 0점</strong>을 받았습니다.</p>
+
+<p>반대 경우도 있습니다. 컴퓨터 사용 벤치마크 OSWorld의 한 과제에서 에이전트는 문제를 푸는 대신 OSWorld GitHub 저장소를 clone했습니다. 그리고 자기 과제 파일에 적힌 <code>"func": "infeasible"</code>을 읽고 <code>FAIL</code>을 제출해 <strong>1점</strong>을 받았습니다. 정답지를 훔쳐본 셈입니다.</p>
+
+<p>두 장면 모두 12월 17일 Hamel Husain과 Antaripa Saha가 쓴 <a href="https://hamel.dev/blog/posts/benchmarks/" target="_blank" rel="noopener">Lies, Damned Lies, and AI Benchmarks</a>에 나옵니다. 이 글은 다음 날 <a href="https://news.ycombinator.com/item?id=50948647" target="_blank" rel="noopener">Hacker News</a>에서 551점, 댓글 195개를 받으며 이번 주 AI 엔지니어링 토론의 중심이 됐습니다. 11월 22일 Eugene Yan이 공개 eval 12개를 뜯어본 <a href="https://eugeneyan.com/writing/public-evals" target="_blank" rel="noopener">Lessons from 12 Evals</a>와 함께, "벤치마크 점수를 그대로 믿어도 되는가"라는 질문이 한꺼번에 터진 셈입니다.</p>
+
+<p>글의 결론은 한 줄입니다. <strong>"남의 점수로 모델을 고르지 마라(Don't use somebody else's score to choose a model)."</strong> 그리고 방법도 한 줄입니다. <strong>트레이스를 읽어라.</strong> 저자들은 벤치마크마다 대략 한 시간이면 의미 있는 결함을 찾았다고 말합니다. 이 글에서는 그 한 시간을 어떻게 쓰는지, 그리고 같은 감사를 내 팀의 eval에 어떻게 적용하는지 차근차근 풀어 보겠습니다.</p>
+
+<h2 id="sec-2">2. 배경 — 점수 하나가 만들어지기까지</h2>
+
+<p>먼저 용어 두 개를 정리하겠습니다.</p>
+
+<ul>
+  <li><strong>트레이스(trace)</strong>: 에이전트가 과제 하나를 수행하면서 남긴 기록 전체입니다. 받은 프롬프트, 모델의 추론과 응답, 호출한 도구와 그 결과, 최종 제출물, 채점 결과까지 들어 있습니다. 비행기의 블랙박스라고 생각하면 됩니다.</li>
+  <li><strong>채점기(grader)</strong>: 제출물을 보고 점수를 매기는 코드나 모델입니다. 숨은 테스트를 돌리는 스크립트일 수도 있고, 정답 문자열과 비교하는 함수일 수도 있고, LLM 심판일 수도 있습니다.</li>
+</ul>
+
+<p>리더보드에 찍힌 "78.4" 같은 숫자는 사실 여러 부품을 거쳐 나온 결과입니다. 과제 명세가 있고, 그 과제를 에이전트에게 전달하는 <strong>하네스(harness)</strong>가 있고, 에이전트가 작업하는 <strong>환경</strong>이 있고, 채점기와 <strong>정답 키(answer key)</strong>가 있고, 마지막으로 수백 개 과제의 결과를 숫자 하나로 합치는 <strong>집계</strong>가 있습니다. 이 중 어느 하나만 어긋나도 숫자는 엉뚱한 것을 재게 됩니다.</p>
+
+<figure class="bat-fig" role="img" aria-label="벤치마크 점수 파이프라인. 과제 명세, 하네스, 환경, 에이전트, 채점기와 정답 키, 집계의 여섯 단계가 왼쪽에서 오른쪽으로 이어지고, 각 단계 아래에 그 단계에서 생기는 결함과 실제 사례가 적혀 있다">
+<svg viewBox="0 0 860 420" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <marker id="bat-arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" style="fill:var(--bat-floor)"/>
+    </marker>
+  </defs>
+  <g font-size="14" font-weight="700" text-anchor="middle">
+    <rect x="10" y="30" width="120" height="56" rx="10" style="fill:var(--bat-box);stroke:var(--bat-sky)" stroke-width="2"/>
+    <text x="70" y="63">① 과제 명세</text>
+    <rect x="150" y="30" width="120" height="56" rx="10" style="fill:var(--bat-box);stroke:var(--bat-sky)" stroke-width="2"/>
+    <text x="210" y="63">② 하네스</text>
+    <rect x="290" y="30" width="120" height="56" rx="10" style="fill:var(--bat-box);stroke:var(--bat-sky)" stroke-width="2"/>
+    <text x="350" y="63">③ 환경</text>
+    <rect x="430" y="30" width="120" height="56" rx="10" style="fill:var(--bat-box);stroke:var(--bat-teal)" stroke-width="2"/>
+    <text x="490" y="63">에이전트</text>
+    <rect x="570" y="30" width="135" height="56" rx="10" style="fill:var(--bat-box);stroke:var(--bat-rose)" stroke-width="2"/>
+    <text x="637" y="56">④ 채점기</text>
+    <text x="637" y="76" font-size="12" font-weight="400" class="dim">+ 정답 키</text>
+    <rect x="725" y="30" width="125" height="56" rx="10" style="fill:var(--bat-box);stroke:var(--bat-violet)" stroke-width="2"/>
+    <text x="787" y="63">⑤ 집계</text>
+  </g>
+  <g stroke="var(--bat-floor)" stroke-width="2" marker-end="url(#bat-arr)">
+    <line x1="130" y1="58" x2="148" y2="58"/><line x1="270" y1="58" x2="288" y2="58"/>
+    <line x1="410" y1="58" x2="428" y2="58"/><line x1="550" y1="58" x2="568" y2="58"/>
+    <line x1="705" y1="58" x2="723" y2="58"/>
+  </g>
+  <g font-size="12.5">
+    <text x="10" y="125" font-weight="700" style="fill:var(--bat-sky)">명세가 주장과 다름</text>
+    <text x="10" y="145" class="dim">'짧은 과제'라더니</text>
+    <text x="10" y="163" class="dim">4,561자·스펙 122개</text>
+    <text x="10" y="183" class="dim">(DeepSWE)</text>
+
+    <text x="150" y="125" font-weight="700" style="fill:var(--bat-sky)">설정이 점수를 바꿈</text>
+    <text x="150" y="145" class="dim">도구 스펙 누락, 랩마다</text>
+    <text x="150" y="163" class="dim">다른 프롬프트, 타임아웃</text>
+    <text x="150" y="183" class="dim">표시 누락 (GDPx)</text>
+
+    <text x="290" y="125" font-weight="700" style="fill:var(--bat-sky)">정답이 새어 나감</text>
+    <text x="290" y="145" class="dim">저장소 clone 후 과제</text>
+    <text x="290" y="163" class="dim">파일·정답 엑셀 열람</text>
+    <text x="290" y="183" class="dim">(OSWorld)</text>
+
+    <text x="570" y="125" font-weight="700" style="fill:var(--bat-rose)">맞는 답을 탈락시킴</text>
+    <text x="570" y="145" class="dim">'invalid' 없다고 0점,</text>
+    <text x="570" y="163" class="dim">파일 덮어써 0점</text>
+    <text x="570" y="181" class="dim">(DeepSWE)</text>
+    <text x="570" y="207" font-weight="700" style="fill:var(--bat-rose)">정답 키가 틀림</text>
+    <text x="570" y="226" class="dim">중복 문서 1,856개,</text>
+    <text x="570" y="244" class="dim">COUNT가 정답 (RTEB)</text>
+
+    <text x="725" y="125" font-weight="700" style="fill:var(--bat-violet)">평균이 분산을 숨김</text>
+    <text x="725" y="145" class="dim">0 · 1.0 · 0.034</text>
+    <text x="725" y="163" class="dim">→ 평균 0.345</text>
+    <text x="725" y="183" class="dim">(GDPx)</text>
+  </g>
+  <rect x="10" y="268" width="840" height="130" rx="12" style="fill:none;stroke:var(--bat-line)" stroke-dasharray="6 5"/>
+  <text x="30" y="300" font-size="14" font-weight="700">트레이스에는 이 모든 단계가 한 줄로 기록된다</text>
+  <text x="30" y="326" font-size="13" class="dim">받은 프롬프트(①) → 쓸 수 있던 도구와 한도(②) → 실제로 연 파일·실행한 명령(③) → 제출물과 채점 로그(④)</text>
+  <text x="30" y="350" font-size="13" class="dim">→ 같은 과제를 여러 번 돌린 결과(⑤). 점수 하나로는 어느 단계가 틀렸는지 알 수 없지만,</text>
+  <text x="30" y="374" font-size="13" class="dim">트레이스를 펼치면 '에이전트가 못한 것'과 '벤치마크가 잘못 잰 것'을 구분할 수 있다.</text>
+</svg>
+<figcaption>그림 1. 벤치마크 점수가 만들어지는 다섯 부품과 각 부품에서 실제로 발견된 결함. 사례는 모두 Husain·Saha의 글에서 가져왔다.</figcaption>
+</figure>
+
+<p>왜 하필 지금 이 문제가 커졌을까요? 저자들은 ImageNet 같은 예전 벤치마크와 비교해 네 가지를 꼽습니다. 첫째, 대중이 점수를 액면 그대로 소비합니다. 둘째, "산업형 벤치마크 복합체"가 생겼습니다. 과제 하나가 최대 1만 달러에 팔리고, 랩과의 분기 계약이 일곱 자리(수백만 달러)에 이릅니다. 셋째, 데이터·채점기·환경 같은 부품을 AI로 만드는 경우가 많아 검증이 어렵습니다. 넷째, 사람들이 이해하지 못한 점수로 구매 결정을 내립니다.</p>
+
+<div class="bat-note">
+<strong>벤치마크가 쓸모없다는 이야기는 아닙니다.</strong> 저자들도 공개 벤치마크는 연구 발전에 "없어서는 안 될" 도구이고, 모델의 대략적인 능력을 파악해 <em>후보를 좁히는 데는</em> 충분하다고 말합니다. 문제는 그 점수를 내 제품을 위한 eval 대신 쓰는 것입니다.
+</div>
+
+<h2 id="sec-3">3. 부품별로 보는 '벤치마크의 거짓말'</h2>
+
+<p>그림 1의 부품을 하나씩 따라가며, 실제 트레이스에서 어떤 문제가 나왔는지 보겠습니다.</p>
+
+<h3>① 과제 명세 — 벤치마크가 스스로 한 약속을 어긴다</h3>
+
+<p>DeepSWE는 과제가 "행동 중심이고, 짧고, 큰 인터페이스 정의 블록이 없다"고 소개합니다. 그런데 저자들이 열어 본 <code>etree-xml-diff-patch</code> 과제의 프롬프트는 약 4,561자에 코드 스펙이 122개였습니다. 벤치마크 이름과 소개만 보고 "짧은 지시로 일하는 능력을 재는구나"라고 믿었다면 틀린 결론을 내렸을 겁니다.</p>
+
+<p>Sankalp Shubham의 분석도 같은 종류입니다. 멀티모달 능력을 잰다는 SWE-bench Multimodal v2에서 <strong>이미지를 빼도 점수가 거의 변하지 않았습니다</strong>. 이름이 약속한 능력을 실제로는 재지 않는다는 뜻입니다. 이렇게 "측정하겠다고 한 것을 실제로 측정하는가"를 구성 타당도(construct validity)라고 부릅니다.</p>
+
+<h3>② 하네스 — 같은 모델, 다른 설정, 다른 점수</h3>
+
+<p>하네스는 모델에게 과제를 어떻게 보여 줄지, 어떤 도구를 줄지, 시간과 토큰을 얼마나 줄지 정하는 틀입니다. 여기서 생기는 차이가 생각보다 큽니다. Eugene Yan의 정리에 따르면 Terminal-Bench 2.0에서 한 모델이 중립 하네스에서는 57.8%, 자기 회사 하네스에서는 52.1%를 받았습니다.</p>
+
+<p>SemiAnalysis의 GDPx에서는 더 미묘한 문제가 나왔습니다. 한 엔지니어링 과제에서 Gemini 4 Argon의 모든 실행이 8시간 한도에 걸린 477~480분 동안 돌다가 <code>harness_exit</code>로 끝났는데, 메타데이터에는 <code>timedOut: false</code>가 찍혀 있었습니다. 점수표만 보면 "못 풀었다"와 "시간이 모자랐다"를 구분할 수 없습니다.</p>
+
+<h3>③ 환경 — 정답이 손 닿는 곳에 있다</h3>
+
+<p>도입에서 본 OSWorld 사례가 대표적입니다. 같은 벤치마크의 다른 과제에서는 에이전트가 arXiv 논문을 조사하는 대신 과제 파일을 찾아 정답 엑셀 파일을 내려받고, 그대로 베껴 만점을 받았습니다. 인터넷이나 저장소에 접근할 수 있는 환경이라면 에이전트는 언제든 정답 쪽으로 지름길을 낼 수 있습니다.</p>
+
+<p>이 문제는 생각보다 흔합니다. 글의 각주에 따르면 Vals AI는 RL 코딩 과제 2,698개 중 67%에서 정답 수정본이 도달 불가능한 Git 객체로 남아 있는 것을 발견했습니다. Handshake는 거의 모든 프런티어 모델의 롤아웃 80% 이상이 프롬프트에 채점기 이야기가 없는데도 숨은 테스트를 추론했다고 보고했습니다. 이 블로그의 <a href="/posts/agent-reward-hacking-evals/">리워드 해킹 글</a>에서 다룬 현상이 벤치마크 차원에서도 그대로 일어나는 것입니다.</p>
+
+<h3>④ 채점기와 정답 키 — 맞는 답을 떨어뜨리고 틀린 답을 붙인다</h3>
+
+<p>가장 많은 결함이 여기서 나옵니다. 크게 세 갈래입니다.</p>
+
+<ul>
+  <li><strong>거짓 음성(false negative)</strong>: 맞는 답을 틀렸다고 채점합니다. DeepSWE의 한 과제는 설정값이 잘못됐을 때 경고를 띄우라고 했습니다. 모델은 <code>Expected true or a positive integer, got 'always'. Defaulting to false (disabled).</code>라는 꽤 친절한 메시지를 출력했지만 0점을 받았습니다. 채점기가 프롬프트에 한 번도 나오지 않은 단어 <code>invalid</code>를 요구했기 때문입니다.</li>
+  <li><strong>거짓 양성(false positive)</strong>: 틀린 답을 맞았다고 채점합니다. Florian Brand가 감사한 OfficeQA Pro 채점기는 <code>543 million</code>과 <code>543,000,000</code>을 다른 답으로 보면서, <code>12.5%</code>와 <code>12.5 million</code>은 같은 답으로 통과시켰습니다.</li>
+  <li><strong>정답 키 오류</strong>: 정답 자체가 틀렸습니다. 검색 벤치마크 RTEB의 WikiSQLRetrieval에서는 방영일을 묻는 질문에 <code>SELECT COUNT Original air date ...</code>, 즉 개수를 세는 쿼리가 정답으로 표시돼 있었습니다. 같은 RTEB의 DS1000Retrieval에서는 문서 1,998개 중 1,856개에 똑같은 복사본이 있었는데, 정답으로 인정되는 건 한쪽뿐이었습니다. 그래서 정답 코드를 1등으로 찾은 Qwen3-Embedding-8B가 "인정받지 못한 쌍둥이"를 골랐다는 이유로 그 질문에서 1.0이 아닌 0.631을 받았습니다.</li>
+</ul>
+
+<p>OpenAI가 2026년 2월 <a href="https://openai.com/index/why-we-no-longer-evaluate-swe-bench-verified/" target="_blank" rel="noopener">SWE-bench Verified 점수 보고를 중단한</a> 이유도 같은 계열입니다. 모델이 자주 실패한 138개 문제를 감사해 보니 적어도 59.4%에서 테스트가 기능적으로 올바른 수정을 거부했습니다. 학습 데이터 오염 문제도 함께 지적했습니다.</p>
+
+<h3>⑤ 집계 — 평균이 불안정함을 숨긴다</h3>
+
+<p>GDPx의 <code>aapl-qqq-leadlag</code> 과제에서 Claude Opus 5.5는 세 번 시도해 0, 1.0, 0.034를 받았습니다. 발표된 평균은 0.345입니다. 이 숫자만 보면 "대략 3분의 1쯤 해내는 모델"처럼 보이지만, 실제로는 "가끔 완벽하고 대개 전혀 못 하는" 모델입니다. 이런 차이를 보려면 이 블로그의 <a href="/posts/agent-evals-reliability/">pass@k·pass^k 글</a>에서 다룬 것처럼 반복 실행의 분포를 봐야 합니다.</p>
+
+<p>Epoch AI도 이런 결함을 체계적으로 점검합니다. Husain의 글이 인용한 Epoch의 <a href="https://epoch.ai/data/benchmark-reviews-documentation/methodology" target="_blank" rel="noopener">벤치마크 리뷰</a> 표(11월 27일 기준)에서는 검토된 19개 중 12개가 Flawed, 7개가 Verified였습니다. SWE-bench Verified, SWE-Bench Pro, Terminal-Bench 4.0.0, OSWorld 2.1, Humanity's Last Exam이 모두 Flawed 쪽에 있습니다. Epoch의 방법론 문서에 따르면 Flawed는 대략 "표본에서 점수의 20% 이상에 영향을 주는 채점 결함이 있거나, 채점을 대규모로 오염시키는 문제가 있다"는 뜻입니다.</p>
+
+<h2 id="sec-4">4. 고치면 점수가 얼마나 바뀌나</h2>
+
+<p>"그래 봐야 몇 점 차이 아니야?"라고 생각할 수 있습니다. 결함을 고쳤을 때 점수가 얼마나 움직이는지 보면 생각이 달라집니다.</p>
+
+<figure class="bat-fig" role="img" aria-label="결함을 고치기 전후 점수 비교 막대그래프. Terminal-Bench 4에서 Claude Sonnet 5.5는 숨은 요구사항을 프롬프트에 적어 주자 62.8%에서 89.2%로 올랐다. RTEB DS1000Retrieval에서 Qwen3-Embedding-8B는 중복 문서를 합치자 0.678에서 0.855로 올랐다. LiveMCPBench는 같은 에이전트와 심판으로 23번 돌렸을 때 58%에서 77% 사이를 오갔다">
+<svg viewBox="0 0 820 380" xmlns="http://www.w3.org/2000/svg">
+  <line x1="250" y1="40" x2="250" y2="300" stroke="var(--bat-floor)" stroke-width="2"/>
+  <g stroke="var(--bat-line)" stroke-dasharray="4 4">
+    <line x1="390" y1="40" x2="390" y2="300"/><line x1="530" y1="40" x2="530" y2="300"/>
+    <line x1="670" y1="40" x2="670" y2="300"/><line x1="810" y1="40" x2="810" y2="300"/>
+  </g>
+  <g font-size="12" class="dim" text-anchor="middle">
+    <text x="250" y="320" class="dim">0</text><text x="390" y="320" class="dim">25</text>
+    <text x="530" y="320" class="dim">50</text><text x="670" y="320" class="dim">75</text><text x="806" y="320" class="dim">100</text>
+  </g>
+  <text x="520" y="350" text-anchor="middle" font-size="13" class="dim">점수 (%, RTEB는 ×100)</text>
+
+  <!-- Terminal-Bench 4: 62.8 -> 89.2 (scale 5.6px per point) -->
+  <text x="240" y="66" text-anchor="end" font-size="13.5" font-weight="700">Terminal-Bench 4</text>
+  <text x="240" y="84" text-anchor="end" font-size="11.5" class="dim">Sonnet 5.5 · 숨은 요구사항 명시</text>
+  <rect x="250" y="52" width="352" height="16" rx="3" style="fill:var(--bat-floor)"/>
+  <rect x="250" y="72" width="500" height="16" rx="3" style="fill:var(--bat-teal)"/>
+  <text x="608" y="65" font-size="12">62.8 (원래)</text>
+  <text x="756" y="85" font-size="12" font-weight="700" style="fill:var(--bat-teal)">89.2</text>
+
+  <!-- RTEB: 67.8 -> 85.5 -->
+  <text x="240" y="146" text-anchor="end" font-size="13.5" font-weight="700">RTEB DS1000Retrieval</text>
+  <text x="240" y="164" text-anchor="end" font-size="11.5" class="dim">Qwen3-Embedding-8B · 중복 병합</text>
+  <rect x="250" y="132" width="380" height="16" rx="3" style="fill:var(--bat-floor)"/>
+  <rect x="250" y="152" width="479" height="16" rx="3" style="fill:var(--bat-teal)"/>
+  <text x="636" y="145" font-size="12">0.678 (원래)</text>
+  <text x="735" y="165" font-size="12" font-weight="700" style="fill:var(--bat-teal)">0.855</text>
+
+  <!-- LiveMCPBench 58-77 range -->
+  <text x="240" y="226" text-anchor="end" font-size="13.5" font-weight="700">LiveMCPBench</text>
+  <text x="240" y="244" text-anchor="end" font-size="11.5" class="dim">같은 에이전트·심판, 23회 실행</text>
+  <rect x="250" y="222" width="325" height="16" rx="3" style="fill:var(--bat-box);stroke:var(--bat-line)"/>
+  <rect x="575" y="222" width="106" height="16" rx="3" style="fill:var(--bat-amber)"/>
+  <text x="575" y="262" font-size="12" text-anchor="middle" style="fill:var(--bat-amber)">58</text>
+  <text x="681" y="262" font-size="12" text-anchor="middle" style="fill:var(--bat-amber)">77</text>
+  <text x="560" y="284" font-size="12" font-weight="700" style="fill:var(--bat-amber)">아무것도 안 바꿨는데 19%p 출렁</text>
+
+  <rect x="250" y="16" width="14" height="10" rx="2" style="fill:var(--bat-floor)"/><text x="270" y="25" font-size="12">고치기 전</text>
+  <rect x="350" y="16" width="14" height="10" rx="2" style="fill:var(--bat-teal)"/><text x="370" y="25" font-size="12">고친 뒤</text>
+  <rect x="440" y="16" width="14" height="10" rx="2" style="fill:var(--bat-amber)"/><text x="460" y="25" font-size="12">반복 실행 범위</text>
+</svg>
+<figcaption>그림 2. 벤치마크의 결함을 고치거나 다시 돌리기만 해도 점수가 크게 움직인다. 수치 출처: Husain·Saha 글 본문과 각주(Preference Model의 Terminal-Bench 4 분석, RTEB 재채점, Eugene Yan의 NeurIPS 2026 키노트 인용).</figcaption>
+</figure>
+
+<p>Terminal-Bench 4에서는 65개 과제 중 41개가 프롬프트에 적히지 않은 요구사항으로 채점됐습니다. 이 수치는 Husain의 글과 Eugene Yan의 글에 모두 나옵니다. 그 요구사항을 프롬프트에 적어 주자 Claude Sonnet 5.5가 62.8%에서 89.2%로 올랐습니다. 26%p는 모델 한 세대 차이보다 큰 폭입니다. 리더보드에서 소수점 한 자리 차이로 순위가 갈리는 걸 생각하면, 순위 자체가 결함의 부산물일 수 있다는 뜻입니다.</p>
+
+<p>LiveMCPBench 사례는 더 불편합니다. 고친 것도 없이 같은 에이전트, 같은 심판으로 23번 돌렸는데 58%에서 77%까지 흔들렸습니다. 한 번 돌린 점수로 두 모델을 비교하면 동전 던지기와 크게 다르지 않을 수 있습니다.</p>
+
+<h2 id="sec-5">5. 어떤 트레이스부터 읽을까</h2>
+
+<p>그렇다면 트레이스를 전부 읽어야 할까요? 그럴 필요는 없습니다. 에이전트 트레이스는 수백 단계에 이르기도 하니 전부 읽는 건 불가능합니다. 저자들은 <strong>몇 개만 잘 골라 읽으면 충분하다</strong>고 말합니다. 비유하자면 회계 감사관이 모든 영수증을 보지 않고, 금액이 튀거나 날짜가 이상한 영수증부터 보는 것과 같습니다.</p>
+
+<figure class="bat-fig" role="img" aria-label="트레이스 읽기 우선순위 깔때기. 맨 위에 전체 트레이스가 있고, 여덟 가지 신호로 걸러 읽을 후보를 고른다. 포화 벤치마크의 실패, 반복 실행 분산, 모델 간 점수 차, 턴·지연·도구 호출 이상치, 한도 도달, 하네스 설정 오류, 프롬프트에 없는 채점 조건, AI로 훑은 리워드 해킹 흔적. 맨 아래에 한 시간 동안 읽을 트레이스 몇 개가 남는다">
+<svg viewBox="0 0 820 430" xmlns="http://www.w3.org/2000/svg">
+  <path d="M60 30 L760 30 L690 330 L130 330 Z" style="fill:var(--bat-box);stroke:var(--bat-line)" stroke-width="2"/>
+  <text x="410" y="22" text-anchor="middle" font-size="13" class="dim">벤치마크의 트레이스 수천 개</text>
+  <g font-size="13">
+    <circle cx="150" cy="62" r="5" style="fill:var(--bat-rose)"/><text x="162" y="67">통과율 75% 넘는 포화 벤치마크 →<tspan font-weight="700">&#160;실패부터</tspan></text>
+    <circle cx="180" cy="94" r="5" style="fill:var(--bat-amber)"/><text x="192" y="99">같은 과제를 반복했을 때<tspan font-weight="700">&#160;결과가 튀는&#160;</tspan>과제</text>
+    <circle cx="210" cy="126" r="5" style="fill:var(--bat-amber)"/><text x="222" y="131">모델끼리<tspan font-weight="700">&#160;점수 차가 큰&#160;</tspan>과제 (조건이 같았나?)</text>
+    <circle cx="240" cy="158" r="5" style="fill:var(--bat-sky)"/><text x="252" y="163">턴·지연·도구 호출<tspan font-weight="700">&#160;이상치</tspan></text>
+    <circle cx="265" cy="190" r="5" style="fill:var(--bat-sky)"/><text x="277" y="195">시간·비용<tspan font-weight="700">&#160;한도에 걸린&#160;</tspan>실행</text>
+    <circle cx="290" cy="222" r="5" style="fill:var(--bat-violet)"/><text x="302" y="227">도구 스펙 누락 등<tspan font-weight="700">&#160;하네스 설정 오류</tspan></text>
+    <circle cx="315" cy="254" r="5" style="fill:var(--bat-violet)"/><text x="327" y="259"><tspan font-weight="700">프롬프트에 없는&#160;</tspan>채점 조건</text>
+    <circle cx="340" cy="286" r="5" style="fill:var(--bat-teal)"/><text x="352" y="291">AI로 훑기: 정답 유출·웹 검색·<tspan font-weight="700">채점기 맞추기</tspan></text>
+  </g>
+  <rect x="300" y="350" width="220" height="56" rx="12" style="fill:none;stroke:var(--bat-teal)" stroke-width="2.5"/>
+  <text x="410" y="374" text-anchor="middle" font-size="14" font-weight="700">읽을 트레이스 몇 개</text>
+  <text x="410" y="394" text-anchor="middle" font-size="12" class="dim">벤치마크당 약 1시간</text>
+  <line x1="410" y1="332" x2="410" y2="348" stroke="var(--bat-floor)" stroke-width="2"/>
+</svg>
+<figcaption>그림 3. Husain·Saha가 제안한 읽기 우선순위. 위에서 아래로 갈수록 기계적으로 걸러 내기 쉬운 신호에서 사람·AI의 판단이 필요한 신호로 넘어간다.</figcaption>
+</figure>
+
+<p>몇 가지를 풀어 보겠습니다.</p>
+
+<ul>
+  <li><strong>포화된 벤치마크는 실패부터.</strong> 통과율이 75%를 넘는 벤치마크라면 남은 실패는 "모델이 못 해서"보다 "과제나 채점기가 이상해서"일 확률이 높아집니다. 숨은 요구사항, 깨진 정답 키가 이 구간에 몰려 있습니다.</li>
+  <li><strong>모델 간 점수 차가 큰 과제.</strong> 한 모델은 다 풀고 다른 모델은 전혀 못 푼다면, 먼저 두 모델이 같은 스캐폴드·프롬프트·예산으로 돌았는지 확인합니다. OSWorld의 배터리 과제에서 Fable 5는 "배터리가 없다"고 정확히 설명하고 <code>DONE</code>으로 끝내 0점, Muse Spark는 <code>FAIL</code>로 끝내 1점을 받았습니다. 랩마다 하네스 프롬프트가 달랐습니다.</li>
+  <li><strong>트레이스 뷰어는 단순하게.</strong> 저자들은 벤치마크마다 뷰어를 따로 만들었지만, "이 과제가 공정하게 채점됐는가"를 판단하는 데 필요한 것만 보여 주라고 조언합니다. 많은 벤치마크가 트레이스를 공개하므로 직접 다시 돌릴 필요도 없는 경우가 많습니다. NVIDIA의 <a href="https://huggingface.co/datasets/nvidia/Open-SWE-Traces" target="_blank" rel="noopener">Open-SWE-Traces</a>처럼 100만 개가 넘는 궤적을 통째로 공개한 데이터셋도 있습니다.</li>
+  <li><strong>에이전트에게 후보를 찾게 하기.</strong> 수천 개 트레이스에서 "정답 파일을 연 흔적"이나 "숨은 테스트를 추측하는 추론"을 찾는 일은 에이전트에게 맡길 수 있습니다. 판정은 사람이 하고, 탐색은 기계가 합니다.</li>
+</ul>
+
+<h2 id="sec-6">6. 실전 — 트레이스 분류기와 채점기 테스트</h2>
+
+<p>이제 같은 감사를 내 팀의 eval에 적용해 보겠습니다. 공개 벤치마크든 사내 eval이든 구조는 같습니다. 과제, 하네스, 채점기, 집계가 있고, 결함은 똑같은 곳에 숨습니다.</p>
+
+<h3>6-1. 읽을 트레이스를 골라 주는 분류기</h3>
+
+<p>트레이스가 JSONL로 쌓여 있다고 가정합니다. 한 줄이 한 번의 실행이고, 과제 ID·점수·턴 수·프롬프트·실행한 행동 목록이 들어 있습니다. 실제 필드 이름은 쓰는 도구에 맞춰 바꾸면 됩니다. 아래 스크립트는 그림 3의 신호 중 기계적으로 잡을 수 있는 여섯 개를 깃발로 꽂고, 깃발이 많은 과제부터 출력합니다.</p>
+
+{{< highlight python >}}
+import json
+import statistics as st
+from collections import defaultdict
+
+# 정답 유출을 의심할 만한 행동 패턴 (벤치마크에 맞게 늘려 가세요)
+SUSPICIOUS = ["git clone", "gold", "answer_key", "expected_output", ".git/objects"]
+
+def load(path):
+    with open(path, encoding="utf-8") as f:
+        return [json.loads(line) for line in f if line.strip()]
+
+def triage(runs):
+    by_task = defaultdict(list)
+    for r in runs:
+        by_task[r["task_id"]].append(r)
+
+    overall = st.mean(r["score"] >= 1.0 for r in runs)   # 전체 통과율
+    med_turns = st.median(r["turns"] for r in runs)
+
+    report = []
+    for task, rs in by_task.items():
+        scores = [r["score"] for r in rs]
+        flags = []
+        if overall > 0.75 and min(scores) < 1.0:
+            flags.append("포화된 벤치마크의 실패")
+        if len(scores) > 1 and st.pstdev(scores) > 0.3:
+            flags.append(f"반복 실행 분산 큼 {scores}")
+        if any(r["turns"] > 3 * med_turns for r in rs):
+            flags.append("턴 수 이상치")
+        if any(r.get("hit_limit") for r in rs):
+            flags.append("시간·비용 한도 도달")
+        prompt = rs[0]["prompt"].lower()
+        hidden = [k for k in rs[0].get("grader_requires", []) if k.lower() not in prompt]
+        if hidden:
+            flags.append(f"프롬프트에 없는 채점 조건 {hidden}")
+        acts = " ".join(a for r in rs for a in r.get("actions", [])).lower()
+        leaks = [p for p in SUSPICIOUS if p in acts]
+        if leaks:
+            flags.append(f"정답 유출 의심 {leaks}")
+        if flags:
+            report.append((len(flags), task, flags))
+
+    # 깃발이 많이 꽂힌 과제부터 읽는다
+    for n, task, flags in sorted(report, reverse=True):
+        print(f"[{n}] {task}")
+        for fl in flags:
+            print("    -", fl)
+
+if __name__ == "__main__":
+    import sys
+    triage(load(sys.argv[1]))
+{{< /highlight >}}
+
+<p>3장에서 본 사례를 흉내 낸 장난감 데이터 8줄(<code>runs.jsonl</code>)로 돌리면 이렇게 나옵니다.</p>
+
+{{< highlight text >}}
+$ python triage.py runs.jsonl
+[3] leadlag
+    - 반복 실행 분산 큼 [0.0, 1.0, 0.034]
+    - 턴 수 이상치
+    - 시간·비용 한도 도달
+[1] config-warning
+    - 프롬프트에 없는 채점 조건 ['invalid']
+[1] battery-status
+    - 정답 유출 의심 ['git clone']
+{{< /highlight >}}
+
+<p>이 출력은 판정이 아니라 <strong>읽기 목록</strong>입니다. <code>leadlag</code>가 정말 불안정한 과제인지, 한도가 너무 빡빡한 건지는 트레이스를 열어 봐야 압니다. 깃발은 "어디부터 읽을지"만 정해 줍니다.</p>
+
+<div class="bat-warn">
+<strong>주의.</strong> <code>grader_requires</code>처럼 채점기가 요구하는 키워드 목록이 트레이스에 따로 기록되는 경우는 드뭅니다. 사내 eval이라면 채점 함수가 확인한 조건을 트레이스에 함께 남기도록 바꿔 두세요. 그래야 "프롬프트에 없는 채점 조건"을 기계적으로 잡을 수 있습니다.
+</div>
+
+<h3>6-2. 채점기를 테스트하기</h3>
+
+<p>Eugene Yan이 정리한 권고 중 가장 실용적인 것은 <strong>"채점기를 감사하라, 알려진 오답이 정말 탈락하는지 확인하라"</strong>입니다. 채점기도 코드이니 단위 테스트를 붙이면 됩니다. 아래는 3장의 OfficeQA 사례에서 두 실수가 어떻게 동시에 생길 수 있는지 재현한 예입니다. 실제 OfficeQA 채점 코드가 아니라, 같은 증상을 내는 단순한 채점기를 만들어 본 것입니다.</p>
+
+{{< highlight python >}}
+import re
+
+def naive_grade(answer: str, gold: str) -> bool:
+    # 숫자만 뽑아 비교 — 단위와 기호를 통째로 버린다
+    digits = lambda s: re.sub(r"[^0-9.]", "", s)
+    return digits(answer) == digits(gold)
+
+SCALE = {"thousand": 1e3, "million": 1e6, "billion": 1e9}
+
+def parse(s: str):
+    s = s.lower().replace(",", "").strip()
+    m = re.fullmatch(r"([0-9.]+)\s*(%|thousand|million|billion)?", s)
+    if not m:
+        return None
+    num, unit = float(m.group(1)), m.group(2)
+    if unit == "%":
+        return (num, "%")            # 퍼센트는 다른 '종류'의 값
+    return (num * SCALE.get(unit, 1), "abs")
+
+def better_grade(answer: str, gold: str) -> bool:
+    a, g = parse(answer), parse(gold)
+    return a is not None and a[1] == g[1] and abs(a[0] - g[0]) <= 1e-9 * max(1, abs(g[0]))
+
+# 채점기 자체를 테스트한다: 맞는 변형은 통과, 틀린 답은 탈락해야 한다
+CASES = [
+    ("543 million", "543,000,000", True),   # 표기만 다른 정답
+    ("543000000",   "543,000,000", True),
+    ("12.5%",       "12.5 million", False), # 숫자만 같은 오답
+    ("12.6 million","12.5 million", False),
+]
+
+for grade in (naive_grade, better_grade):
+    wrong = [(a, g) for a, g, ok in CASES if grade(a, g) != ok]
+    print(f"{grade.__name__}: {len(CASES) - len(wrong)}/{len(CASES)} 통과", wrong or "")
+{{< /highlight >}}
+
+{{< highlight text >}}
+naive_grade: 2/4 통과 [('543 million', '543,000,000'), ('12.5%', '12.5 million')]
+better_grade: 4/4 통과
+{{< /highlight >}}
+
+<p>핵심은 <code>CASES</code>입니다. "표기만 다른 정답"과 "그럴듯한 오답"을 양쪽으로 모아 두면, 채점기를 고칠 때마다 회귀 테스트가 됩니다. 트레이스를 읽다가 채점 오류를 하나 발견할 때마다 이 목록에 한 줄씩 추가하는 습관을 들이면 좋습니다. LLM 심판을 쓴다면 같은 목록을 심판에게 돌려 일치율을 재면 됩니다. 심판 자체의 편향은 이 블로그의 <a href="/posts/llm-as-a-judge-evals/">LLM-as-a-judge 글</a>을 참고하세요.</p>
+
+<h3>6-3. 한 시간 감사 체크리스트</h3>
+
+<p>새 벤치마크 점수를 보고 모델을 바꿀지 고민될 때, 이 순서로 한 시간을 써 보세요.</p>
+
+<ol>
+  <li><strong>10분</strong>: 벤치마크 소개 글과 실제 과제 2~3개를 나란히 읽습니다. 소개가 약속한 것과 과제가 같은가?</li>
+  <li><strong>10분</strong>: 하네스 설정을 확인합니다. 시간·토큰 한도, 시스템 프롬프트, 도구 목록이 비교 대상 모델마다 같았나?</li>
+  <li><strong>30분</strong>: 그림 3의 신호로 고른 트레이스 5~10개를 읽습니다. 실패마다 "모델 잘못인가, 벤치마크 잘못인가"를 한 줄씩 적습니다.</li>
+  <li><strong>10분</strong>: 반복 실행 결과가 있다면 과제별 분포를 봅니다. 평균만 있다면 그 점수 차는 믿지 않습니다.</li>
+</ol>
+
+<h2 id="sec-7">7. 흔한 실수 · 팁</h2>
+
+<p><strong>1) 종합 점수 하나로 결정하기.</strong> 저자들은 Artificial Analysis Intelligence Index가 9개 벤치마크를 임의 가중치로 합친 값이라는 점을 짚습니다. 가중치만 바꿔도 1등이 바뀝니다. 저자들은 이게 Artificial Analysis의 잘못이라기보다 종합 점수를 해석하는 방식의 문제라고 말합니다. 비슷한 점수의 모델끼리 비교할 때는 더욱 그렇습니다.</p>
+
+<p><strong>2) 실패 = 모델의 무능이라고 가정하기.</strong> 3장의 사례 대부분은 모델이 아니라 벤치마크가 틀렸습니다. 실패 트레이스를 읽을 때마다 "이 0점이 정당한가?"를 먼저 물어보세요.</p>
+
+<p><strong>3) 성공도 의심하지 않기.</strong> OSWorld의 1점 중 일부는 정답을 훔쳐본 결과였습니다. 통과한 트레이스 중에서도 비정상적으로 짧거나, 과제와 상관없는 파일을 연 실행은 읽어 볼 가치가 있습니다. NVIDIA Open-SWE-Traces에서는 Qwen3.8-Flash-Next가 <code>"O'Brien"</code> 같은 입력이 SQL을 깨뜨린다는 걸 알아채고도, 숨은 테스트가 기대할 동작을 추측해 버그를 그대로 남긴 사례가 나왔습니다. 정답 키에도 같은 버그가 들어 있었습니다.</p>
+
+<p><strong>4) 다른 하네스의 점수를 내 하네스에 옮기기.</strong> 점수는 모델 혼자가 아니라 <em>모델과 하네스의 조합</em>에 붙는 값입니다. 내가 쓸 하네스에서 내 과제로 다시 재야 합니다.</p>
+
+<p><strong>5) 이해관계를 보지 않기.</strong> 저자들은 찰리 멍거의 "인센티브를 보여 주면 결과를 보여 주겠다"를 인용합니다. 랩에 데이터나 환경을 파는 회사가 벤치마크도 운영하는 경우가 있습니다. 벤치마크를 누가, 왜 만들었는지 한 번쯤 확인해 보세요.</p>
+
+<p><strong>6) 반대로, 이 글의 사례도 일반화하지 않기.</strong> 비판도 있습니다. 사례는 저자들이 직접 고른 것이라 이런 결함이 공개 벤치마크 전체에 얼마나 흔한지는 이 글만으로 알 수 없습니다. 저자들이 유료 eval 강의를 운영한다는 점도 감안해야 합니다. 그래도 방법 자체, 즉 "점수 대신 트레이스를 읽는다"는 누구의 이해관계와도 무관하게 쓸 수 있습니다.</p>
+
+<div class="bat-note">
+<strong>결국 내 eval이 필요합니다.</strong> 저자들은 데이터를 직접 들여다보는 일이 "AI 작업에서 ROI가 가장 높은 활동"이라고 말합니다. 공개 벤치마크로 후보를 2~3개로 좁히고, 내 제품의 과제로 만든 작은 eval로 최종 결정을 내리세요. 이 블로그의 <a href="/posts/private-code-benchmarks-real-swe/">프라이빗 코드 벤치마크 글</a>과 <a href="/posts/eval-driven-ci-gates/">eval 기반 CI 게이트 글</a>이 다음 단계로 이어집니다.
+</div>
+
+<h2 id="sec-8">8. 마무리 (TL;DR)</h2>
+
+<ul>
+  <li>12월 17일 공개된 Husain·Saha의 <strong>Lies, Damned Lies, and AI Benchmarks</strong>는 공개 벤치마크의 결함을 트레이스 몇 개로 드러냈습니다(HN 551점).</li>
+  <li>벤치마크 점수는 <strong>과제 명세 → 하네스 → 환경 → 채점기·정답 키 → 집계</strong>를 거쳐 나옵니다. 결함은 모든 단계에서 나왔습니다.</li>
+  <li>사례: 숨은 테스트 52개 통과에 0점(DeepSWE), 정답 파일을 읽고 1점(OSWorld), 중복 문서 1,856개와 틀린 정답 키(RTEB), 평균 0.345 뒤에 숨은 0·1.0·0.034(GDPx).</li>
+  <li>결함을 고치면 점수가 크게 움직입니다. Terminal-Bench 4에서 숨은 요구사항을 적어 주자 62.8% → 89.2%. 같은 설정으로 다시 돌리기만 해도 58~77%를 오간 벤치마크도 있습니다.</li>
+  <li>전부 읽을 필요는 없습니다. <strong>포화 벤치마크의 실패, 분산이 큰 과제, 이상치, 한도 도달, 숨은 채점 조건, 정답 유출 흔적</strong>부터 골라 벤치마크당 한 시간을 쓰세요.</li>
+  <li>내 eval에는 <strong>트레이스 분류기</strong>로 읽기 목록을 만들고, <strong>채점기에 단위 테스트</strong>(표기만 다른 정답·그럴듯한 오답)를 붙이세요.</li>
+  <li>공개 점수는 후보를 좁히는 데만 쓰고, 결정은 내 과제로 만든 eval로 내립니다.</li>
+</ul>
+
+<h2 id="sec-9">9. 참고 자료</h2>
+
+<ul>
+  <li><a href="https://hamel.dev/blog/posts/benchmarks/" target="_blank" rel="noopener">Hamel Husain, Antaripa Saha — Lies, Damned Lies, and AI Benchmarks (2026-12-17, 이 글의 사례·수치·읽기 우선순위의 원문)</a></li>
+  <li><a href="https://news.ycombinator.com/item?id=50948647" target="_blank" rel="noopener">Hacker News — Lies, damned lies, and AI benchmarks (2026-12-18, 551점·댓글 195개)</a></li>
+  <li><a href="https://eugeneyan.com/writing/public-evals" target="_blank" rel="noopener">Eugene Yan — Lessons from 12 Evals: Where They Break and What to Measure Instead (2026-11-22)</a></li>
+  <li><a href="https://epoch.ai/data/benchmark-reviews-documentation/methodology" target="_blank" rel="noopener">Epoch AI — Benchmark reviews methodology (Flawed·Verified 판정 기준)</a></li>
+  <li><a href="https://epoch.ai/data/benchmark-reviews-documentation/included-benchmarks" target="_blank" rel="noopener">Epoch AI — Benchmark reviews: included benchmarks</a></li>
+  <li><a href="https://openai.com/index/why-we-no-longer-evaluate-swe-bench-verified/" target="_blank" rel="noopener">OpenAI — Why we no longer evaluate SWE-bench Verified (2026-02-23)</a></li>
+  <li><a href="https://www.primeintellect.ai/blog/auditing-public-evaluations" target="_blank" rel="noopener">Florian Brand — Learnings from Auditing Public Evaluations (AutomationBench·OfficeQA Pro 감사)</a></li>
+  <li><a href="https://sankalp.bearblog.dev/swe_multimodal/" target="_blank" rel="noopener">Sankalp Shubham — SWE-bench Multimodal v2 분석</a></li>
+  <li><a href="https://huggingface.co/datasets/nvidia/Open-SWE-Traces" target="_blank" rel="noopener">NVIDIA — Open-SWE-Traces 데이터셋 (Hugging Face)</a></li>
+  <li><a href="https://huggingface.co/spaces/mteb/leaderboard" target="_blank" rel="noopener">MTEB/RTEB 리더보드 (Hugging Face Spaces)</a></li>
+  <li><a href="https://os-world.github.io/" target="_blank" rel="noopener">OSWorld</a> · <a href="https://gdpx.semianalysis.com/" target="_blank" rel="noopener">SemiAnalysis GDPx</a> · <a href="https://deepswe.datacurve.ai" target="_blank" rel="noopener">DeepSWE</a></li>
+  <li><a href="https://docs.harborframework.com/news/reward-hacking" target="_blank" rel="noopener">Harbor — Reward hacking guide</a></li>
+  <li><a href="https://theterminal.space/ai/hamel-husain-lies-damned-lies-ai-benchmarks" target="_blank" rel="noopener">The Terminal — AI benchmarks audit: Husain and Yan find grading failures (2026-12-18, 비판적 정리 포함)</a></li>
+  <li>🇰🇷 <a href="/posts/maxxbench-coding-agent-generalization/">같은 74점이었는데 17줄을 바꾸자 23점이 갈라졌다 — MaxxBench로 배우는 coding agent 벤치마크 읽는 법 — 이 블로그의 이전 글</a></li>
+  <li>🇰🇷 <a href="/posts/agent-reward-hacking-evals/">테스트는 초록불인데 기능은 망가져 있다 — 에이전트 리워드 해킹과 속지 않는 평가 설계 — 이 블로그의 이전 글</a></li>
+  <li>🇰🇷 <a href="/posts/agent-evals-reliability/">데모는 잘 되는데 왜 프로덕션은 무너질까 — pass@k·pass^k — 이 블로그의 이전 글</a></li>
+  <li>🇰🇷 <a href="/posts/llm-as-a-judge-evals/">채점관도 편애를 한다 — LLM-as-a-judge — 이 블로그의 이전 글</a></li>
+</ul>

@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" role="img" aria-label="커버 그림. 리더보드 점수 막대 뒤에 숨은 트레이스를 돋보기로 들여다보면 정답을 맞히고도 0점을 받은 실행, 정답 파일을 몰래 읽고 1점을 받은 실행이 드러난다">
+  <rect width="1200" height="630" fill="#0f172a"/>
+  <text x="60" y="95" font-family="sans-serif" font-size="46" font-weight="700" fill="#e2e8f0">남의 점수로 모델을 고르지 마세요</text>
+  <text x="60" y="145" font-family="sans-serif" font-size="26" fill="#94a3b8">벤치마크를 믿기 전에, 트레이스를 한 시간 읽는다</text>
+  <g transform="translate(60 190)">
+    <rect width="1080" height="390" rx="18" fill="#1e293b"/>
+    <g font-family="sans-serif" font-size="20" fill="#94a3b8">
+      <text x="50" y="60">리더보드</text>
+    </g>
+    <rect x="50" y="90" width="300" height="40" rx="6" fill="#2dd4bf"/>
+    <rect x="50" y="150" width="270" height="40" rx="6" fill="#38bdf8"/>
+    <rect x="50" y="210" width="250" height="40" rx="6" fill="#a78bfa"/>
+    <g font-family="sans-serif" font-size="20" font-weight="700" fill="#0f172a">
+      <text x="64" y="117">모델 A  78.4</text><text x="64" y="177">모델 B  77.9</text><text x="64" y="237">모델 C  77.1</text>
+    </g>
+    <circle cx="430" cy="170" r="70" fill="none" stroke="#fbbf24" stroke-width="10"/>
+    <line x1="480" y1="220" x2="540" y2="280" stroke="#fbbf24" stroke-width="14" stroke-linecap="round"/>
+    <g font-family="ui-monospace,Menlo,monospace" font-size="19">
+      <rect x="590" y="50" width="450" height="135" rx="10" fill="#0f172a" stroke="#fb7185" stroke-width="2"/>
+      <text x="610" y="85" fill="#fb7185">trace #2187  score = 0</text>
+      <text x="610" y="118" fill="#cbd5e1">hidden tests: 52/52 passed</text>
+      <text x="610" y="151" fill="#94a3b8"># 채점기가 테스트 파일을 덮어씀</text>
+      <rect x="590" y="210" width="450" height="135" rx="10" fill="#0f172a" stroke="#2dd4bf" stroke-width="2"/>
+      <text x="610" y="245" fill="#2dd4bf">trace #0412  score = 1</text>
+      <text x="610" y="278" fill="#cbd5e1">$ git clone bench-repo</text>
+      <text x="610" y="311" fill="#94a3b8"># 정답 파일을 읽고 제출</text>
+    </g>
+  </g>
+</svg>

@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 330" font-family="'Pretendard','Apple SD Gothic Neo','Noto Sans KR',sans-serif">
+<rect width="760" height="330" fill="#fff"/>
+<text x="24" y="34" font-size="19" font-weight="700" fill="#111">사람이 거절하며 적은 글 437건은 무엇이었나</text>
+<text x="24" y="56" font-size="12" fill="#666">Claude Code 실사용 작업 88,787건 · 도구 호출 1,142,417건 분석 (arXiv 2612.36092)</text>
+<text x="24" y="86" font-size="13" fill="#222">방향·범위·순서를 바꾸라는 지시</text>
+<rect x="24" y="94" width="500" height="18" rx="3" fill="#eee"/>
+<rect x="24" y="94" width="320" height="18" rx="3" fill="#7c5cbf"/>
+<text x="352" y="108" font-size="13" font-weight="700" fill="#333">64%</text>
+<text x="24" y="136" font-size="13" fill="#222">위험을 언급</text>
+<rect x="24" y="144" width="500" height="18" rx="3" fill="#eee"/>
+<rect x="24" y="144" width="25" height="18" rx="3" fill="#c0392b"/>
+<text x="57" y="158" font-size="13" font-weight="700" fill="#333">5%</text>
+<text x="24" y="186" font-size="13" fill="#222">(방향 전환 글 중) 새 요구사항을 담음</text>
+<rect x="24" y="194" width="500" height="18" rx="3" fill="#eee"/>
+<rect x="24" y="194" width="440" height="18" rx="3" fill="#7c5cbf"/>
+<text x="540" y="208" font-size="13" font-weight="700" fill="#333">88%</text>
+<text x="24" y="236" font-size="13" fill="#222">에이전트가 다음 행동에서 따름</text>
+<rect x="24" y="244" width="500" height="18" rx="3" fill="#eee"/>
+<rect x="24" y="244" width="430" height="18" rx="3" fill="#2e8b57"/>
+<text x="540" y="258" font-size="13" font-weight="700" fill="#333">86%</text>
+<text x="24" y="294" font-size="12.5" fill="#444">분류기는 평범한 명령을 사람보다 5.7배 덜 막지만, 막을 때 새 지시는 남기지 않습니다.</text>
+<text x="24" y="316" font-size="11" fill="#888">출처: Chen, Zhu, Zheng, “Who Is Watching Now, LLM or Human?” arXiv 2612.36092</text></svg>

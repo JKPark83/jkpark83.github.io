@@ -2400,3 +2400,25 @@
 {"date":"2026-12-23","type":"visual","path":"/images/ai-news-2026-12-23/today-map.svg","topic":"오늘의 AI 변화 지도 opus 5.6 다음 날","source":"generated"}
 {"date":"2026-12-23","type":"visual","path":"/images/ai-news-2026-12-23/aa-index.svg","topic":"aa intelligence coding agent index 6 models","source":"generated"}
 {"date":"2026-12-23","type":"visual","path":"/images/ai-news-2026-12-23/hn-ranking.svg","topic":"hn 화제 순위 opus 5.6 반발","source":"generated"}
+{"date":"2026-12-24","type":"model","source":"https://huggingface.co/zai-org/GLM-5.4","topic":"glm-5.4 open weights 754b loop transformer 1m context license $1b maas threshold","vendor":"zai"}
+{"date":"2026-12-24","type":"agent","source":"https://github.com/openai/codex/releases/tag/rust-v0.180.0","topic":"codex cli 0.180.0 --effort exec review auto approval review default long-running mcp tasks","version":"0.180.0"}
+{"date":"2026-12-24","type":"agent","source":"https://mistral.ai/pricing/","topic":"mistral vibe max $74.99 5x pro usage","version":"max plan"}
+{"date":"2026-12-24","type":"agent","source":"https://github.com/erfanzar/inferrax","topic":"inferrax rust metal 95b moe 23gib anthropic compatible server claude code","version":"initial"}
+{"date":"2026-12-24","type":"agent","source":"https://github.com/pydantic/pydantic-ai/releases/tag/v2.84.0","topic":"pydantic ai 2.84.0 opus 5.6 sonnet 5.6 pax login claude-agent deprecated harness removed","version":"2.84.0"}
+{"date":"2026-12-24","type":"trend","source":"https://openai.com/index/opening-an-openai-office-in-canada/","topic":"openai toronto office kpmg canada chatgpt enterprise 3000 codex deal advisory loblaw robin","company":"openai","segment":"enterprise"}
+{"date":"2026-12-24","type":"global","source":"https://arxiv.org/abs/2612.36092","topic":"claude code auto mode approval study 1142417 tool calls refusal texts 64% redirect 88% new requirement","company":"academic","category":"research"}
+{"date":"2026-12-24","type":"global","source":"https://arxiv.org/abs/2612.36511","topic":"x402 agent payment defects paysem 85 new issues 11 projects fixed icse 2027","company":"academic","category":"security"}
+{"date":"2026-12-24","type":"global","source":"https://arxiv.org/abs/2612.36131","topic":"suffix cache reuse deleted prompt injection 95.8% kv cache","company":"academic","category":"security"}
+{"date":"2026-12-24","type":"global","source":"https://arxiv.org/abs/2612.36540","topic":"agent skills licensing 1.18m skills 85.7% unlicensed clawhub mit-0 conflict","company":"academic","category":"standard"}
+{"date":"2026-12-24","type":"global","source":"https://arxiv.org/abs/2612.37493","topic":"online scheming monitors qwen3.8-27b 14x cheaper than gpt-5.6 sol","company":"apollo/academic","category":"research"}
+{"date":"2026-12-24","type":"global","source":"https://huggingface.co/papers/2612.35593","topic":"miniskydive full-duplex computer use agent osworld 18.4% fewer steps","company":"nanjing univ","category":"research"}
+{"date":"2026-12-24","type":"social","source":"https://news.ycombinator.com/item?id=51019938","topic":"tell hn claude is stopping my everything fuzz protocol + openai daybreak ctf refusal 51027707","handle":"hn","platform":"x","popularity":"HN 1564/698; 168/64","watchlist":false}
+{"date":"2026-12-24","type":"social","source":"https://x.com/saprmarks/status/2135505055453478912","topic":"metr embedded assessment anthropic agent fleet marks thread","handle":"@saprmarks","platform":"x","popularity":"HN 199/161 (metr) + atlantic 127/119","watchlist":false}
+{"date":"2026-12-24","type":"social","source":"https://news.ycombinator.com/item?id=51021542","topic":"ask hn deepseek harness dsh experience","handle":"hn","platform":"x","popularity":"HN 190/116","watchlist":false}
+{"date":"2026-12-24","type":"social","source":"https://simonwillison.net/2026/Dec/23/boris-cherny/","topic":"cherny software singularity nearly 100% merged code claude gave up long-term roadmapping","handle":"@bcherny","platform":"x","popularity":"quoted by simon willison","watchlist":false}
+{"date":"2026-12-24","type":"blog","source":"https://openai.com/index/animating-worlds","topic":"animating worlds gpt-ada voyager 3d tools","vendor":"openai"}
+{"date":"2026-12-24","type":"blog","source":"https://research.google/blog/transforming-raw-nmr-spectra-into-precise-molecular-structures/","topic":"nmr spectra antigravity teamwork agent team top-1 95%","vendor":"google"}
+{"date":"2026-12-24","type":"blog","source":"https://developers.googleblog.com/how-google-builds-a-data-center-supply-chain-ai-platform-with-adk-and-mcp/","topic":"adk remote mcp data center supply chain semantic contracts sqlglot","vendor":"google"}
+{"date":"2026-12-24","type":"visual","path":"/images/ai-news-2026-12-24/today-map.svg","topic":"오늘의 AI 변화 지도 거절 반발과 대안","source":"generated"}
+{"date":"2026-12-24","type":"visual","path":"/images/ai-news-2026-12-24/approval-study.svg","topic":"claude code 거절 텍스트 437건 분석","source":"generated"}
+{"date":"2026-12-24","type":"visual","path":"/images/ai-news-2026-12-24/hn-ranking.svg","topic":"hn 화제 순위 거절 반발 대안 도구","source":"generated"}

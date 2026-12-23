@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 500" font-family="'Pretendard','Apple SD Gothic Neo','Noto Sans KR',sans-serif">
+<rect width="760" height="500" fill="#fff"/>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#999"/></marker></defs>
+<text x="24" y="34" font-size="19" font-weight="700" fill="#111">오늘의 AI 변화 지도 (12/23)</text>
+<text x="24" y="56" font-size="12" fill="#666">가운데: 안전장치 거절 반발 → 오른쪽: 개발자가 찾는 대안 · 아래: 감독(oversight) 논의</text>
+<rect x="260" y="80" width="240" height="96" rx="10" fill="#fdeee8" stroke="#d97757" stroke-width="1.5"/>
+<text x="272" y="102" font-size="13.5" font-weight="700" fill="#222">안전장치 거절 반발 확산</text>
+<text x="272" y="120" font-size="11.5"  fill="#222">Claude 퍼징 거절 HN 1,564점</text>
+<text x="272" y="138" font-size="11.5"  fill="#222">OpenAI Daybreak CTF 거절 168점</text>
+<text x="272" y="156" font-size="11.5"  fill="#222">→ Anthropic · OpenAI 양쪽으로</text>
+<rect x="20" y="80" width="210" height="96" rx="10" fill="#eef3fb" stroke="#3b82f6" stroke-width="1.5"/>
+<text x="32" y="102" font-size="13.5" font-weight="700" fill="#222">Anthropic 내부</text>
+<text x="32" y="120" font-size="11.5"  fill="#222">Cherny: 머지 코드 거의 100% Claude</text>
+<text x="32" y="138" font-size="11.5"  fill="#222">Marks: 에이전트 플릿이 일한다</text>
+<text x="32" y="156" font-size="11.5"  fill="#222">METR 임베디드 평가 공개</text>
+<rect x="530" y="80" width="210" height="70" rx="10" fill="#eaf2ff" stroke="#3b82f6" stroke-width="1.5"/>
+<text x="542" y="102" font-size="13.5" font-weight="700" fill="#222">🇨🇳 GLM-5.4 가중치</text>
+<text x="542" y="120" font-size="11.5"  fill="#222">754B Loop Transformer · 1M</text>
+<rect x="530" y="162" width="210" height="70" rx="10" fill="#f3f3f3" stroke="#888" stroke-width="1.5"/>
+<text x="542" y="184" font-size="13.5" font-weight="700" fill="#222">Inferrax · DeepSeek harness</text>
+<text x="542" y="202" font-size="11.5"  fill="#222">Mac 로컬 MoE · 대안 하네스</text>
+<rect x="530" y="244" width="210" height="70" rx="10" fill="#fff6e5" stroke="#f2a33a" stroke-width="1.5"/>
+<text x="542" y="266" font-size="13.5" font-weight="700" fill="#222">Mistral Vibe Max</text>
+<text x="542" y="284" font-size="11.5"  fill="#222">$74.99/월 · Pro의 5배</text>
+<rect x="20" y="250" width="230" height="96" rx="10" fill="#f3f3f3" stroke="#555" stroke-width="1.5"/>
+<text x="32" y="272" font-size="13.5" font-weight="700" fill="#222">Codex CLI 0.180.0</text>
+<text x="32" y="290" font-size="11.5"  fill="#222">exec/review --effort</text>
+<text x="32" y="308" font-size="11.5"  fill="#222">자동 승인 리뷰 기본값</text>
+<text x="32" y="326" font-size="11.5"  fill="#222">장시간 MCP task 추적</text>
+<rect x="270" y="250" width="230" height="96" rx="10" fill="#f2eefb" stroke="#7c5cbf" stroke-width="1.5"/>
+<text x="282" y="272" font-size="13.5" font-weight="700" fill="#222">연구: 사람의 '거절'</text>
+<text x="282" y="290" font-size="11.5"  fill="#222">Claude Code 114만 도구 호출</text>
+<text x="282" y="308" font-size="11.5"  fill="#222">거절 텍스트 88%가 새 요구사항</text>
+<text x="282" y="326" font-size="11.5"  fill="#222">→ 자동 승인이 잃는 것</text>
+<rect x="20" y="370" width="230" height="96" rx="10" fill="#fbeeee" stroke="#c0392b" stroke-width="1.5"/>
+<text x="32" y="392" font-size="13.5" font-weight="700" fill="#222">보안 연구</text>
+<text x="32" y="410" font-size="11.5"  fill="#222">x402 결제 결함 85건 보고</text>
+<text x="32" y="428" font-size="11.5"  fill="#222">삭제한 인젝션, KV 캐시에 남음 95.8%</text>
+<rect x="270" y="370" width="230" height="96" rx="10" fill="#eef7ee" stroke="#2e8b57" stroke-width="1.5"/>
+<text x="282" y="392" font-size="13.5" font-weight="700" fill="#222">표준 · 생태계</text>
+<text x="282" y="410" font-size="11.5"  fill="#222">스킬 118만 개 중 85.7% 무라이선스</text>
+<text x="282" y="428" font-size="11.5"  fill="#222">Pydantic AI 2.84 · Opus 5.6 지원</text>
+<rect x="530" y="370" width="210" height="96" rx="10" fill="#eef3fb" stroke="#3b82f6" stroke-width="1.5"/>
+<text x="542" y="392" font-size="13.5" font-weight="700" fill="#222">Google · OpenAI 블로그</text>
+<text x="542" y="410" font-size="11.5"  fill="#222">NMR 에이전트 팀 top-1 95%</text>
+<text x="542" y="428" font-size="11.5"  fill="#222">ADK + Remote MCP 사례</text>
+<text x="542" y="446" font-size="11.5"  fill="#222">GPT-Ada 3D 애니메이션</text>
+<line x1="500" y1="115" x2="528" y2="115" stroke="#999" stroke-width="1.6" marker-end="url(#a)"/>
+<line x1="500" y1="140" x2="528" y2="190" stroke="#999" stroke-width="1.6" marker-end="url(#a)"/>
+<line x1="500" y1="165" x2="528" y2="270" stroke="#999" stroke-width="1.6" marker-end="url(#a)"/>
+<line x1="230" y1="128" x2="258" y2="128" stroke="#999" stroke-width="1.6" marker-end="url(#a)"/>
+<line x1="380" y1="176" x2="380" y2="248" stroke="#999" stroke-width="1.6" marker-end="url(#a)"/>
+<line x1="135" y1="176" x2="135" y2="248" stroke="#999" stroke-width="1.6" marker-end="url(#a)"/>
+<text x="24" y="486" font-size="11" fill="#888">수치 출처: HN Algolia API, arXiv, Hugging Face, 각 공식 페이지 (본문 링크 참고)</text></svg>

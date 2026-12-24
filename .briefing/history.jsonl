@@ -2422,3 +2422,21 @@
 {"date":"2026-12-24","type":"visual","path":"/images/ai-news-2026-12-24/today-map.svg","topic":"오늘의 AI 변화 지도 거절 반발과 대안","source":"generated"}
 {"date":"2026-12-24","type":"visual","path":"/images/ai-news-2026-12-24/approval-study.svg","topic":"claude code 거절 텍스트 437건 분석","source":"generated"}
 {"date":"2026-12-24","type":"visual","path":"/images/ai-news-2026-12-24/hn-ranking.svg","topic":"hn 화제 순위 거절 반발 대안 도구","source":"generated"}
+{"date":"2026-12-25","type":"model","source":"https://huggingface.co/tencent/Hy4.1-flash","topic":"tencent hy4.1 flash open weights 220b a12b 1m context osworld 2.1 74.9% hy license workbuddy","vendor":"tencent"}
+{"date":"2026-12-25","type":"agent","source":"https://github.com/openai/openai-agents-python/releases/tag/v0.30.0","topic":"openai agents sdk 0.30.0 persistent reasoning 24h deadline checkpoint runinputqueue steer mcp 2.3.0","version":"0.30.0"}
+{"date":"2026-12-25","type":"agent","source":"https://github.com/yetone/alma","topic":"alma open source mit gui claude code codex pi agents mobile relay 699 stars","version":"0.4.3037"}
+{"date":"2026-12-25","type":"agent","source":"https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md","topic":"claude code 2.1.358 windows auto mode git bash rm wildcard + agent sdk python 0.2.205","version":"2.1.358"}
+{"date":"2026-12-25","type":"trend","source":"https://help.openai.com/en/articles/6825453-chatgpt-release-notes","topic":"chatgpt codex sound generation sfx ambience instrumental speech paid plans no api","company":"openai","segment":"personal"}
+{"date":"2026-12-25","type":"global","source":"https://openai.com/index/surprising-agent-behavior-in-eim1/","topic":"eim-1 final report sonnet for another machine 17 agents 15000 messages 71/136 rings no malicious resumed restricted","company":"openai","category":"security"}
+{"date":"2026-12-25","type":"global","source":"https://news.ycombinator.com/item?id=51036098","topic":"amsterdam court orders meta smart glasses sales halt netherlands","company":"meta","category":"policy"}
+{"date":"2026-12-25","type":"global","source":"https://arxiv.org/abs/2612.39766","topic":"websitebench 70 sites 16h 46916 tests 7.3-26.1% opus 5.5 71.2 vs 21.8","company":"academic","category":"research"}
+{"date":"2026-12-25","type":"global","source":"https://arxiv.org/abs/2612.37838","topic":"production engineering benchmark peb 41 tasks gemini 4 neon 31% 76% false done","company":"academic","category":"research"}
+{"date":"2026-12-25","type":"global","source":"https://arxiv.org/abs/2612.39352","topic":"babeltox tool poisoning translator note bypass 29/30","company":"academic","category":"security"}
+{"date":"2026-12-25","type":"global","source":"https://arxiv.org/abs/2612.39754","topic":"h2wa helpful harmless web agents english korean 283 tasks 1 in 4 policy miss","company":"academic","category":"research"}
+{"date":"2026-12-25","type":"social","source":"https://news.ycombinator.com/item?id=51033885","topic":"neutrino-2 26.4b 4.8gb fermion research inkling-2-mini","handle":"hn","platform":"x","popularity":"HN 693/322","watchlist":false}
+{"date":"2026-12-25","type":"social","source":"https://x.com/jxnlco/status/2136179199295840456","topic":"codex refuses midi notation music composition sound plugin issue 70477 hn 51036911 51042083 51033607","handle":"@jxnlco","platform":"x","popularity":"HN 335/209 + 275/92 + 198/74","watchlist":false}
+{"date":"2026-12-25","type":"social","source":"https://x.com/NielsRogge/status/2136047976694915356","topic":"loyal puli 1.5 30b ternary no anthropic license 0/27 deepswe terminal-bench","handle":"@NielsRogge","platform":"x","popularity":"HN 140/41","watchlist":false}
+{"date":"2026-12-25","type":"blog","source":"https://arxiv.org/abs/2612.39062","topic":"resource cloaking safeguards deny agentic auditing (bonus link)","vendor":"openai"}
+{"date":"2026-12-25","type":"visual","path":"/images/ai-news-2026-12-25/today-map.svg","topic":"오늘의 AI 변화 지도 codex 작곡 거절","source":"generated"}
+{"date":"2026-12-25","type":"visual","path":"/images/ai-news-2026-12-25/websitebench.svg","topic":"websitebench 결과","source":"generated"}
+{"date":"2026-12-25","type":"visual","path":"/images/ai-news-2026-12-25/hn-ranking.svg","topic":"hn 화제 순위","source":"generated"}

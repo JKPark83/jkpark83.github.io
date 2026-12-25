@@ -1,0 +1,566 @@
+---
+title: "200 OK인데 JSON이 없다 — Claude 5.6 Structured Outputs v2로 배우는 '보장 없는 구조화 출력' 방어 설계"
+date: 2026-12-26T07:30:00+09:00
+draft: false
+tags: ["AI", "구조화된 출력", "Structured Outputs", "JSON Schema", "제약 디코딩", "stop_reason", "strict tool use", "Claude API", "에러 처리", "AI 엔지니어링"]
+categories: ["AI 엔지니어링"]
+summary: "12월 21일 Anthropic은 Claude Opus 5.6과 Sonnet 5.6의 구조화된 출력이 더 이상 스키마 일치를 보장하지 않는다고 발표했습니다. 실패한 응답은 HTTP 200에 schema_enforcement_failed라는 새 stop reason을 달고 돌아오고, 내용은 비거나 잘려 있을 수 있으며, 요금은 그대로 청구됩니다. 이 글에서는 '보장'이 원래 무엇을 뜻했는지, 같은 실패가 플랫폼마다 어떻게 다른 얼굴로 나타나는지 정리하고, stop_reason 게이트·로컬 검증·제한된 재시도·사람 검토 큐로 이어지는 방어 계층을 테스트 가능한 Python 코드로 만들어 봅니다."
+ShowToc: false
+cover:
+  image: "structured-outputs-v2-defensive-parsing-cover.svg"
+  alt: "커버 그림. HTTP 200 OK 응답 안에 stop_reason이 schema_enforcement_failed로 표시돼 있고 JSON은 중간에서 끊겨 있다. stop_reason 게이트가 응답을 사용, 재시도, 사람 검토로 나눈다"
+  caption: "상태 코드가 200이라고 해서 JSON이 들어 있다는 뜻은 아니다"
+  relative: false
+---
+
+<style>
+/* ── Structured Outputs v2 포스트 전용 스타일 (so2- 접두사) ── */
+.so2-fig{
+  --so2-teal:#0d9488; --so2-rose:#e11d48; --so2-amber:#d97706; --so2-sky:#0284c7; --so2-violet:#7c3aed; --so2-green:#16a34a;
+  --so2-slate:#64748b; --so2-ink:#1e293b; --so2-box:#f1f5f9; --so2-line:#cbd5e1; --so2-bad:#ffe4e6; --so2-good:#dcfce7; --so2-warn:#fef3c7;
+  margin:2rem 0;
+}
+html[data-theme="dark"] .so2-fig{
+  --so2-teal:#2dd4bf; --so2-rose:#fb7185; --so2-amber:#fbbf24; --so2-sky:#38bdf8; --so2-violet:#a78bfa; --so2-green:#4ade80;
+  --so2-slate:#94a3b8; --so2-ink:#e2e8f0; --so2-box:#1e293b; --so2-line:#334155; --so2-bad:#4c0519; --so2-good:#052e16; --so2-warn:#422006;
+}
+@media (prefers-color-scheme:dark){
+  html:not([data-theme]) .so2-fig{
+    --so2-teal:#2dd4bf; --so2-rose:#fb7185; --so2-amber:#fbbf24; --so2-sky:#38bdf8; --so2-violet:#a78bfa; --so2-green:#4ade80;
+    --so2-slate:#94a3b8; --so2-ink:#e2e8f0; --so2-box:#1e293b; --so2-line:#334155; --so2-bad:#4c0519; --so2-good:#052e16; --so2-warn:#422006;
+  }
+}
+.so2-fig svg{width:100%;height:auto;display:block;margin:0 auto}
+.so2-fig text{font-family:inherit;fill:var(--so2-ink)}
+.so2-fig .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.so2-fig .dim{fill:var(--so2-slate)}
+.so2-fig figcaption{text-align:center;font-size:.86rem;opacity:.62;margin-top:.7rem;line-height:1.5}
+.so2-toc{border:1px solid var(--border);border-radius:12px;padding:1rem 1.4rem;margin:1.6rem 0 2.2rem;background:var(--entry)}
+.so2-toc-title{font-weight:700;font-size:.95rem;margin-bottom:.55rem;opacity:.92}
+.so2-toc ol{margin:0;padding-left:1.25rem}
+.so2-toc li{margin:.22rem 0;font-size:.95rem}
+.so2-toc a{text-decoration:none}
+.so2-table-wrap{overflow-x:auto;margin:1.4rem 0}
+.so2-table{width:100%;border-collapse:collapse;font-size:.92rem}
+.so2-table th,.so2-table td{border:1px solid var(--border);padding:.55rem .7rem;text-align:left;vertical-align:top}
+.so2-table th{background:var(--entry);font-weight:700}
+.so2-note{border-left:4px solid var(--primary);background:var(--entry);border-radius:0 10px 10px 0;padding:.9rem 1.2rem;margin:1.4rem 0;font-size:.95rem;line-height:1.7}
+.so2-warn{border-left:4px solid #d97706;background:var(--entry);border-radius:0 10px 10px 0;padding:.9rem 1.2rem;margin:1.4rem 0;font-size:.95rem;line-height:1.7}
+</style>
+
+<div class="so2-toc">
+  <div class="so2-toc-title">목차</div>
+  <ol>
+    <li><a href="#sec-1">도입 — 200 OK인데 JSON이 없다</a></li>
+    <li><a href="#sec-2">배경 — '보장'은 원래 무엇을 약속했나</a></li>
+    <li><a href="#sec-3">무엇이 바뀌었나 — 5.5와 5.6 나란히 보기</a></li>
+    <li><a href="#sec-4">같은 실패, 다섯 가지 얼굴</a></li>
+    <li><a href="#sec-5">왜 이런 일이 생기나 — 제약 디코딩의 막다른 길</a></li>
+    <li><a href="#sec-6">실전 — 방어 계층을 코드로 만들기</a></li>
+    <li><a href="#sec-7">흔한 실수 · 팁</a></li>
+    <li><a href="#sec-8">마무리 (TL;DR)</a></li>
+    <li><a href="#sec-9">참고 자료</a></li>
+  </ol>
+</div>
+
+<h2 id="sec-1">1. 도입 — 200 OK인데 JSON이 없다</h2>
+
+<p>고객 문의 메일에서 이름·회사·문의 유형을 뽑아 CRM에 넣는 파이프라인을 운영한다고 해 봅시다. 몇 달 전 구조화된 출력(structured outputs)을 켠 뒤로는 <code>json.loads()</code>가 터진 적이 한 번도 없습니다. 그래서 코드에는 <code>try</code>도, 재시도도 없습니다. "API가 스키마를 보장하니까"요.</p>
+
+<p>그런데 모델 이름을 <code>claude-opus-5-6</code>으로 바꾸고 며칠 뒤, 새벽에 배치 작업이 <code>JSONDecodeError</code>로 멈춥니다. 로그를 보면 HTTP 상태는 200이고, 배치 결과도 <code>succeeded</code>입니다. 그런데 본문이 비어 있습니다.</p>
+
+<p>12월 21일 Anthropic은 <a href="https://claude.com/changelog/structured-outputs-v2" target="_blank" rel="noopener">changelog</a>에서 Claude Opus 5.6과 Sonnet 5.6이 <strong>Structured Outputs v2</strong>를 쓰며, 이것이 breaking change라고 밝혔습니다. 핵심 문장은 한 줄입니다. <em>"API는 더 이상 응답이 스키마와 일치한다고 보장하지 않는다."</em> JSON 출력과 strict tool use 둘 다 해당합니다.</p>
+
+<p>이 소식은 Hacker News에서 약 600점, 댓글 190개 가까이를 받으며 이번 주 AI 엔지니어링 커뮤니티에서 가장 많이 다툰 주제가 됐습니다. 특히 "실패한 응답에도 요금이 청구된다"는 부분이 불을 붙였습니다. 이 글에서는 무엇이 바뀌었는지 공식 문서 기준으로 정리하고, 주니어 개발자도 오늘 바로 넣을 수 있는 방어 코드를 만들어 봅니다. 사실 이 코드는 5.6을 쓰지 않더라도 LLM 출력을 파싱하는 모든 곳에 필요합니다.</p>
+
+<h2 id="sec-2">2. 배경 — '보장'은 원래 무엇을 약속했나</h2>
+
+<p>먼저 용어부터 짚겠습니다. <strong>구조화된 출력</strong>은 응답 형식을 JSON Schema로 지정하면 모델이 그 형식대로 답하게 만드는 기능입니다. Claude API에서는 두 가지로 나뉩니다.</p>
+
+<ul>
+  <li><strong>JSON 출력</strong> — <code>output_config.format</code>에 스키마를 넣으면 응답 텍스트 자체가 그 스키마를 따르는 JSON이 됩니다.</li>
+  <li><strong>strict tool use</strong> — 도구 정의에 <code>strict: true</code>를 붙이면 모델이 만드는 도구 호출 인자(<code>input</code>)가 <code>input_schema</code>를 따릅니다.</li>
+</ul>
+
+<p>이 기능의 엔진은 <strong>제약 디코딩(constrained decoding)</strong>입니다. 모델이 토큰을 하나 고를 때마다 "지금 이 자리에 문법상 올 수 없는 토큰"의 확률을 0으로 지워 버리는 방식입니다. 이를 위해 API는 스키마를 미리 <strong>문법(grammar)</strong>으로 컴파일해 둡니다. 원리는 <a href="/posts/structured-outputs-constrained-decoding/">이 블로그의 6월 글</a>에서 토큰 마스크 그림과 함께 자세히 다뤘습니다.</p>
+
+<p>여기서 중요한 사실이 하나 있습니다. 5.5 이하 모델에서도 '보장'에는 처음부터 조건이 붙어 있었습니다. 공식 문서를 보면 이렇습니다.</p>
+
+<ul>
+  <li><code>max_tokens</code>에 걸려 <code>stop_reason: "max_tokens"</code>로 끝나면 JSON은 중간에서 잘립니다.</li>
+  <li>안전상의 이유로 거절하면 <code>stop_reason: "refusal"</code>이 오고, 거절 메시지가 스키마보다 우선합니다.</li>
+  <li><a href="https://platform.claude.com/docs/en/build-with-claude/structured-outputs/earlier-models" target="_blank" rel="noopener">5.5 이하 모델 문서</a>에 따르면 <code>enum</code> 값의 대소문자가 스키마와 다르게 나올 수 있고, 필수 속성 앞에 있는 선택 속성은 입력에 값이 있어도 건너뛸 수 있습니다.</li>
+</ul>
+
+<p>즉 '보장'의 정확한 뜻은 <strong>"정상 종료(<code>end_turn</code>)했다면 문법에 맞는다"</strong>였습니다. 많은 코드가 앞의 조건을 빼먹고 "항상 맞는다"로 읽었을 뿐입니다. 이번 변경은 그 빈틈을 하나 더 늘리면서, 동시에 공식 이름표를 붙여 준 사건이라고 보면 이해가 쉽습니다.</p>
+
+<div class="so2-note">
+<strong><code>stop_reason</code></strong>은 모델이 왜 생성을 멈췄는지 알려 주는 응답 필드입니다. <code>end_turn</code>(스스로 답을 끝냄), <code>tool_use</code>(도구 호출을 원함), <code>max_tokens</code>(토큰 한도), <code>refusal</code>(거절) 등이 있습니다. HTTP 상태 코드가 "요청이 처리됐는가"를 말한다면, <code>stop_reason</code>은 "결과물을 써도 되는가"를 말합니다.
+</div>
+
+<h2 id="sec-3">3. 무엇이 바뀌었나 — 5.5와 5.6 나란히 보기</h2>
+
+<p>공식 문서의 <a href="https://platform.claude.com/docs/en/build-with-claude/structured-outputs/troubleshooting" target="_blank" rel="noopener">트러블슈팅 페이지</a>와 <a href="https://platform.claude.com/docs/en/build-with-claude/structured-outputs/schema-rules" target="_blank" rel="noopener">스키마 규칙 페이지</a>를 기준으로 차이를 정리하면 다음과 같습니다. 이전 동작은 Claude Mythos Preview와 버전 번호가 5.5 이하인 모든 모델(Haiku 5.5, Fable 5.2 등)에 해당합니다.</p>
+
+<div class="so2-table-wrap">
+<table class="so2-table">
+  <thead>
+    <tr><th>항목</th><th>5.5 이하</th><th>5.6 (Structured Outputs v2)</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>스키마 불일치 신호</td><td>없음 (<code>schema_enforcement_failed</code>를 반환하지 않음)</td><td>새 stop reason <code>schema_enforcement_failed</code></td></tr>
+    <tr><td>실패 시 HTTP 상태</td><td>—</td><td>200 (직접 API 기준)</td></tr>
+    <tr><td>실패 시 <code>content</code></td><td>—</td><td>비어 있거나, JSON이 잘렸거나, 아예 없음</td></tr>
+    <tr><td>과금</td><td>—</td><td>실패한 응답도 청구</td></tr>
+    <tr><td>SDK 자동 재시도</td><td>—</td><td>하지 않음</td></tr>
+    <tr><td><code>strict: true</code> 도구 수 상한</td><td>요청당 20개</td><td>요청당 256개</td></tr>
+    <tr><td>union 타입 파라미터 제한</td><td>전체 16개 (<code>["string","null"]</code>도 포함)</td><td>명시적 상한 없음 (내부 컴파일 한도만 적용)</td></tr>
+    <tr><td><code>enum</code> 대소문자</td><td>다르게 나올 수 있음</td><td>해당 주의사항이 이전 모델 문서에만 있음</td></tr>
+  </tbody>
+</table>
+</div>
+
+<p>표를 보면 v2가 일방적인 후퇴만은 아니라는 점이 보입니다. strict 도구를 256개까지 쓸 수 있고, 5.5 이하에서 컴파일 비용 때문에 걸던 union 타입 제한도 풀렸습니다. 대신 "끝까지 맞추지 못하면 솔직하게 실패를 알리는" 경로가 생겼고, 그 경로를 처리할 책임이 우리 코드로 넘어왔습니다.</p>
+
+<p>strict tool use 쪽에는 더 조용한 변화도 있습니다. <a href="https://platform.claude.com/docs/en/agents-and-tools/tool-use/strict-tool-use" target="_blank" rel="noopener">strict tool use 문서</a>에 따르면 5.5보다 새 모델에서는 스키마에 맞지 않는 도구 호출이 <strong>에러 없이 빠질 수 있습니다</strong>. 응답에 들어 있는 도구 호출이 기대보다 적을 수 있다는 뜻입니다. 불일치한 호출이 빠지면 그 뒤의 호출들도 함께 빠지고, 앞선 호출은 남을 수 있습니다.</p>
+
+<h2 id="sec-4">4. 같은 실패, 다섯 가지 얼굴</h2>
+
+<p>주니어 개발자가 가장 많이 당할 부분은 여기입니다. 똑같은 "스키마를 맞추지 못함"이 어떤 경로로 호출했느냐에 따라 전혀 다르게 보입니다. 공식 트러블슈팅 문서의 "Where the result differs" 절을 그림으로 옮기면 이렇습니다.</p>
+
+<figure class="so2-fig" aria-label="같은 스키마 실패가 호출 경로별로 다르게 나타나는 모습">
+<svg viewBox="0 0 760 460" role="img" aria-label="가운데 원인 상자 '모델이 스키마를 끝까지 맞추지 못함'에서 다섯 갈래: 직접 API는 HTTP 200과 stop_reason schema_enforcement_failed, Amazon Bedrock은 HTTP 400 또는 스트림 에러, 배치 API는 result type succeeded, OpenAI SDK 호환 계층은 finish_reason length, message threads는 실패 응답이 스레드에 남을 수 있음">
+  <defs>
+    <marker id="so2-ar1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--so2-slate)"/></marker>
+  </defs>
+  <rect x="250" y="20" width="260" height="70" rx="14" fill="var(--so2-bad)" stroke="var(--so2-rose)" stroke-width="2"/>
+  <text x="380" y="50" font-size="16" font-weight="700" text-anchor="middle">원인은 하나</text>
+  <text x="380" y="74" font-size="13" text-anchor="middle" class="dim">모델이 스키마를 끝까지 맞추지 못함</text>
+
+  <path d="M380 90 L380 118 L82 118 L82 148" fill="none" stroke="var(--so2-slate)" stroke-width="2" marker-end="url(#so2-ar1)"/>
+  <path d="M380 118 L231 118 L231 148" fill="none" stroke="var(--so2-slate)" stroke-width="2" marker-end="url(#so2-ar1)"/>
+  <path d="M380 90 L380 148" fill="none" stroke="var(--so2-slate)" stroke-width="2" marker-end="url(#so2-ar1)"/>
+  <path d="M380 118 L529 118 L529 148" fill="none" stroke="var(--so2-slate)" stroke-width="2" marker-end="url(#so2-ar1)"/>
+  <path d="M380 118 L678 118 L678 148" fill="none" stroke="var(--so2-slate)" stroke-width="2" marker-end="url(#so2-ar1)"/>
+
+  <g font-size="12">
+    <rect x="12" y="152" width="140" height="190" rx="12" fill="var(--so2-box)" stroke="var(--so2-line)"/>
+    <text x="82" y="178" font-size="14" font-weight="700" text-anchor="middle">직접 API</text>
+    <text x="82" y="208" text-anchor="middle" class="mono">HTTP 200</text>
+    <text x="82" y="232" text-anchor="middle" class="mono">stop_reason:</text>
+    <text x="82" y="250" text-anchor="middle" class="mono">schema_enforce…</text>
+    <text x="82" y="280" text-anchor="middle" class="dim">content 비거나</text>
+    <text x="82" y="298" text-anchor="middle" class="dim">잘림 · 과금됨</text>
+
+    <rect x="161" y="152" width="140" height="190" rx="12" fill="var(--so2-box)" stroke="var(--so2-line)"/>
+    <text x="231" y="178" font-size="14" font-weight="700" text-anchor="middle">Amazon Bedrock</text>
+    <text x="231" y="208" text-anchor="middle" class="mono">HTTP 400</text>
+    <text x="231" y="232" text-anchor="middle" class="dim">스트림이면</text>
+    <text x="231" y="250" text-anchor="middle" class="dim">에러로 종료</text>
+    <text x="231" y="280" text-anchor="middle" class="dim">이유가 안 나올</text>
+    <text x="231" y="298" text-anchor="middle" class="dim">수도 있음</text>
+
+    <rect x="310" y="152" width="140" height="190" rx="12" fill="var(--so2-warn)" stroke="var(--so2-amber)" stroke-width="2"/>
+    <text x="380" y="178" font-size="14" font-weight="700" text-anchor="middle">배치 API</text>
+    <text x="380" y="208" text-anchor="middle" class="mono">type:</text>
+    <text x="380" y="226" text-anchor="middle" class="mono">"succeeded"</text>
+    <text x="380" y="256" text-anchor="middle" class="dim">성공 집계에</text>
+    <text x="380" y="274" text-anchor="middle" class="dim">섞여 들어감</text>
+    <text x="380" y="304" text-anchor="middle" font-weight="700">⚠ 가장 놓치기 쉬움</text>
+
+    <rect x="459" y="152" width="140" height="190" rx="12" fill="var(--so2-warn)" stroke="var(--so2-amber)" stroke-width="2"/>
+    <text x="529" y="178" font-size="14" font-weight="700" text-anchor="middle">OpenAI SDK 호환</text>
+    <text x="529" y="208" text-anchor="middle" class="mono">finish_reason:</text>
+    <text x="529" y="226" text-anchor="middle" class="mono">"length"</text>
+    <text x="529" y="256" text-anchor="middle" class="dim">토큰 한도로</text>
+    <text x="529" y="274" text-anchor="middle" class="dim">오해하기 쉬움</text>
+    <text x="529" y="304" text-anchor="middle" font-weight="700">⚠ 원인 오진</text>
+
+    <rect x="608" y="152" width="140" height="190" rx="12" fill="var(--so2-box)" stroke="var(--so2-line)"/>
+    <text x="678" y="178" font-size="14" font-weight="700" text-anchor="middle">message threads</text>
+    <text x="678" y="208" text-anchor="middle" class="dim">실패 응답이</text>
+    <text x="678" y="226" text-anchor="middle" class="dim">스레드에 남음</text>
+    <text x="678" y="256" text-anchor="middle" class="dim">→ 새 스레드로</text>
+    <text x="678" y="274" text-anchor="middle" class="dim">다시 보내기</text>
+  </g>
+
+  <rect x="12" y="368" width="736" height="76" rx="12" fill="var(--so2-good)" stroke="var(--so2-green)" stroke-width="2"/>
+  <text x="380" y="398" font-size="15" font-weight="700" text-anchor="middle">대응 원칙: 다섯 경로를 모두 하나의 "쓸 수 없는 응답" 분기로 모은다</text>
+  <text x="380" y="424" font-size="13" text-anchor="middle" class="dim">HTTP 상태나 배치 결과 타입이 아니라, 응답마다 stop_reason(또는 그에 해당하는 신호)을 직접 확인</text>
+</svg>
+<figcaption>그림 1. 같은 스키마 실패가 호출 경로마다 다른 신호로 나타난다. 배치의 <code>succeeded</code>와 OpenAI 호환 계층의 <code>length</code>는 특히 오진하기 쉽다. (출처: Claude 공식 문서 Troubleshooting structured outputs)</figcaption>
+</figure>
+
+<p>SDK 헬퍼도 주의해야 합니다. 문서에 따르면 Python의 <code>client.messages.parse()</code>는 JSON이 잘렸을 때 <code>pydantic.ValidationError</code>를 던지는데, <strong>이 에러는 stop reason을 알려 주지 않습니다</strong>. 그래서 로그에는 "필드 누락" 같은 메시지만 남고, 진짜 원인은 보이지 않습니다. <code>content</code>에 text 블록이 아예 없으면 <code>parsed_output</code>은 예외 없이 <code>None</code>이 됩니다.</p>
+
+<h2 id="sec-5">5. 왜 이런 일이 생기나 — 제약 디코딩의 막다른 길</h2>
+
+<p>먼저 분명히 해 둘 점이 있습니다. Anthropic은 changelog와 문서에서 <strong>왜</strong> 보장을 내려놓았는지 설명하지 않았습니다. 그래서 이 절은 내부 구현이 아니라, 제약 디코딩의 일반 원리로 "보장에 왜 빈틈이 생길 수밖에 없는지"를 설명합니다.</p>
+
+<p>비유하자면 제약 디코딩은 미로 속의 가이드레일입니다. 레일은 벽으로 걸어가는 걸 막아 주지만, 출구까지 데려다준다고 약속하지는 않습니다. 매 걸음이 합법이어도 출구에 도착하기 전에 멈춰야 하는 경우가 있습니다.</p>
+
+<figure class="so2-fig" aria-label="제약 디코딩에서 정상 종료와 막다른 길 비교">
+<svg viewBox="0 0 760 400" role="img" aria-label="위쪽 경로: 토큰 마스크를 통과한 토큰이 이어져 닫는 중괄호까지 도달해 end_turn으로 끝나는 정상 경로. 아래쪽 경로: 마스크는 매 토큰을 통과시켰지만 출구에 닿기 전에 멈추는 세 가지 경우, 토큰 예산 소진은 max_tokens, 거절은 refusal, 스키마로는 표현할 수 없는 상황은 schema_enforcement_failed">
+  <defs>
+    <marker id="so2-ar2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--so2-slate)"/></marker>
+  </defs>
+  <text x="20" y="34" font-size="15" font-weight="700">정상 경로 — 매 토큰이 합법이고, 출구(닫는 괄호)까지 도착</text>
+  <g font-size="14" class="mono">
+    <rect x="20" y="50" width="64" height="40" rx="8" fill="var(--so2-good)" stroke="var(--so2-green)"/><text x="52" y="76" text-anchor="middle">{</text>
+    <rect x="96" y="50" width="96" height="40" rx="8" fill="var(--so2-good)" stroke="var(--so2-green)"/><text x="144" y="76" text-anchor="middle">"name"</text>
+    <rect x="204" y="50" width="40" height="40" rx="8" fill="var(--so2-good)" stroke="var(--so2-green)"/><text x="224" y="76" text-anchor="middle">:</text>
+    <rect x="256" y="50" width="96" height="40" rx="8" fill="var(--so2-good)" stroke="var(--so2-green)"/><text x="304" y="76" text-anchor="middle">"김철수"</text>
+    <rect x="364" y="50" width="40" height="40" rx="8" fill="var(--so2-good)" stroke="var(--so2-green)"/><text x="384" y="76" text-anchor="middle">,</text>
+    <rect x="416" y="50" width="56" height="40" rx="8" fill="var(--so2-good)" stroke="var(--so2-green)"/><text x="444" y="76" text-anchor="middle">…</text>
+    <rect x="484" y="50" width="40" height="40" rx="8" fill="var(--so2-good)" stroke="var(--so2-green)"/><text x="504" y="76" text-anchor="middle">}</text>
+  </g>
+  <line x1="530" y1="70" x2="568" y2="70" stroke="var(--so2-slate)" stroke-width="2" marker-end="url(#so2-ar2)"/>
+  <rect x="572" y="48" width="170" height="44" rx="10" fill="var(--so2-good)" stroke="var(--so2-green)" stroke-width="2"/>
+  <text x="657" y="76" font-size="14" font-weight="700" text-anchor="middle" class="mono">end_turn → 파싱 OK</text>
+
+  <text x="20" y="140" font-size="15" font-weight="700">막다른 길 — 매 토큰은 합법이었지만, 출구 전에 멈춤</text>
+  <g font-size="14" class="mono">
+    <rect x="20" y="156" width="64" height="40" rx="8" fill="var(--so2-good)" stroke="var(--so2-green)"/><text x="52" y="182" text-anchor="middle">{</text>
+    <rect x="96" y="156" width="96" height="40" rx="8" fill="var(--so2-good)" stroke="var(--so2-green)"/><text x="144" y="182" text-anchor="middle">"name"</text>
+    <rect x="204" y="156" width="40" height="40" rx="8" fill="var(--so2-good)" stroke="var(--so2-green)"/><text x="224" y="182" text-anchor="middle">:</text>
+    <rect x="256" y="156" width="64" height="40" rx="8" fill="var(--so2-good)" stroke="var(--so2-green)"/><text x="288" y="182" text-anchor="middle">"김</text>
+    <rect x="332" y="156" width="40" height="40" rx="8" fill="var(--so2-bad)" stroke="var(--so2-rose)" stroke-width="2"/><text x="352" y="182" text-anchor="middle">✕</text>
+  </g>
+  <path d="M352 196 L352 222" fill="none" stroke="var(--so2-slate)" stroke-width="2"/>
+  <path d="M352 222 L120 222 L120 248" fill="none" stroke="var(--so2-slate)" stroke-width="2" marker-end="url(#so2-ar2)"/>
+  <path d="M352 222 L380 222 L380 248" fill="none" stroke="var(--so2-slate)" stroke-width="2" marker-end="url(#so2-ar2)"/>
+  <path d="M352 222 L640 222 L640 248" fill="none" stroke="var(--so2-slate)" stroke-width="2" marker-end="url(#so2-ar2)"/>
+
+  <g font-size="13">
+    <rect x="20" y="252" width="200" height="120" rx="12" fill="var(--so2-box)" stroke="var(--so2-line)"/>
+    <text x="120" y="278" font-size="14" font-weight="700" text-anchor="middle">토큰 예산 소진</text>
+    <text x="120" y="304" text-anchor="middle" class="dim">thinking·숨은 출력도</text>
+    <text x="120" y="322" text-anchor="middle" class="dim">max_tokens를 먹는다</text>
+    <text x="120" y="352" text-anchor="middle" class="mono">max_tokens</text>
+
+    <rect x="280" y="252" width="200" height="120" rx="12" fill="var(--so2-box)" stroke="var(--so2-line)"/>
+    <text x="380" y="278" font-size="14" font-weight="700" text-anchor="middle">거절</text>
+    <text x="380" y="304" text-anchor="middle" class="dim">거절 메시지가</text>
+    <text x="380" y="322" text-anchor="middle" class="dim">스키마보다 우선</text>
+    <text x="380" y="352" text-anchor="middle" class="mono">refusal</text>
+
+    <rect x="540" y="252" width="200" height="120" rx="12" fill="var(--so2-bad)" stroke="var(--so2-rose)" stroke-width="2"/>
+    <text x="640" y="278" font-size="14" font-weight="700" text-anchor="middle">스키마로 못 채움</text>
+    <text x="640" y="304" text-anchor="middle" class="dim">입력에 필수 값이 없거나</text>
+    <text x="640" y="322" text-anchor="middle" class="dim">스키마가 표현 못 하는 경우</text>
+    <text x="640" y="352" font-size="11" text-anchor="middle" class="mono">schema_enforcement_failed</text>
+  </g>
+</svg>
+<figcaption>그림 2. 토큰 마스크는 '틀린 다음 토큰'을 막을 뿐, '올바른 마지막 토큰'까지 도착하는 것은 보장하지 않는다. 출구 전에 멈추는 세 가지 경우와 각각의 stop reason. (stop reason과 원인 설명: Claude 공식 문서)</figcaption>
+</figure>
+
+<p>공식 문서가 꼽는 원인을 그림 2에 맞춰 풀면 이렇습니다.</p>
+
+<ul>
+  <li><strong>토큰 예산 소진</strong> — 문서는 예상 출력의 약 2배를 <code>max_tokens</code>로 잡으라고 권합니다. 많은 모델에서 thinking이 기본으로 켜져 있고, thinking 토큰과 응답에 돌아오지 않는 출력까지 이 한도를 함께 쓰기 때문입니다.</li>
+  <li><strong>스키마로 못 채우는 입력</strong> — 문서의 복구 절차 4단계는 "입력에 스키마가 요구하는 값이 없거나, 스키마가 표현할 수 없는 경우라면 다시 보내도 도움이 안 될 수 있다"고 적습니다. 예를 들어 <code>company</code>를 필수 문자열로 정의했는데 메일에 회사명이 없으면, 모델은 값을 지어내거나 멈출 수밖에 없습니다.</li>
+  <li><strong>스키마 자체의 결함</strong> — 문서의 테스트용 스키마가 좋은 예입니다. 모든 객체가 자기 자신을 또 담아야 하는 재귀 스키마라서, 어떤 유한한 JSON도 이 스키마를 만족할 수 없습니다.</li>
+</ul>
+
+<p>HN 댓글에서는 이유에 대한 추측도 여럿 나왔습니다. 강하게 마스크를 씌우면 모델이 학습 때 보지 못한 분포로 밀려 답의 품질이 떨어진다는 주장, 요즘 모델은 마스크 없이도 문법을 거의 틀리지 않으니 감속 비용이 아깝다는 주장, 스키마가 prefill처럼 거절 회피에 쓰일 수 있다는 주장 등입니다. 어디까지나 <strong>커뮤니티의 추측</strong>이고, Anthropic이 확인한 내용은 아닙니다. 다만 공통된 결론은 하나였습니다. "문법이 맞는 것과 내용이 맞는 것은 원래 다른 문제이고, 검증과 재시도 루프는 어차피 필요했다."</p>
+
+<h2 id="sec-6">6. 실전 — 방어 계층을 코드로 만들기</h2>
+
+<p>방어 계층은 네 단계로 쌓습니다. 각 단계는 서로 다른 실패를 잡기 때문에 하나만으로는 부족합니다.</p>
+
+<figure class="so2-fig" aria-label="구조화 출력 방어 계층 흐름도">
+<svg viewBox="0 0 760 430" role="img" aria-label="요청을 보내면 1단계 stop_reason 게이트에서 end_turn만 통과시키고, max_tokens는 한도를 2배로 늘려 재시도, schema_enforcement_failed와 400 에러는 응답을 버리고 재시도, refusal은 포기. 2단계 로컬 스키마 검증(pydantic), 3단계 비즈니스 규칙 검증을 거쳐 사용. 재시도 횟수를 넘기거나 포기하면 4단계 사람 검토 큐로 보낸다">
+  <defs>
+    <marker id="so2-ar3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--so2-slate)"/></marker>
+  </defs>
+  <rect x="20" y="30" width="130" height="56" rx="12" fill="var(--so2-box)" stroke="var(--so2-line)"/>
+  <text x="85" y="63" font-size="15" font-weight="700" text-anchor="middle">요청</text>
+  <line x1="150" y1="58" x2="186" y2="58" stroke="var(--so2-slate)" stroke-width="2" marker-end="url(#so2-ar3)"/>
+
+  <rect x="190" y="20" width="180" height="76" rx="12" fill="var(--so2-box)" stroke="var(--so2-sky)" stroke-width="2"/>
+  <text x="280" y="50" font-size="15" font-weight="700" text-anchor="middle">① stop_reason 게이트</text>
+  <text x="280" y="74" font-size="12" text-anchor="middle" class="mono dim">end_turn / tool_use만</text>
+  <line x1="370" y1="58" x2="406" y2="58" stroke="var(--so2-slate)" stroke-width="2" marker-end="url(#so2-ar3)"/>
+
+  <rect x="410" y="20" width="160" height="76" rx="12" fill="var(--so2-box)" stroke="var(--so2-sky)" stroke-width="2"/>
+  <text x="490" y="50" font-size="15" font-weight="700" text-anchor="middle">② 로컬 검증</text>
+  <text x="490" y="74" font-size="12" text-anchor="middle" class="mono dim">pydantic / zod</text>
+  <line x1="570" y1="58" x2="606" y2="58" stroke="var(--so2-slate)" stroke-width="2" marker-end="url(#so2-ar3)"/>
+
+  <rect x="610" y="20" width="130" height="76" rx="12" fill="var(--so2-box)" stroke="var(--so2-sky)" stroke-width="2"/>
+  <text x="675" y="50" font-size="15" font-weight="700" text-anchor="middle">③ 비즈니스</text>
+  <text x="675" y="72" font-size="15" font-weight="700" text-anchor="middle">규칙 검증</text>
+  <line x1="675" y1="96" x2="675" y2="128" stroke="var(--so2-slate)" stroke-width="2" marker-end="url(#so2-ar3)"/>
+  <rect x="610" y="132" width="130" height="48" rx="12" fill="var(--so2-good)" stroke="var(--so2-green)" stroke-width="2"/>
+  <text x="675" y="162" font-size="15" font-weight="700" text-anchor="middle">사용</text>
+
+  <!-- 게이트 분기 -->
+  <line x1="280" y1="96" x2="280" y2="140" stroke="var(--so2-slate)" stroke-width="2"/>
+  <path d="M280 140 L95 140 L95 170" fill="none" stroke="var(--so2-slate)" stroke-width="2" marker-end="url(#so2-ar3)"/>
+  <path d="M280 140 L280 170" fill="none" stroke="var(--so2-slate)" stroke-width="2" marker-end="url(#so2-ar3)"/>
+  <path d="M280 140 L465 140 L465 170" fill="none" stroke="var(--so2-slate)" stroke-width="2" marker-end="url(#so2-ar3)"/>
+  <g font-size="12">
+    <rect x="20" y="174" width="150" height="92" rx="12" fill="var(--so2-warn)" stroke="var(--so2-amber)"/>
+    <text x="95" y="198" text-anchor="middle" class="mono">max_tokens</text>
+    <text x="95" y="224" text-anchor="middle">한도 2배로</text>
+    <text x="95" y="244" text-anchor="middle">다시 보내기</text>
+
+    <rect x="190" y="174" width="180" height="92" rx="12" fill="var(--so2-warn)" stroke="var(--so2-amber)"/>
+    <text x="280" y="198" font-size="10.5" text-anchor="middle" class="mono">schema_enforcement_failed</text>
+    <text x="280" y="216" text-anchor="middle" class="mono">/ Bedrock 400</text>
+    <text x="280" y="240" text-anchor="middle">응답 버리고</text>
+    <text x="280" y="258" text-anchor="middle">다시 보내기</text>
+
+    <rect x="390" y="174" width="150" height="92" rx="12" fill="var(--so2-bad)" stroke="var(--so2-rose)"/>
+    <text x="465" y="198" text-anchor="middle" class="mono">refusal / 그 외</text>
+    <text x="465" y="224" text-anchor="middle">재시도해도</text>
+    <text x="465" y="244" text-anchor="middle">소용없음 → 포기</text>
+  </g>
+  <!-- 검증 실패도 재시도 -->
+  <path d="M490 96 L490 120 L560 120 L560 290" fill="none" stroke="var(--so2-slate)" stroke-width="2" stroke-dasharray="5 4"/>
+  <text x="566" y="210" font-size="12" class="dim">검증 실패 →</text>
+  <text x="566" y="226" font-size="12" class="dim">재시도</text>
+
+  <path d="M95 266 L95 300 L465 300" fill="none" stroke="var(--so2-slate)" stroke-width="2"/>
+  <path d="M280 266 L280 300" fill="none" stroke="var(--so2-slate)" stroke-width="2"/>
+  <path d="M560 290 L560 300 L465 300" fill="none" stroke="var(--so2-slate)" stroke-width="2"/>
+  <path d="M465 266 L465 330" fill="none" stroke="var(--so2-slate)" stroke-width="2" marker-end="url(#so2-ar3)"/>
+
+  <rect x="230" y="334" width="470" height="76" rx="12" fill="var(--so2-box)" stroke="var(--so2-violet)" stroke-width="2"/>
+  <text x="465" y="362" font-size="15" font-weight="700" text-anchor="middle">④ 재시도 상한(예: 2회)을 넘기거나 포기하면 → 사람 검토 큐</text>
+  <text x="465" y="388" font-size="12" text-anchor="middle" class="dim">조용히 버리지 않는다 · 입력·스키마·stop_reason을 함께 기록한다</text>
+</svg>
+<figcaption>그림 3. 구조화 출력 방어 계층. 게이트는 '쓸 수 있는가', 로컬 검증은 '형식이 맞는가', 비즈니스 검증은 '내용이 말이 되는가'를 본다. 재시도에는 반드시 상한을 둔다.</figcaption>
+</figure>
+
+<h3>6-1. 판정 함수 — API 호출과 분리해서 테스트하기</h3>
+
+<p>핵심은 "응답 하나를 보고 무엇을 할지 정하는 함수"를 API 호출과 분리하는 것입니다. 이렇게 하면 실제 API를 부르지 않고도 모든 분기를 단위 테스트할 수 있습니다.</p>
+
+{{< highlight python >}}
+from dataclasses import dataclass
+from typing import Literal
+
+from pydantic import BaseModel, ValidationError
+
+
+class Lead(BaseModel):
+    name: str
+    company: str | None          # 입력에 없을 수 있는 값은 required + null 허용
+    intent: Literal["demo", "pricing", "support", "other"]
+
+
+LEAD_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "name": {"type": "string"},
+        "company": {"type": ["string", "null"]},
+        "intent": {"type": "string", "enum": ["demo", "pricing", "support", "other"]},
+    },
+    "required": ["name", "company", "intent"],
+    "additionalProperties": False,
+}
+
+
+@dataclass
+class Outcome:
+    kind: Literal["ok", "retry", "retry_bigger", "give_up"]
+    value: Lead | None = None
+    reason: str = ""
+
+
+def judge(response) -> Outcome:
+    """응답 하나를 보고 '쓸 수 있나 / 다시 보낼까 / 포기할까'를 정한다."""
+    stop = response.stop_reason
+
+    if stop == "end_turn":
+        texts = [b.text for b in response.content if b.type == "text"]
+        if not texts:
+            return Outcome("retry", reason="end_turn인데 text 블록이 없음")
+        try:
+            # 2차 방어: 스키마 검증은 내 코드에서 한 번 더
+            return Outcome("ok", value=Lead.model_validate_json(texts[-1]))
+        except ValidationError as e:
+            return Outcome("retry", reason=f"로컬 검증 실패: {e.error_count()}건")
+
+    if stop == "max_tokens":
+        return Outcome("retry_bigger", reason="출력이 잘림")
+    if stop == "schema_enforcement_failed":
+        return Outcome("retry", reason="스키마를 끝내 맞추지 못함")
+    if stop == "refusal":
+        return Outcome("give_up", reason="거절 — 같은 요청 재시도는 무의미")
+    return Outcome("give_up", reason=f"예상 밖 stop_reason: {stop}")
+{{< /highlight >}}
+
+<p>몇 가지 설계 포인트가 있습니다.</p>
+
+<ul>
+  <li><strong>화이트리스트 방식</strong> — <code>end_turn</code>일 때만 파싱하고, 모르는 stop reason은 전부 "쓸 수 없음"으로 처리합니다. 공식 문서도 "JSON 출력은 <code>end_turn</code>일 때만, strict 도구 입력은 <code>tool_use</code>일 때만 파싱하라"고 권합니다. 블랙리스트(<code>if stop == "schema_enforcement_failed": ...</code>만 추가)로 짜면 다음에 새 stop reason이 생길 때 또 같은 사고가 납니다.</li>
+  <li><strong>로컬 검증을 한 번 더</strong> — 문서에 따르면 API는 문자열 길이나 일부 비표준 키워드를 강제하지 않습니다. 정상 종료한 응답도 내 코드에서 한 번 더 검증해야 하는 이유입니다.</li>
+  <li><strong><code>company</code>는 필수 + null 허용</strong> — 트러블슈팅 문서는 값이 없을 수 있는 속성을 선택(optional)으로 두지 말고, 필수로 두되 <code>null</code>을 허용하라고 권합니다. 그렇지 않으면 모델이 값을 지어내거나, 값이 있는데도 건너뛸 수 있습니다.</li>
+</ul>
+
+<p>가짜 응답 객체로 분기를 확인해 보면 이렇습니다.</p>
+
+{{< highlight python >}}
+from types import SimpleNamespace as NS
+
+T = lambda s: NS(type="text", text=s)
+cases = [
+    NS(stop_reason="end_turn", content=[T('{"name":"김철수","company":null,"intent":"demo"}')]),
+    NS(stop_reason="end_turn", content=[T('{"name":"김철수","company":null,"intent":"Demo"}')]),
+    NS(stop_reason="schema_enforcement_failed", content=[]),
+    NS(stop_reason="max_tokens", content=[T('{"name":"김')]),
+    NS(stop_reason="refusal", content=[]),
+]
+for c in cases:
+    print(judge(c))
+
+# Outcome(kind='ok', value=Lead(name='김철수', company=None, intent='demo'), reason='')
+# Outcome(kind='retry', value=None, reason='로컬 검증 실패: 1건')   ← 대소문자 다른 enum
+# Outcome(kind='retry', value=None, reason='스키마를 끝내 맞추지 못함')
+# Outcome(kind='retry_bigger', value=None, reason='출력이 잘림')
+# Outcome(kind='give_up', value=None, reason='거절 — 같은 요청 재시도는 무의미')
+{{< /highlight >}}
+
+<p>두 번째 케이스를 눈여겨보세요. 5.5 이하 모델 문서에 나오는 "enum 대소문자가 다르게 나오는" 경우를, 로컬 검증이 <code>end_turn</code>인데도 잡아냅니다. 비교를 대소문자 무시로 할지, 재시도할지는 팀이 정하면 됩니다. 중요한 건 조용히 통과시키지 않는 것입니다.</p>
+
+<h3>6-2. 호출 루프 — 상한 있는 재시도와 검토 큐</h3>
+
+{{< highlight python >}}
+import logging
+
+import anthropic
+
+log = logging.getLogger(__name__)
+
+
+def extract_lead(client: anthropic.Anthropic, text: str, model="claude-opus-5-6",
+                 max_tokens=1024, max_attempts=2) -> Lead | None:
+    for attempt in range(1, max_attempts + 1):
+        try:
+            response = client.messages.create(
+                model=model,
+                max_tokens=max_tokens,
+                messages=[{"role": "user", "content": f"다음 문의에서 리드 정보를 뽑아 줘:\n{text}"}],
+                output_config={"format": {"type": "json_schema", "schema": LEAD_SCHEMA}},
+            )
+        except anthropic.BadRequestError as e:
+            # Bedrock 등 일부 플랫폼은 같은 실패를 400으로 돌려준다
+            outcome = Outcome("retry", reason=f"400: {e.message}")
+        else:
+            outcome = judge(response)
+
+        log.info("attempt=%d kind=%s reason=%s", attempt, outcome.kind, outcome.reason)
+        if outcome.kind == "ok":
+            return outcome.value
+        if outcome.kind == "give_up":
+            break
+        if outcome.kind == "retry_bigger":
+            max_tokens *= 2          # 예상 출력의 2배 정도 여유를 둔다
+
+    send_to_review_queue(text)       # 조용히 버리지 말고 사람에게 넘긴다
+    return None
+{{< /highlight >}}
+
+<p>재시도 루프에서 지켜야 할 규칙은 공식 복구 절차와 그대로 겹칩니다.</p>
+
+<ol>
+  <li><strong>실패한 응답은 통째로 버립니다.</strong> 그 안의 도구 호출을 실행하지 말고, 대화 기록(history)에도 넣지 않습니다. 잘린 JSON이 다음 턴의 컨텍스트에 들어가면 모델이 그걸 따라 하기 쉽습니다.</li>
+  <li><strong>재시도는 내 코드에서 합니다.</strong> SDK는 이 stop reason을 자동으로 재시도하지 않습니다. <a href="/posts/message-threads-stateful-llm-api/">message threads</a>를 쓴다면 실패 응답이 스레드에 남을 수 있으니 새 create 요청으로 보냅니다.</li>
+  <li><strong>상한을 둡니다.</strong> 같은 입력이 두 번 실패하면 프롬프트와 스키마가 같은 키·값을 요구하는지부터 의심합니다. 무한 재시도는 실패한 응답에도 과금되는 지금 그대로 돈이 새는 구멍이 됩니다.</li>
+  <li><strong>마지막은 사람에게 넘깁니다.</strong> 입력에 필수 값이 없거나 스키마가 표현할 수 없는 경우라면 재시도는 소용이 없습니다. 로그를 남기고 검토 큐로 보냅니다.</li>
+</ol>
+
+<div class="so2-warn">
+<strong>server tool은 이미 실행됐을 수 있습니다.</strong> 웹 검색처럼 Anthropic 서버에서 도는 도구는 응답이 실패로 끝나기 전에 이미 실행됐을 수 있고, 재시도하면 다시 실행됩니다. 결제·메일 발송처럼 두 번 일어나면 안 되는 일은 server tool이 아니라 내 코드의 클라이언트 도구로 두고, 멱등성 키(idempotency key)로 중복을 막으세요.
+</div>
+
+<h3>6-3. strict 도구 호출과 배치 결과</h3>
+
+<p>strict tool use에서는 "도구 호출 개수"가 검증 대상이 됩니다. 5.6에서는 스키마에 맞지 않는 호출이 에러 없이 빠질 수 있기 때문입니다.</p>
+
+{{< highlight python >}}
+if response.stop_reason != "tool_use":
+    discard(response)                      # tool_use가 아니면 도구를 하나도 실행하지 않는다
+else:
+    calls = [b for b in response.content if b.type == "tool_use"]
+    if expected_calls and len(calls) < expected_calls:
+        log.warning("도구 호출 %d개 기대, %d개 수신", expected_calls, len(calls))
+    for call in calls:
+        run_tool(call.name, call.input)    # 여기서도 input을 로컬 검증한 뒤 실행
+{{< /highlight >}}
+
+<p>배치 API는 그림 1에서 본 것처럼 스키마 실패를 <code>succeeded</code>로 표시합니다. 결과 타입만 세는 대시보드는 실패율 0%를 보여 줄 것입니다. 결과를 하나씩 꺼내 <code>stop_reason</code>을 확인하세요.</p>
+
+{{< highlight python >}}
+for item in client.messages.batches.results(batch_id):
+    if item.result.type != "succeeded":
+        handle_error(item)                 # errored / canceled / expired
+        continue
+    outcome = judge(item.result.message)   # succeeded여도 judge를 거친다
+    if outcome.kind != "ok":
+        retry_later(item.custom_id, outcome.reason)
+{{< /highlight >}}
+
+<h3>6-4. 실패 경로를 일부러 밟아 보기</h3>
+
+<p>방어 코드는 실패가 실제로 나야 검증됩니다. 공식 문서는 이 stop reason을 일부러 받아 보는 테스트용 스키마를 제공합니다. 모든 객체가 자기 자신을 다시 담아야 해서, 이를 만족하는 JSON이 존재하지 않습니다.</p>
+
+{{< highlight json >}}
+{
+  "type": "object",
+  "properties": {
+    "next": { "$ref": "#" }
+  },
+  "required": ["next"],
+  "additionalProperties": false
+}
+{{< /highlight >}}
+
+<p>문서에 따르면 재귀 스키마는 원래 지원하지 않지만 API가 이 스키마는 받아 주므로 <strong>테스트에만</strong> 쓰라고 합니다. <code>max_tokens</code>는 1,024 이상으로 둬야 토큰 한도에 먼저 걸리지 않습니다. 이 테스트도 일반 요청처럼 과금되고, 응답의 <code>content</code>는 thinking만 있거나 비어 있으므로 "잘린 JSON"이나 strict 도구 호출 경로까지는 검증하지 못합니다. 그 경로는 6-1처럼 가짜 응답으로 단위 테스트하는 편이 낫습니다.</p>
+
+<h2 id="sec-7">7. 흔한 실수 · 팁</h2>
+
+<ul>
+  <li><strong>HTTP 200을 성공으로 믿기</strong> — 가장 흔한 실수입니다. 직접 API에서 스키마 실패는 200으로 옵니다. 상태 코드는 "요청이 처리됐다"는 뜻일 뿐입니다.</li>
+  <li><strong><code>parse()</code>의 <code>ValidationError</code>를 "모델이 멍청하다"로 오진하기</strong> — 이 에러는 stop reason을 알려 주지 않습니다. 원인을 보려면 <code>create()</code>로 호출해 stop reason을 먼저 확인하고, 그다음 검증하세요.</li>
+  <li><strong>OpenAI SDK 호환 계층에서 <code>finish_reason: "length"</code>를 보고 <code>max_tokens</code>만 올리기</strong> — 호환 계층에서는 스키마 실패도 <code>length</code>로 보입니다. 한도를 올려도 계속 같은 값이 나오면 스키마 실패를 의심하세요.</li>
+  <li><strong>"추론 과정"을 스키마 속성으로 요구하기</strong> — 트러블슈팅 문서에 따르면 모델의 사고 과정이나 단계별 추론을 담으라는 속성은 <code>reasoning_extraction</code> 거절로 이어질 수 있습니다. 필요하면 "짧은 설명" 정도로 요구하세요.</li>
+  <li><strong>배열이 첫 항목에서 끝나는 문제</strong> — 각 항목의 마지막 속성이 긴 자유 텍스트(메모 등)일 때 생길 수 있습니다. 그 속성을 필수로 두고, 뒤에 짧은 필수 속성을 하나 더 두라고 문서는 권합니다.</li>
+  <li><strong>요청마다 스키마를 새로 만들기</strong> — 스키마는 바뀔 때마다(<code>description</code> 한 줄만 바꿔도) 다시 컴파일됩니다. 조직의 컴파일 시간 몫을 다 쓰면 <code>schema_compilation_rate_limit_exceeded</code>(429)가 나고, 이전에 컴파일된 스키마까지 막힐 수 있습니다. 또 <code>output_config.format</code>을 바꾸면 그 대화의 <a href="/posts/prompt-cache-ttl-pause-economics/">프롬프트 캐시</a>도 무효화됩니다. 스키마는 코드 상수로 고정하세요.</li>
+  <li><strong>모델 이름만 바꿔서 배포하기</strong> — changelog는 "5.6으로 바꾸기 전에 앱을 먼저 고치라"고 적습니다. 모델 교체는 설정 변경이 아니라 코드 변경으로 다루고, 실패 경로 테스트가 통과한 뒤에 올리세요. 프롬프트·모델 교체 체크리스트는 <a href="/posts/prompt-migration-model-upgrades/">이전 글</a>을 참고하세요.</li>
+  <li><strong>stop reason을 지표로 남기지 않기</strong> — 모든 호출의 <code>stop_reason</code>을 메트릭으로 쌓아 두면, 공식 문서가 "드물다(rare)"고 한 실패가 내 워크로드에서 실제로 얼마나 드문지 숫자로 볼 수 있습니다. 5.5와 5.6을 같은 입력으로 돌려 비교하는 것도 좋은 출발점입니다.</li>
+</ul>
+
+<h2 id="sec-8">8. 마무리 (TL;DR)</h2>
+
+<ul>
+  <li>12월 21일부터 Claude Opus 5.6·Sonnet 5.6의 구조화된 출력(JSON 출력, strict tool use)은 스키마 일치를 <strong>보장하지 않습니다</strong>. 5.5 이하와 Mythos Preview는 이전 동작을 유지합니다.</li>
+  <li>실패는 직접 API에서 <strong>HTTP 200 + <code>stop_reason: "schema_enforcement_failed"</code></strong>로 옵니다. <code>content</code>는 비거나 잘릴 수 있고, 요금은 청구되며, SDK는 재시도하지 않습니다.</li>
+  <li>같은 실패가 Bedrock에서는 400, 배치에서는 <code>succeeded</code>, OpenAI 호환 계층에서는 <code>finish_reason: "length"</code>로 보입니다. 모두 하나의 "쓸 수 없음" 분기로 모으세요.</li>
+  <li>'보장'은 원래도 "<code>end_turn</code>으로 끝났다면"이라는 조건부였습니다. 제약 디코딩은 틀린 다음 토큰을 막을 뿐, 출구까지 도착하는 것은 약속하지 않습니다.</li>
+  <li>방어 계층: <strong>① stop_reason 화이트리스트 게이트 → ② 로컬 스키마 검증 → ③ 비즈니스 규칙 검증 → ④ 상한 있는 재시도 후 사람 검토 큐</strong>.</li>
+  <li>판정 함수를 API 호출과 분리하면 가짜 응답으로 모든 분기를 테스트할 수 있습니다. 실제 실패 경로는 문서의 재귀 스키마로 확인하세요.</li>
+  <li>스키마는 상수로 고정하고, 값이 없을 수 있는 속성은 필수 + <code>null</code> 허용으로 두세요.</li>
+</ul>
+
+<h2 id="sec-9">9. 참고 자료</h2>
+
+<ul>
+  <li><a href="https://claude.com/changelog/structured-outputs-v2" target="_blank" rel="noopener">Claude Changelog — Structured outputs change on Claude Opus 5.6 and Claude Sonnet 5.6 (2026-12-21, breaking change 공지)</a></li>
+  <li><a href="https://platform.claude.com/docs/en/build-with-claude/structured-outputs/troubleshooting" target="_blank" rel="noopener">Claude Docs — Troubleshooting structured outputs (schema_enforcement_failed 응답 형태, 플랫폼별 차이, SDK 헬퍼 동작, 복구 절차, 테스트 스키마)</a></li>
+  <li><a href="https://platform.claude.com/docs/en/build-with-claude/structured-outputs/output-that-never-matches" target="_blank" rel="noopener">Claude Docs — Handling output that never matches a schema</a></li>
+  <li><a href="https://platform.claude.com/docs/en/build-with-claude/structured-outputs" target="_blank" rel="noopener">Claude Docs — Structured outputs (개요, 강제되지 않는 값, 프롬프트 캐시 무효화)</a></li>
+  <li><a href="https://platform.claude.com/docs/en/build-with-claude/structured-outputs/earlier-models" target="_blank" rel="noopener">Claude Docs — Structured outputs on Claude 5.5 and earlier (enum 대소문자, 선택 속성 건너뛰기, 복잡도 한도 20개·16개)</a></li>
+  <li><a href="https://platform.claude.com/docs/en/build-with-claude/structured-outputs/schema-rules" target="_blank" rel="noopener">Claude Docs — Structured outputs schema rules (strict 도구 256개, 컴파일 타임아웃 180초, schema_compilation_rate_limit_exceeded)</a></li>
+  <li><a href="https://platform.claude.com/docs/en/agents-and-tools/tool-use/strict-tool-use" target="_blank" rel="noopener">Claude Docs — Strict tool use (불일치한 도구 호출이 에러 없이 빠지는 동작)</a></li>
+  <li><a href="https://platform.claude.com/docs/en/build-with-claude/handling-stop-reasons" target="_blank" rel="noopener">Claude Docs — Handling stop reasons</a></li>
+  <li><a href="https://news.ycombinator.com/item?id=51022703" target="_blank" rel="noopener">Hacker News — Claude 5.6 kills guaranteed JSON outputs and bills you when it fails (토론, 원인 추측과 우회책)</a></li>
+  <li><a href="https://www.notebookcheck.net/Anthropic-announces-Claude-5-6-kills-guaranteed-JSON-outputs-and-bills-you-when-it-fails.1485918.0.html" target="_blank" rel="noopener">Notebookcheck — Anthropic announces Claude 5.6 kills guaranteed JSON outputs and bills you when it fails (2026-12-22)</a></li>
+  <li><a href="https://dev.to/shakeelahmed/claude-56-no-longer-guarantees-your-json-schema-handle-schemaenforcementfailed-before-you-3fcc" target="_blank" rel="noopener">DEV Community — Claude 5.6 No Longer Guarantees Your JSON Schema: Handle schema_enforcement_failed Before You Switch (2026-12-24, 처리 체크리스트)</a></li>
+  <li>🇰🇷 <a href="https://platform.claude.com/docs/ko/build-with-claude/structured-outputs/output-that-never-matches" target="_blank" rel="noopener">Claude 공식 문서 한국어판 — 스키마와 끝내 일치하지 않는 출력 처리하기</a></li>
+  <li>🇰🇷 <a href="/posts/structured-outputs-constrained-decoding/">구조화된 출력과 제약 디코딩 기초 — 이 블로그의 이전 글</a></li>
+  <li>🇰🇷 <a href="/posts/message-threads-stateful-llm-api/">Claude API message threads로 보는 stateful LLM API 설계 — 이 블로그의 이전 글</a></li>
+  <li>🇰🇷 <a href="/posts/prompt-migration-model-upgrades/">모델 업그레이드 때의 프롬프트 마이그레이션 — 이 블로그의 이전 글</a></li>
+</ul>

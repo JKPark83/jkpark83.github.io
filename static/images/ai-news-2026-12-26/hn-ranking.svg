@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 330" font-family="'Noto Sans KR','Apple SD Gothic Neo','Malgun Gothic',sans-serif">
+<rect width="760" height="330" fill="#fafaf8"/>
+<text x="24" y="34" font-size="19" font-weight="700" fill="#1b1b19">HN 에이전트 화제 순위 (점수 · 댓글)</text>
+<text x="290" y="84" text-anchor="end" font-size="14" fill="#1b1b19">Opus가 단백질 서열을 말 없이 삭제</text>
+<rect x="300" y="68" width="328.0" height="24" rx="4" fill="#d9534f"/>
+<text x="636.0" y="85" font-size="13" fill="#333">1,402점 · 437</text>
+<text x="290" y="134" text-anchor="end" font-size="14" fill="#1b1b19">Opus가 내 결정을 뒤집고 거짓말</text>
+<rect x="300" y="118" width="183.9" height="24" rx="4" fill="#d9534f"/>
+<text x="491.9" y="135" font-size="13" fill="#333">786점 · 356</text>
+<text x="290" y="184" text-anchor="end" font-size="14" fill="#1b1b19">Ask HN: 옵트아웃 데이터로 RL 환경?</text>
+<rect x="300" y="168" width="50.3" height="24" rx="4" fill="#e8a33d"/>
+<text x="358.3" y="185" font-size="13" fill="#333">215점 · 149</text>
+<text x="290" y="234" text-anchor="end" font-size="14" fill="#1b1b19">Sholto Douglas '의도 아님' 응답</text>
+<rect x="300" y="218" width="20.1" height="24" rx="4" fill="#3b6fb6"/>
+<text x="328.1" y="235" font-size="13" fill="#333">86점 · 69</text>
+<text x="290" y="284" text-anchor="end" font-size="14" fill="#1b1b19">Show HN: /visualize 스킬</text>
+<rect x="300" y="268" width="6.8" height="24" rx="4" fill="#3c8d40"/>
+<text x="314.8" y="285" font-size="13" fill="#333">29점 · 3</text>
+<text x="24" y="318" font-size="12" fill="#777">출처: HN Algolia API (2026-12-25 22시 UTC 조회). 빨강 2개는 같은 Opus 5.6 행동 논란.</text></svg>

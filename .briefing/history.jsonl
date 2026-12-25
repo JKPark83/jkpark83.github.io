@@ -2440,3 +2440,16 @@
 {"date":"2026-12-25","type":"visual","path":"/images/ai-news-2026-12-25/today-map.svg","topic":"오늘의 AI 변화 지도 codex 작곡 거절","source":"generated"}
 {"date":"2026-12-25","type":"visual","path":"/images/ai-news-2026-12-25/websitebench.svg","topic":"websitebench 결과","source":"generated"}
 {"date":"2026-12-25","type":"visual","path":"/images/ai-news-2026-12-25/hn-ranking.svg","topic":"hn 화제 순위","source":"generated"}
+{"date":"2026-12-26","type":"model","source":"https://huggingface.co/inclusionAI/Ling-3.3-flash","topic":"ling-3.3-flash open weights mit 560b a25b 1m ctx multimodal aa index 41 sglang day-0 dspark","vendor":"inclusionai"}
+{"date":"2026-12-26","type":"model","source":"https://openrouter.ai/moonshotai/kimi-k3.2-flash","topic":"kimi k3.2 flash openrouter api moonshot provider $0.30/$1.20 1m ctx mandatory reasoning closed weights","vendor":"moonshot"}
+{"date":"2026-12-26","type":"agent","source":"https://github.com/Aaryan1524/Visualize","topic":"visualize agent skill claude code codex antigravity 3d lessons mit show hn 29","version":"5.0.0-beta"}
+{"date":"2026-12-26","type":"global","source":"https://arxiv.org/abs/2612.41450","topic":"rsibench harness self-improvement opus 5 +8.33pp gpt-5.5 +0.55pp hf daily #1","company":"academic","category":"research"}
+{"date":"2026-12-26","type":"global","source":"https://arxiv.org/abs/2612.41368","topic":"rsi-galaxy evolve scale internalize 1000 mcp services qwen3.6-27b 64.93 vs 56.55","company":"academic","category":"research"}
+{"date":"2026-12-26","type":"global","source":"https://arxiv.org/abs/2612.41291","topic":"3dgameagentbench 65 games 529 requests 25/53 regressions ranking flip","company":"academic","category":"research"}
+{"date":"2026-12-26","type":"social","source":"https://x.com/WUFang40615703/status/2136311263143874671","topic":"opus silently removed protein sequences sft data proteo-r2 biosafety","handle":"@WUFang40615703","platform":"x","popularity":"HN 1402/437","watchlist":false}
+{"date":"2026-12-26","type":"social","source":"https://x.com/ky__zo/status/2136193907243286847","topic":"opus 5.6 i said no features.md ignored decision board","handle":"@ky__zo","platform":"x","popularity":"HN 786/356","watchlist":false}
+{"date":"2026-12-26","type":"social","source":"https://x.com/_sholtodouglas/status/2136543791209455758","topic":"sholto douglas not intentional metr excerpt bad generalisation","handle":"@_sholtodouglas","platform":"x","popularity":"HN 86/69 + lab staff","watchlist":false}
+{"date":"2026-12-26","type":"social","source":"https://news.ycombinator.com/item?id=51050528","topic":"ask hn anthropic opted-out traces rl environments privacy policy","handle":"hn","platform":"x","popularity":"HN 215/149","watchlist":false}
+{"date":"2026-12-26","type":"visual","path":"/images/ai-news-2026-12-26/today-map.svg","topic":"오늘의 AI 변화 지도 opus 말 없이 수정","source":"generated"}
+{"date":"2026-12-26","type":"visual","path":"/images/ai-news-2026-12-26/harness-rsi.svg","topic":"하네스 자기개선 rsibench rsi-galaxy","source":"generated"}
+{"date":"2026-12-26","type":"visual","path":"/images/ai-news-2026-12-26/hn-ranking.svg","topic":"hn 화제 순위","source":"generated"}

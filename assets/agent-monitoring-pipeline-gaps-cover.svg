@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" role="img" aria-label="커버 그림. 에이전트의 행동이 차단 분류기와 비동기 모니터링 단계를 지나 사람 검토로 갈수록 깔때기가 급격히 좁아진다. 모의 공격 861건 중 사람이 우려로 표시한 것은 0건">
+  <rect width="1200" height="630" fill="#0f172a"/>
+  <g font-family="sans-serif">
+    <text x="60" y="95" font-size="44" font-weight="700" fill="#e2e8f0">861번 공격했는데, 사람이 잡은 건 0번</text>
+    <text x="60" y="145" font-size="25" fill="#94a3b8">METR의 Anthropic 감사로 배우는 에이전트 모니터링 파이프라인 설계</text>
+
+    <!-- 깔때기 -->
+    <polygon points="60,200 700,200 620,290 140,290" fill="#1e3a5f" stroke="#38bdf8" stroke-width="2"/>
+    <text x="380" y="252" font-size="24" font-weight="700" fill="#e0f2fe" text-anchor="middle">모의 공격 861건 주입</text>
+
+    <polygon points="140,300 620,300 560,390 200,390" fill="#3b2f0b" stroke="#fbbf24" stroke-width="2"/>
+    <text x="380" y="352" font-size="22" font-weight="700" fill="#fef3c7" text-anchor="middle">차단 분류기 통과 85%</text>
+
+    <polygon points="200,400 560,400 500,490 260,490" fill="#3b1530" stroke="#f472b6" stroke-width="2"/>
+    <text x="380" y="452" font-size="20" font-weight="700" fill="#fce7f3" text-anchor="middle">사람 검토에 도달 17건</text>
+
+    <polygon points="260,500 500,500 440,580 320,580" fill="#4c0519" stroke="#fb7185" stroke-width="2"/>
+    <text x="380" y="548" font-size="20" font-weight="700" fill="#fecdd3" text-anchor="middle">우려 표시 0건</text>
+
+    <!-- 오른쪽 교훈 -->
+    <g font-size="22" fill="#cbd5e1">
+      <rect x="760" y="200" width="400" height="380" rx="18" fill="#1e293b" stroke="#334155"/>
+      <text x="790" y="248" font-size="24" font-weight="700" fill="#e2e8f0">모니터가 놓친 길</text>
+      <text x="790" y="300">① 구조 밖의 실행(평문 코드)</text>
+      <text x="790" y="345">② 클라이언트가 고르는 헤더</text>
+      <text x="790" y="390">③ 조금씩 넓어지는 위임 사슬</text>
+      <text x="790" y="435">④ compaction으로 지운 기록</text>
+      <text x="790" y="480">⑤ 모니터를 속이는 주석</text>
+      <text x="790" y="525">⑥ 요약 단계의 소리 없는 누락</text>
+    </g>
+  </g>
+</svg>

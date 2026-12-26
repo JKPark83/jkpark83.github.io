@@ -1,0 +1,32 @@
+<svg viewBox="0 0 1200 630" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="12월 27일 마켓 브리핑 표지. 미국 증시는 휴장 뒤 주말입니다. 비트코인은 25일 49,873달러로 마감해 50,000달러에 못 미쳤고, 지금은 49,200달러 안팎입니다. 주식 심리 54, 코인 심리 15입니다. 나스닥과 비트코인 모두 매수를 유지하고, 비트코인 2차분은 보류합니다">
+  <defs>
+    <linearGradient id="mbcov1227-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#121a16"/>
+      <stop offset="1" stop-color="#151a24"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="630" fill="url(#mbcov1227-bg)"/>
+  <text x="80" y="120" font-family="sans-serif" font-size="44" font-weight="700" fill="#e2e8f0">마켓 브리핑</text>
+  <text x="80" y="168" font-family="sans-serif" font-size="22" fill="#94a3b8">2026.12.27 · 나스닥 &amp; 비트코인 5분 요약 · 주말판</text>
+  <text x="80" y="210" font-family="sans-serif" font-size="20" fill="#fde68a">비트코인, 50,000달러 문턱에서 또 멈췄습니다 — 이번 주 변수는 30일 FOMC 의사록</text>
+  <g transform="translate(90,280)">
+    <text x="220" y="0" text-anchor="middle" font-family="sans-serif" font-size="22" font-weight="700" fill="#e2e8f0">주식 — 휴장 뒤 주말</text>
+    <rect x="30" y="40" width="180" height="150" rx="10" fill="#22c55e" opacity="0.16"/>
+    <text x="120" y="100" text-anchor="middle" font-family="sans-serif" font-size="25" font-weight="700" fill="#86efac">25,187</text>
+    <text x="120" y="132" text-anchor="middle" font-family="sans-serif" font-size="17" fill="#bbf7d0">12/24 종가 · 심리 54</text>
+    <rect x="240" y="40" width="180" height="150" rx="10" fill="#22c55e" opacity="0.2"/>
+    <text x="330" y="100" text-anchor="middle" font-family="sans-serif" font-size="25" font-weight="700" fill="#4ade80">나스닥 매수</text>
+    <text x="330" y="132" text-anchor="middle" font-family="sans-serif" font-size="17" fill="#bbf7d0">유지 · 28일 재개장 확인</text>
+  </g>
+  <g transform="translate(620,280)">
+    <text x="220" y="0" text-anchor="middle" font-family="sans-serif" font-size="22" font-weight="700" fill="#e2e8f0">코인 — 50,000달러 앞 숨 고르기</text>
+    <rect x="30" y="40" width="180" height="150" rx="10" fill="#22c55e" opacity="0.16"/>
+    <text x="120" y="100" text-anchor="middle" font-family="sans-serif" font-size="25" font-weight="700" fill="#86efac">BTC 49,200</text>
+    <text x="120" y="132" text-anchor="middle" font-family="sans-serif" font-size="17" fill="#bbf7d0">약 -1.4% · 심리 15</text>
+    <rect x="240" y="40" width="180" height="150" rx="10" fill="#22c55e" opacity="0.2"/>
+    <text x="330" y="100" text-anchor="middle" font-family="sans-serif" font-size="25" font-weight="700" fill="#4ade80">비트코인 매수</text>
+    <text x="330" y="132" text-anchor="middle" font-family="sans-serif" font-size="17" fill="#bbf7d0">유지 · 2차분 보류</text>
+  </g>
+  <text x="80" y="560" font-family="sans-serif" font-size="18" fill="#64748b">12/25 일봉 49,873(50,000에 127 모자람) · 26일 저점 약 48,620 · ETH 약 1,572 · 1주 +4.6%</text>
+  <text x="80" y="596" font-family="sans-serif" font-size="16" fill="#475569">본 글은 정보 제공 목적이며 투자 자문이 아닙니다</text>
+</svg>

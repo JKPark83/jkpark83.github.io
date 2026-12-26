@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 300" font-family="'Noto Sans KR','Apple SD Gothic Neo','Malgun Gothic',sans-serif">
+<rect width="760" height="300" fill="#fafaf8"/>
+<text x="24" y="34" font-size="19" font-weight="700" fill="#1b1b19">HN 에이전트 화제 순위 (12/26)</text>
+<text x="24" y="86" font-size="14" fill="#1b1b19">Tell HN: 다들 만들고 아무도 안 쓴다</text>
+<rect x="24" y="94" width="360.0" height="18" rx="4" fill="#b5413b"/>
+<text x="392.0" y="108" font-size="13" fill="#333">1,033점 · 댓글 766</text>
+<text x="24" y="138" font-size="14" fill="#1b1b19">Epoch: 노트북급 오픈 모델 약 11개월 뒤</text>
+<rect x="24" y="146" width="209.8" height="18" rx="4" fill="#7a4fb0"/>
+<text x="241.8" y="160" font-size="13" fill="#333">602점 · 댓글 245</text>
+<text x="24" y="190" font-size="14" fill="#1b1b19">Opus 5.6 쓰면 다른 모델로 점검</text>
+<rect x="24" y="198" width="156.1" height="18" rx="4" fill="#b5413b"/>
+<text x="188.1" y="212" font-size="13" fill="#333">448점 · 댓글 219</text>
+<text x="24" y="242" font-size="14" fill="#1b1b19">Ask HN: '코드 안 읽기' 글 왜?</text>
+<rect x="24" y="250" width="79.8" height="18" rx="4" fill="#b5413b"/>
+<text x="111.8" y="264" font-size="13" fill="#333">229점 · 댓글 218</text>
+<text x="24" y="285" font-size="12" fill="#777">출처: HN Algolia API, 2026-12-26 22:09 UTC 조회. 빨강 = 에이전트 활용 토론, 보라 = 모델 격차 데이터</text></svg>

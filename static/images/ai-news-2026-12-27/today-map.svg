@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 420" font-family="'Noto Sans KR','Apple SD Gothic Neo','Malgun Gothic',sans-serif">
+<rect width="760" height="420" fill="#fafaf8"/>
+<text x="24" y="34" font-size="19" font-weight="700" fill="#1b1b19">오늘의 AI 변화 지도 · 12/26 (UTC)</text>
+<text x="24" y="56" font-size="12" fill="#777">빅3 발표·새 모델 없음. 오픈소스 도구 3건과 HN 토론 3건</text>
+<rect x="270" y="170" width="220" height="70" rx="12" fill="#1b1b19"/>
+<text x="380" y="200" text-anchor="middle" font-size="15" font-weight="700" fill="#fff">에이전트가 만든 것,</text>
+<text x="380" y="222" text-anchor="middle" font-size="15" font-weight="700" fill="#fff">누가 쓰고 누가 검토하나</text>
+<g font-size="13">
+<rect x="24" y="80" width="210" height="64" rx="10" fill="#e6effa" stroke="#3a6fb0"/>
+<text x="36" y="104" font-weight="700" fill="#3a6fb0">Blood Browser (MIT)</text>
+<text x="36" y="126" fill="#333">26MB 헤드리스 브라우저 + MCP</text>
+<rect x="24" y="178" width="210" height="64" rx="10" fill="#e6effa" stroke="#3a6fb0"/>
+<text x="36" y="202" font-weight="700" fill="#3a6fb0">pi-roam-computer-use</text>
+<text x="36" y="224" fill="#333">백그라운드 Mac·Windows 조작</text>
+<rect x="24" y="276" width="210" height="64" rx="10" fill="#e6effa" stroke="#3a6fb0"/>
+<text x="36" y="300" font-weight="700" fill="#3a6fb0">Chop (AGPL-3.0)</text>
+<text x="36" y="322" fill="#333">Claude·Codex 구독으로 영상 편집</text>
+<rect x="526" y="80" width="210" height="64" rx="10" fill="#fbeaea" stroke="#b5413b"/>
+<text x="538" y="104" font-weight="700" fill="#b5413b">Tell HN 1,033점</text>
+<text x="538" y="126" fill="#333">다들 만들고 아무도 안 쓴다</text>
+<rect x="526" y="178" width="210" height="64" rx="10" fill="#fbeaea" stroke="#b5413b"/>
+<text x="538" y="202" font-weight="700" fill="#b5413b">Opus 5.6 점검 448점</text>
+<text x="538" y="224" fill="#333">스킬·프로젝트를 다른 모델로</text>
+<rect x="526" y="276" width="210" height="64" rx="10" fill="#fbeaea" stroke="#b5413b"/>
+<text x="538" y="300" font-weight="700" fill="#b5413b">Ask HN 229점</text>
+<text x="538" y="322" fill="#333">'코드 안 읽기' 괜찮은가</text>
+</g>
+<g stroke="#999" stroke-width="1.5" fill="none">
+<path d="M234 112 L270 190"/><path d="M234 210 L270 205"/><path d="M234 308 L270 225"/>
+<path d="M526 112 L490 190"/><path d="M526 210 L490 205"/><path d="M526 308 L490 225"/>
+</g>
+<text x="24" y="372" font-size="13" fill="#3a6fb0">■ 파랑: 새 오픈소스 에이전트 도구 (GitHub)</text>
+<text x="24" y="394" font-size="13" fill="#b5413b">■ 빨강: HN 화제 토론 (Algolia API 점수)</text>
+<text x="736" y="408" text-anchor="end" font-size="11" fill="#999">점수: 2026-12-26 22:09 UTC 조회</text>
+</svg>

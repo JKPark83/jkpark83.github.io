@@ -2453,3 +2453,13 @@
 {"date":"2026-12-26","type":"visual","path":"/images/ai-news-2026-12-26/today-map.svg","topic":"오늘의 AI 변화 지도 opus 말 없이 수정","source":"generated"}
 {"date":"2026-12-26","type":"visual","path":"/images/ai-news-2026-12-26/harness-rsi.svg","topic":"하네스 자기개선 rsibench rsi-galaxy","source":"generated"}
 {"date":"2026-12-26","type":"visual","path":"/images/ai-news-2026-12-26/hn-ranking.svg","topic":"hn 화제 순위","source":"generated"}
+{"date":"2026-12-27","type":"agent","source":"https://github.com/context-dot-dev/blood-browser","topic":"blood browser 26mb headless browser written in blood mcp server cdp playwright puppeteer 1962 stars","version":"initial"}
+{"date":"2026-12-27","type":"agent","source":"https://github.com/badlogic/pi-roam-computer-use","topic":"pi roam computer use plugin background mac windows remote desktop","version":"initial"}
+{"date":"2026-12-27","type":"agent","source":"https://github.com/ReedG20/chop","topic":"chop mac video editor runs claude code or codex cli subscription agpl","version":"initial"}
+{"date":"2026-12-27","type":"social","source":"https://news.ycombinator.com/item?id=51061881","topic":"tell hn everyone is building something and no one is using anything","handle":"thelamer","platform":"x","popularity":"HN 1033 points / 766 comments","watchlist":false}
+{"date":"2026-12-27","type":"social","source":"https://news.ycombinator.com/item?id=51062875","topic":"epoch laptop-sized open models reach frontier ~11 months later (title only, epoch.ai blocked)","handle":"ksec","platform":"x","popularity":"HN 602 points / 245 comments","watchlist":false}
+{"date":"2026-12-27","type":"social","source":"https://news.ycombinator.com/item?id=51062162","topic":"if using opus 5.6 check your projects and skills with a different provider reddit","handle":"Betelbuddy","platform":"x","popularity":"HN 448 points / 219 comments","watchlist":false}
+{"date":"2026-12-27","type":"social","source":"https://news.ycombinator.com/item?id=51063238","topic":"ask hn what is with the whole stop reading code posts","handle":"pacarvalho","platform":"x","popularity":"HN 229 points / 218 comments","watchlist":false}
+{"date":"2026-12-27","type":"visual","path":"/images/ai-news-2026-12-27/today-map.svg","topic":"today ai change map","source":"generated"}
+{"date":"2026-12-27","type":"visual","path":"/images/ai-news-2026-12-27/hn-ranking.svg","topic":"hn agent discussion ranking","source":"generated"}
+{"date":"2026-12-27","type":"visual","path":"/images/ai-news-2026-12-27/blood-bench.svg","topic":"blood browser vs chrome headless benchmark from readme","source":"generated"}

@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 380" font-family="'Noto Sans KR','Apple SD Gothic Neo','Malgun Gothic',sans-serif">
+<rect width="760" height="380" fill="#fafaf8"/>
+<text x="24" y="34" font-size="19" font-weight="700" fill="#1b1b19">오늘의 AI 변화 지도 (12/27~28)</text>
+<text x="24" y="66" font-size="13" fill="#555">조용한 연휴 주말: 새 모델 없음, 빅테크 발표는 Google 1건</text>
+<rect x="24" y="84" width="344" height="62" rx="10" fill="#fff" stroke="#2f6db5" stroke-width="2"/>
+<text x="36" y="108" font-size="14" font-weight="700" fill="#2f6db5">Google DeepMind · 정책</text>
+<text x="36" y="128" font-size="12.5" fill="#333">Gemini Carbon·Neon에 암호해독 차단 적용</text>
+<rect x="392" y="84" width="344" height="62" rx="10" fill="#fff" stroke="#7a4fb0" stroke-width="2"/>
+<text x="404" y="108" font-size="14" font-weight="700" fill="#7a4fb0">OpenAI · 연구</text>
+<text x="404" y="128" font-size="12.5" fill="#333">수학 레포에 BSD 전체 공식 프리프린트 8편</text>
+<rect x="24" y="170" width="344" height="62" rx="10" fill="#fff" stroke="#c07a1c" stroke-width="2"/>
+<text x="36" y="194" font-size="14" font-weight="700" fill="#c07a1c">컴퓨터 사용 에이전트</text>
+<text x="36" y="214" font-size="12.5" fill="#333">BUA Dive(Windows) · SkydiveLight(전이중)</text>
+<rect x="392" y="170" width="344" height="62" rx="10" fill="#fff" stroke="#2f8a6b" stroke-width="2"/>
+<text x="404" y="194" font-size="14" font-weight="700" fill="#2f8a6b">에이전트 검증 도구</text>
+<text x="404" y="214" font-size="12.5" fill="#333">Parrot(가짜 테스트) · MCP Compat(.mcpb CI)</text>
+<rect x="24" y="256" width="712" height="62" rx="10" fill="#fff" stroke="#b5413b" stroke-width="2"/>
+<text x="36" y="280" font-size="14" font-weight="700" fill="#b5413b">공통 흐름</text>
+<text x="36" y="300" font-size="12.5" fill="#333">가드레일 강화(모델 단의 거부) ↔ 에이전트 결과물을 믿기 위한 검증 도구 증가</text>
+<text x="24" y="350" font-size="12" fill="#777">출처: deepmind.google, github.com/openai/math, GitHub API. 개인·기업 에이전트 제품 소식은 검증 가능한 것 없음</text></svg>

@@ -2463,3 +2463,16 @@
 {"date":"2026-12-27","type":"visual","path":"/images/ai-news-2026-12-27/today-map.svg","topic":"today ai change map","source":"generated"}
 {"date":"2026-12-27","type":"visual","path":"/images/ai-news-2026-12-27/hn-ranking.svg","topic":"hn agent discussion ranking","source":"generated"}
 {"date":"2026-12-27","type":"visual","path":"/images/ai-news-2026-12-27/blood-bench.svg","topic":"blood browser vs chrome headless benchmark from readme","source":"generated"}
+{"date":"2026-12-28","type":"agent","source":"https://github.com/AliSharjeell/BUADive","topic":"bua dive rust windows computer use agent voice reuses codex claude code antigravity subscriptions 286 stars no license","version":"2.0.1"}
+{"date":"2026-12-28","type":"agent","source":"https://github.com/davynaut/mcp-compat","topic":"mcp compat mcpb bundle checker cli github action schema validation 186 stars","version":"0.5.0"}
+{"date":"2026-12-28","type":"agent","source":"https://github.com/ghassan-gaidi/parrot","topic":"parrot diff-scoped mutation testing fake tests claude code stop hook mcp hn 47/18","version":"1.2.0"}
+{"date":"2026-12-28","type":"agent","source":"https://github.com/skydivelight/SkydiveLight","topic":"skydivelight full-duplex computer use agent framework apache-2.0 278ms 122 stars","version":"initial"}
+{"date":"2026-12-28","type":"global","source":"https://deepmind.google/blog/dedicated-cryptanalysis-safeguards-for-gemini/","topic":"gemini carbon neon cryptanalysis safeguards prohibited use policy pqc hn 160/186","company":"Google DeepMind","category":"policy"}
+{"date":"2026-12-28","type":"global","source":"https://github.com/openai/math/blob/main/history.md","topic":"openai/math family 387 full bsd formula abelian varieties 8 preprints dec 25 lean hn 102/27","company":"OpenAI","category":"research"}
+{"date":"2026-12-28","type":"blog","source":"https://deepmind.google/blog/dedicated-cryptanalysis-safeguards-for-gemini/","topic":"dedicated cryptanalysis safeguards for gemini","vendor":"google"}
+{"date":"2026-12-28","type":"social","source":"https://x.com/danintheory/status/2137083755848438014","topic":"dan roberts belated merry update math repo bsd","handle":"@danintheory","platform":"x","popularity":"HN 26/2 (repo HN 102/27)","watchlist":false}
+{"date":"2026-12-28","type":"social","source":"https://lucumr.pocoo.org/2026/12/27/endings-and-beginnings/","topic":"armin ronacher endings and beginnings agentic engineering year-end review simonw","handle":"@mitsuhiko","platform":"x","popularity":"HN 36/4 + Simon Willison link","watchlist":false}
+{"date":"2026-12-28","type":"social","source":"https://news.ycombinator.com/item?id=51076681","topic":"tell hn dot refuses to run sudo lies about reason","handle":"hn","platform":"x","popularity":"HN 22/25","watchlist":false}
+{"date":"2026-12-28","type":"visual","path":"/images/ai-news-2026-12-28/today-map.svg","topic":"오늘의 AI 변화 지도 gemini 암호해독 차단 bsd","source":"generated"}
+{"date":"2026-12-28","type":"visual","path":"/images/ai-news-2026-12-28/github-stars.svg","topic":"새 에이전트 오픈소스 github 스타","source":"generated"}
+{"date":"2026-12-28","type":"visual","path":"/images/ai-news-2026-12-28/hn-ranking.svg","topic":"hn 화제 순위","source":"generated"}

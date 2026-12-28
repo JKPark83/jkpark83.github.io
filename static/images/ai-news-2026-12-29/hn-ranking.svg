@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 516" font-family="'Noto Sans KR','Apple SD Gothic Neo','Malgun Gothic',sans-serif">
+<rect width="760" height="516" fill="#fafaf8"/>
+<text x="24" y="34" font-size="19" font-weight="700" fill="#1b1b19">HN 화제 순위 (12/28, 에이전트·AI 관련)</text>
+<text x="24" y="72" font-size="14" fill="#1b1b19">Claude Desktop 'Umber Finch' 논란</text>
+<rect x="24" y="80" width="430.0" height="18" rx="4" fill="#b5413b"/>
+<text x="462.0" y="94" font-size="13" fill="#333">2,722점 · 댓글 728</text>
+<text x="24" y="124" font-size="14" fill="#1b1b19">I'm Exhausted (개발자 피로)</text>
+<rect x="24" y="132" width="311.7" height="18" rx="4" fill="#7a4fb0"/>
+<text x="343.7" y="146" font-size="13" fill="#333">1,973점 · 댓글 820</text>
+<text x="24" y="176" font-size="14" fill="#1b1b19">Anthropic 연구 도용 의혹 (미검증)</text>
+<rect x="24" y="184" width="257.0" height="18" rx="4" fill="#b5413b"/>
+<text x="289.0" y="198" font-size="13" fill="#333">1,627점 · 댓글 497</text>
+<text x="24" y="228" font-size="14" fill="#1b1b19">Time to DeClaude</text>
+<rect x="24" y="236" width="70.6" height="18" rx="4" fill="#b5413b"/>
+<text x="102.6" y="250" font-size="13" fill="#333">447점 · 댓글 84</text>
+<text x="24" y="280" font-size="14" fill="#1b1b19">Umber Finch 흔적 검사 스크립트</text>
+<rect x="24" y="288" width="42.0" height="18" rx="4" fill="#b5413b"/>
+<text x="74.0" y="302" font-size="13" fill="#333">266점 · 댓글 81</text>
+<text x="24" y="332" font-size="14" fill="#1b1b19">Tell HN: 아직 납득 못 하겠다</text>
+<rect x="24" y="340" width="34.0" height="18" rx="4" fill="#7a4fb0"/>
+<text x="66.0" y="354" font-size="13" fill="#333">215점 · 댓글 183</text>
+<text x="24" y="384" font-size="14" fill="#1b1b19">FastAPI, MCP 기본 지원</text>
+<rect x="24" y="392" width="27.0" height="18" rx="4" fill="#2f6db5"/>
+<text x="59.0" y="406" font-size="13" fill="#333">171점 · 댓글 44</text>
+<text x="24" y="436" font-size="14" fill="#1b1b19">Mistral Vibe 샌드박스 침해</text>
+<rect x="24" y="444" width="19.3" height="18" rx="4" fill="#2f6db5"/>
+<text x="51.3" y="458" font-size="13" fill="#333">122점 · 댓글 22</text>
+<text x="24" y="494" font-size="12" fill="#777">출처: HN Algolia API, 2026-12-28 22:10 UTC 조회. 빨강 = Anthropic 신뢰 논란, 보라 = 개발자 피로, 파랑 = 도구·보안</text></svg>

@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 600" font-family="'Noto Sans KR','Apple SD Gothic Neo','Malgun Gothic',sans-serif">
+<rect width="760" height="600" fill="#fafaf8"/>
+<text x="24" y="34" font-size="19" font-weight="700" fill="#1b1b19">Umber Finch 기기 검사는 어떻게 동작했나</text>
+<text x="24" y="58" font-size="13" fill="#555">Claude Desktop Windows 20.3155.1 기준, LiteLoaderCC 역분석 문서</text>
+<rect x="24" y="78" width="712" height="52" rx="8" fill="#fff" stroke="#2f6db5" stroke-width="2"/>
+<text x="40" y="100" font-size="15" font-weight="700" fill="#2f6db5">① 1p 계정 로그인</text>
+<text x="40" y="120" font-size="13" fill="#333">3p(Bedrock 등) 모드에선 실행 안 됨</text>
+<path d="M380 132 L380 146" stroke="#999" stroke-width="2"/><path d="M374 140 L380 148 L386 140" fill="none" stroke="#999" stroke-width="2"/>
+<rect x="24" y="148" width="712" height="52" rx="8" fill="#fff" stroke="#2f6db5" stroke-width="2"/>
+<text x="40" y="170" font-size="15" font-weight="700" fill="#2f6db5">② 원격 스위치 4002574122</text>
+<text x="40" y="190" font-size="13" fill="#333">서버가 켜야 진행 · 사용자 스위치 없음</text>
+<path d="M380 202 L380 216" stroke="#999" stroke-width="2"/><path d="M374 210 L380 218 L386 210" fill="none" stroke="#999" stroke-width="2"/>
+<rect x="24" y="218" width="712" height="52" rx="8" fill="#fff" stroke="#2f6db5" stroke-width="2"/>
+<text x="40" y="240" font-size="15" font-weight="700" fill="#2f6db5">③ POST …/device_check_token</text>
+<text x="40" y="260" font-size="13" fill="#333">응답 grant 앞 32바이트 = 복호화 키</text>
+<path d="M380 272 L380 286" stroke="#999" stroke-width="2"/><path d="M374 280 L380 288 L386 280" fill="none" stroke="#999" stroke-width="2"/>
+<rect x="24" y="288" width="712" height="52" rx="8" fill="#fff" stroke="#b5413b" stroke-width="2"/>
+<text x="40" y="310" font-size="15" font-weight="700" fill="#b5413b">④ umber-finch.bin 복호화</text>
+<text x="40" y="330" font-size="13" fill="#333">255,597바이트 · AES-256-GCM 후보 블록 4개</text>
+<path d="M380 342 L380 356" stroke="#999" stroke-width="2"/><path d="M374 350 L380 358 L386 350" fill="none" stroke="#999" stroke-width="2"/>
+<rect x="24" y="358" width="712" height="52" rx="8" fill="#fff" stroke="#b5413b" stroke-width="2"/>
+<text x="40" y="380" font-size="15" font-weight="700" fill="#b5413b">⑤ wasm 실행</text>
+<text x="40" y="400" font-size="13" fill="#333">네이티브 질의 153회 (TPM·Secure Boot·주입 도구 등)</text>
+<path d="M380 412 L380 426" stroke="#999" stroke-width="2"/><path d="M374 420 L380 428 L386 420" fill="none" stroke="#999" stroke-width="2"/>
+<rect x="24" y="428" width="712" height="52" rx="8" fill="#fff" stroke="#b5413b" stroke-width="2"/>
+<text x="40" y="450" font-size="15" font-weight="700" fill="#b5413b">⑥ 보고서 생성</text>
+<text x="40" y="470" font-size="13" fill="#333">오프라인 재현 기준 136개 필드</text>
+<rect x="24" y="498" width="712" height="44" rx="8" fill="#e8f3ea" stroke="#3a8a4f" stroke-width="2"/>
+<text x="40" y="526" font-size="15" font-weight="700" fill="#2c6b3d">12/28 v20.3155.2: 모듈과 관련 코드 제거 (Windows·macOS)</text>
+<text x="24" y="566" font-size="12" fill="#777">파랑 = 서버가 켜는 단계, 빨강 = 기기에서 실행되는 단계. 136개 필드는 오프라인 테스트 결과이며 실제 전송 내용과 다를 수 있음</text></svg>

@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 420" font-family="'Noto Sans KR','Apple SD Gothic Neo','Malgun Gothic',sans-serif">
+<rect width="760" height="420" fill="#fafaf8"/>
+<text x="24" y="34" font-size="19" font-weight="700" fill="#1b1b19">Claude Desktop 기기 검사(Umber Finch) 타임라인</text>
+<line x1="90" y1="70" x2="90" y2="360" stroke="#bbb" stroke-width="3"/>
+<circle cx="90" cy="78" r="8" fill="#b5413b"/>
+<text x="24" y="83" font-size="14" font-weight="700" fill="#1b1b19">12/15</text>
+<text x="112" y="83" font-size="15" font-weight="700" fill="#1b1b19">기기 검사 테스트 시작</text>
+<text x="112" y="105" font-size="13" fill="#555">Desktop 무료~Ultra 계정 10% 미만</text>
+<circle cx="90" cy="146" r="8" fill="#b5413b"/>
+<text x="24" y="151" font-size="14" font-weight="700" fill="#1b1b19">12/27</text>
+<text x="112" y="151" font-size="15" font-weight="700" fill="#1b1b19">테스트 종료</text>
+<text x="112" y="173" font-size="13" fill="#555">Osmani: '일부 계정 테스트, 지금은 꺼짐'</text>
+<circle cx="90" cy="214" r="8" fill="#b5413b"/>
+<text x="24" y="219" font-size="14" font-weight="700" fill="#1b1b19">12/28</text>
+<text x="112" y="219" font-size="15" font-weight="700" fill="#1b1b19">역분석 공개 · v20.3155.2</text>
+<text x="112" y="241" font-size="13" fill="#555">LiteLoaderCC 문서 HN 2,722점, 모듈 제거</text>
+<circle cx="90" cy="282" r="8" fill="#2f6fb3"/>
+<text x="24" y="287" font-size="14" font-weight="700" fill="#1b1b19">12/29</text>
+<text x="112" y="287" font-size="15" font-weight="700" fill="#1b1b19">공식 도움말 문서</text>
+<text x="112" y="309" font-size="13" fill="#555">수집 항목 공개 · 데이터 삭제 · 코드 범위 과했다 인정</text>
+<circle cx="90" cy="350" r="8" fill="#2f6fb3"/>
+<text x="24" y="355" font-size="14" font-weight="700" fill="#1b1b19">12/29</text>
+<text x="112" y="355" font-size="15" font-weight="700" fill="#1b1b19">Osmani 사과 글</text>
+<text x="112" y="377" font-size="13" fill="#555">'더 투명했어야 했다'</text>
+<text x="24" y="392" font-size="11" fill="#777">출처: support.claude.com 문서 19289096, LiteLoaderCC 역분석, @addyosmani X 글(12/27·12/29)</text>
+<text x="24" y="408" font-size="11" fill="#777">대상 아님: Team · Enterprise · API · 터미널 Claude Code · Claude for Government</text></svg>

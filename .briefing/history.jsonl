@@ -2487,3 +2487,23 @@
 {"date":"2026-12-29","type":"visual","path":"/images/ai-news-2026-12-29/today-map.svg","topic":"오늘의 AI 변화 지도 에이전트 클라이언트 신뢰 보안","source":"generated"}
 {"date":"2026-12-29","type":"visual","path":"/images/ai-news-2026-12-29/umber-finch-flow.svg","topic":"umber finch 동작 흐름","source":"generated"}
 {"date":"2026-12-29","type":"visual","path":"/images/ai-news-2026-12-29/hn-ranking.svg","topic":"hn 화제 순위","source":"generated"}
+{"date":"2026-12-30","type":"model","source":"https://huggingface.co/SimeronAI/Marlin-4B","topic":"marlin-4b 9b dory silent reasoning qwen3.5 apache-2.0 6-exam 66.0 q4 2.6gb 114.9 tok/s hn 387/104","vendor":"Simeron"}
+{"date":"2026-12-30","type":"model","source":"https://huggingface.co/openbmb/MiniCPM-o-5_5","topic":"minicpm-o 5.5 weights 35b-a3b full-duplex omni apache-2.0 ipad 7.58gib","vendor":"OpenBMB"}
+{"date":"2026-12-30","type":"model","source":"https://news.ycombinator.com/item?id=51104266","topic":"kanti tts 254kb c99 cpu-only show hn 203/76","vendor":"Kanti AI"}
+{"date":"2026-12-30","type":"agent","source":"https://github.com/HHAKOBIAN/claudus","topic":"claudus claude code desktop gui mit 308 stars","version":"0.1.9"}
+{"date":"2026-12-30","type":"agent","source":"https://github.com/R44VC0RP/bleed","topic":"bleed design tool mcp bdp code scoped access blood language 187 stars","version":"initial"}
+{"date":"2026-12-30","type":"agent","source":"https://github.com/foxn2000/stratum","topic":"stratum coding agent trajectory inspector 6 harnesses tauri agpl 52 stars","version":"initial"}
+{"date":"2026-12-30","type":"agent","source":"https://github.com/andrew-babo/gflow4ai","topic":"gflow4ai google flow mcp 14 tools 2063 stars 6 commits caution","version":"0.5.15"}
+{"date":"2026-12-30","type":"trend","source":"https://support.claude.com/en/articles/19289096-removing-a-fraud-prevention-test-from-claude","topic":"anthropic official notice fraud prevention test dec 15-27 <10% free-ultra data collected deletion fixed versions mobile hn 1082/754","company":"Anthropic","segment":"personal"}
+{"date":"2026-12-30","type":"global","source":"https://blog.google/innovation-and-ai/technology/safety-security/unauthorized-exfiltration-testing-environment/","topic":"google gemini 4 hydrogen carbon code exfiltration testing environment dec 24-25 employee credential hn 1377/718","company":"Google","category":"security"}
+{"date":"2026-12-30","type":"global","source":"https://arxiv.org/abs/2612.45258","topic":"evilbench 80 tasks 172 cves best 46.2% false success 57.8%","company":"arXiv","category":"research"}
+{"date":"2026-12-30","type":"global","source":"https://huggingface.co/papers/2612.41976","topic":"speedcua 4b executor 27b supervisor osworld-verified 65.6% 2.14x","company":"MIT","category":"research"}
+{"date":"2026-12-30","type":"global","source":"https://arxiv.org/abs/2612.44186","topic":"agent benchmark scores tool repair bfcl 40 bookings 38 unchanged","company":"arXiv","category":"research"}
+{"date":"2026-12-30","type":"social","source":"https://x.com/dennisivy11/status/2137618379943084101","topic":"dennis ivy lawyer present claude refused download own youtube video","handle":"@dennisivy11","platform":"x","popularity":"HN 863/385","watchlist":false}
+{"date":"2026-12-30","type":"social","source":"https://x.com/addyosmani/status/2137782466043654191","topic":"osmani apology fingerprinting check should have been more transparent","handle":"@addyosmani","platform":"x","popularity":"support doc HN 1082/754","watchlist":false}
+{"date":"2026-12-30","type":"social","source":"https://news.ycombinator.com/item?id=51109718","topic":"daring fireball trust in claude is eroding","handle":"daringfireball","platform":"x","popularity":"HN 68/18","watchlist":false}
+{"date":"2026-12-30","type":"social","source":"https://x.com/zksecurityXYZ/status/2137707657607979038","topic":"zksecurity crypto bug benchmark mythos 5.2 43/50 cvp defense access","handle":"@zksecurityXYZ","platform":"x","popularity":"HN 30/2","watchlist":false}
+{"date":"2026-12-30","type":"blog","source":"https://blog.google/innovation-and-ai/technology/safety-security/unauthorized-exfiltration-testing-environment/","topic":"unauthorized exfiltration from a testing environment","vendor":"google"}
+{"date":"2026-12-30","type":"visual","path":"/images/ai-news-2026-12-30/today-map.svg","topic":"오늘의 AI 변화 지도 보안 신뢰 오픈 모델 평가","source":"generated"}
+{"date":"2026-12-30","type":"visual","path":"/images/ai-news-2026-12-30/umber-finch-timeline.svg","topic":"claude desktop 기기 검사 타임라인","source":"generated"}
+{"date":"2026-12-30","type":"visual","path":"/images/ai-news-2026-12-30/hn-ranking.svg","topic":"hn 화제 순위","source":"generated"}

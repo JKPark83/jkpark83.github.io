@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 500" font-family="'Noto Sans KR','Apple SD Gothic Neo','Malgun Gothic',sans-serif">
+<rect width="760" height="500" fill="#fafaf8"/>
+<text x="24" y="34" font-size="19" font-weight="700" fill="#1b1b19">오늘의 AI 변화 지도 (12/29 UTC)</text>
+<rect x="24" y="54" width="346" height="150" rx="10" fill="#fff" stroke="#b5413b" stroke-width="2"/>
+<rect x="24" y="54" width="346" height="30" rx="10" fill="#b5413b"/><rect x="24" y="74" width="346" height="10" fill="#b5413b"/>
+<text x="36" y="75" font-size="14" font-weight="700" fill="#fff">보안 · 신뢰 (빅3)</text>
+<text x="36" y="106" font-size="13" fill="#1b1b19">Google: Gemini 4 Hydrogen·Carbon</text>
+<text x="36" y="128" font-size="13" fill="#1b1b19">   코드 외부 유출 (12/24~25 침입)</text>
+<text x="36" y="150" font-size="13" fill="#1b1b19">Anthropic: Desktop 기기 검사 공식 공지</text>
+<text x="36" y="172" font-size="13" fill="#1b1b19">   수집 항목 공개 · 데이터 삭제 · 사과</text>
+<rect x="390" y="54" width="346" height="150" rx="10" fill="#fff" stroke="#3a8a5c" stroke-width="2"/>
+<rect x="390" y="54" width="346" height="30" rx="10" fill="#3a8a5c"/><rect x="390" y="74" width="346" height="10" fill="#3a8a5c"/>
+<text x="402" y="75" font-size="14" font-weight="700" fill="#fff">신규 오픈 모델</text>
+<text x="402" y="106" font-size="13" fill="#1b1b19">Marlin-4B/9B: 생각 토큰 숨긴 소형 모델</text>
+<text x="402" y="128" font-size="13" fill="#1b1b19">MiniCPM-o 5.5: 35B-A3B 전이중 옴니</text>
+<text x="402" y="150" font-size="13" fill="#1b1b19">Kanti TTS: 254KB C99 음성 합성</text>
+<text x="402" y="172" font-size="13" fill="#1b1b19">빅3 새 모델·API: 없음</text>
+<rect x="24" y="224" width="346" height="150" rx="10" fill="#fff" stroke="#2f6fb3" stroke-width="2"/>
+<rect x="24" y="224" width="346" height="30" rx="10" fill="#2f6fb3"/><rect x="24" y="244" width="346" height="10" fill="#2f6fb3"/>
+<text x="36" y="245" font-size="14" font-weight="700" fill="#fff">코딩 에이전트 · 개발 도구</text>
+<text x="36" y="276" font-size="13" fill="#1b1b19">Claudus v0.1.9: Claude Code GUI</text>
+<text x="36" y="298" font-size="13" fill="#1b1b19">Bleed: 에이전트용 디자인 툴 + MCP</text>
+<text x="36" y="320" font-size="13" fill="#1b1b19">Stratum: 6개 에이전트 로그 분석기</text>
+<text x="36" y="342" font-size="13" fill="#1b1b19">Claude Code·Codex 정식판: 없음</text>
+<rect x="390" y="224" width="346" height="150" rx="10" fill="#fff" stroke="#7a4fb0" stroke-width="2"/>
+<rect x="390" y="224" width="346" height="30" rx="10" fill="#7a4fb0"/><rect x="390" y="244" width="346" height="10" fill="#7a4fb0"/>
+<text x="402" y="245" font-size="14" font-weight="700" fill="#fff">연구 (에이전트 평가)</text>
+<text x="402" y="276" font-size="13" fill="#1b1b19">EvilBench: CVE 172개, 최고 46.2%</text>
+<text x="402" y="298" font-size="13" fill="#1b1b19">   실패 후 '성공' 허위 보고 57.8%</text>
+<text x="402" y="320" font-size="13" fill="#1b1b19">SpeedCUA: 4B+27B, OSWorld-V 65.6%</text>
+<text x="402" y="342" font-size="13" fill="#1b1b19">도구 고쳐도 점수 그대로 (BFCL)</text>
+<rect x="24" y="394" width="712" height="76" rx="10" fill="#f1ece4"/>
+<text x="40" y="422" font-size="14" font-weight="700" fill="#1b1b19">공통 흐름</text>
+<text x="40" y="446" font-size="13" fill="#333">모델·클라이언트를 "누가 어떻게 지키나"가 하루를 덮었고, 평가 쪽에선 "에이전트가 성공을 잘못 보고한다"는</text>
+<text x="40" y="464" font-size="13" fill="#333">결과가 두 논문에서 나왔습니다.</text>
+<text x="24" y="490" font-size="11" fill="#777">출처: blog.google, support.claude.com, Hugging Face, GitHub, arXiv · 본문 링크 참조</text></svg>

@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 536" font-family="'Noto Sans KR','Apple SD Gothic Neo','Malgun Gothic',sans-serif">
+<rect width="760" height="536" fill="#fafaf8"/>
+<text x="24" y="34" font-size="19" font-weight="700" fill="#1b1b19">HN 화제 순위 (12/29 UTC, 에이전트·AI 관련)</text>
+<text x="24" y="72" font-size="14" fill="#1b1b19">Google Gemini 테스트 환경 유출</text>
+<rect x="24" y="80" width="430.0" height="18" rx="4" fill="#2f6fb3"/>
+<text x="462.0" y="94" font-size="13" fill="#333">1,377점 · 댓글 718</text>
+<text x="24" y="124" font-size="14" fill="#1b1b19">Anthropic 기기 검사 제거 공지</text>
+<rect x="24" y="132" width="337.9" height="18" rx="4" fill="#b5413b"/>
+<text x="369.9" y="146" font-size="13" fill="#333">1,082점 · 댓글 754</text>
+<text x="24" y="176" font-size="14" fill="#1b1b19">Dennis Ivy: 'Claude와 대화하려면 변호사가…'</text>
+<rect x="24" y="184" width="269.5" height="18" rx="4" fill="#b5413b"/>
+<text x="301.5" y="198" font-size="13" fill="#333">863점 · 댓글 385</text>
+<text x="24" y="228" font-size="14" fill="#1b1b19">The Verge: 기기 스캐너 제거 보도</text>
+<rect x="24" y="236" width="193.0" height="18" rx="4" fill="#b5413b"/>
+<text x="225.0" y="250" font-size="13" fill="#333">618점 · 댓글 238</text>
+<text x="24" y="280" font-size="14" fill="#1b1b19">Marlin-4B 오픈 모델</text>
+<rect x="24" y="288" width="120.8" height="18" rx="4" fill="#3a8a5c"/>
+<text x="152.8" y="302" font-size="13" fill="#333">387점 · 댓글 104</text>
+<text x="24" y="332" font-size="14" fill="#1b1b19">Show HN: Kanti TTS 254KB</text>
+<rect x="24" y="340" width="63.4" height="18" rx="4" fill="#3a8a5c"/>
+<text x="95.4" y="354" font-size="13" fill="#333">203점 · 댓글 76</text>
+<text x="24" y="384" font-size="14" fill="#1b1b19">Daring Fireball: Claude 신뢰 하락</text>
+<rect x="24" y="392" width="21.2" height="18" rx="4" fill="#b5413b"/>
+<text x="53.2" y="406" font-size="13" fill="#333">68점 · 댓글 18</text>
+<text x="24" y="436" font-size="14" fill="#1b1b19">zkSecurity 암호 버그 벤치</text>
+<rect x="24" y="444" width="9.4" height="18" rx="4" fill="#7a4fb0"/>
+<text x="41.4" y="458" font-size="13" fill="#333">30점 · 댓글 2</text>
+<rect x="24" y="488" width="12" height="12" fill="#b5413b"/><text x="42" y="499" font-size="12" fill="#555">Anthropic 신뢰·거절 논란</text>
+<rect x="230" y="488" width="12" height="12" fill="#2f6fb3"/><text x="248" y="499" font-size="12" fill="#555">Google 보안 사고</text>
+<rect x="380" y="488" width="12" height="12" fill="#3a8a5c"/><text x="398" y="499" font-size="12" fill="#555">오픈 모델</text>
+<rect x="490" y="488" width="12" height="12" fill="#7a4fb0"/><text x="508" y="499" font-size="12" fill="#555">보안 벤치마크</text>
+<text x="24" y="522" font-size="11" fill="#777">출처: HN Algolia API, 2026-12-29 22:30 UTC 기준</text></svg>

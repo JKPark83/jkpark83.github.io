@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" role="img" aria-label="커버 그림. 왼쪽의 에이전트가 자기 하네스 부품(프롬프트, 에이전트 루프, 도구 런타임, 스킬)을 고쳐 후보를 만들고, 가운데 게이트를 통과한 후보만 채택된다. 오른쪽에는 탐색 중에는 잠겨 있다가 마지막에 한 번만 열리는 held-out 과제 상자가 있다">
+  <rect width="1200" height="630" fill="#0f172a"/>
+  <g font-family="sans-serif">
+    <text x="60" y="92" font-size="44" font-weight="700" fill="#e2e8f0">에이전트가 자기 하네스를 고칠 때</text>
+    <text x="60" y="140" font-size="25" fill="#94a3b8">RSIBench로 배우는 자기개선 루프 · 채택 게이트 · held-out 검증</text>
+
+    <rect x="60" y="200" width="330" height="340" rx="22" fill="#1e293b" stroke="#475569" stroke-width="2"/>
+    <text x="225" y="245" font-size="23" font-weight="700" fill="#e2e8f0" text-anchor="middle">하네스 (가중치는 고정)</text>
+    <rect x="95" y="270" width="260" height="46" rx="10" fill="#334155"/><text x="225" y="301" font-size="20" fill="#e2e8f0" text-anchor="middle">프롬프트</text>
+    <rect x="95" y="326" width="260" height="46" rx="10" fill="#0d9488"/><text x="225" y="357" font-size="20" fill="#f0fdfa" text-anchor="middle">에이전트 루프 ✎</text>
+    <rect x="95" y="382" width="260" height="46" rx="10" fill="#0d9488"/><text x="225" y="413" font-size="20" fill="#f0fdfa" text-anchor="middle">도구 런타임 ✎</text>
+    <rect x="95" y="438" width="260" height="46" rx="10" fill="#334155"/><text x="225" y="469" font-size="20" fill="#e2e8f0" text-anchor="middle">스킬 · 컨텍스트</text>
+    <text x="225" y="518" font-size="17" fill="#94a3b8" text-anchor="middle">에이전트가 직접 수정</text>
+
+    <path d="M405 370 L500 370" stroke="#94a3b8" stroke-width="4" fill="none"/>
+    <path d="M500 370 l-14 -9 v18 z" fill="#94a3b8"/>
+
+    <rect x="515" y="260" width="200" height="220" rx="22" fill="#422006" stroke="#fbbf24" stroke-width="3"/>
+    <text x="615" y="305" font-size="25" font-weight="700" fill="#fbbf24" text-anchor="middle">채택 게이트</text>
+    <text x="615" y="345" font-size="17" fill="#fde68a" text-anchor="middle">편집 범위 OK?</text>
+    <text x="615" y="375" font-size="17" fill="#fde68a" text-anchor="middle">train 평균 ↑?</text>
+    <text x="615" y="405" font-size="17" fill="#fde68a" text-anchor="middle">2개 이상 개선?</text>
+    <text x="615" y="435" font-size="17" fill="#fde68a" text-anchor="middle">심각한 회귀 없음?</text>
+
+    <path d="M730 370 L825 370" stroke="#94a3b8" stroke-width="4" fill="none"/>
+    <path d="M825 370 l-14 -9 v18 z" fill="#94a3b8"/>
+
+    <rect x="840" y="200" width="300" height="340" rx="22" fill="#052e16" stroke="#4ade80" stroke-width="2"/>
+    <text x="990" y="240" font-size="23" font-weight="700" fill="#4ade80" text-anchor="middle">held-out 과제</text>
+    <g transform="translate(0,34)"><rect x="935" y="290" width="110" height="90" rx="12" fill="none" stroke="#4ade80" stroke-width="4"/>
+    <path d="M955 290 v-26 a35 35 0 0 1 70 0 v26" fill="none" stroke="#4ade80" stroke-width="4"/>
+    <circle cx="990" cy="330" r="10" fill="#4ade80"/><rect x="986" y="335" width="8" height="22" fill="#4ade80"/></g>
+    <text x="990" y="452" font-size="19" fill="#bbf7d0" text-anchor="middle">탐색 중에는 잠그고</text>
+    <text x="990" y="480" font-size="19" fill="#bbf7d0" text-anchor="middle">마지막에 한 번만 연다</text>
+    <text x="990" y="518" font-size="17" fill="#86efac" text-anchor="middle">RSI lift = 최종 − 초기</text>
+  </g>
+</svg>

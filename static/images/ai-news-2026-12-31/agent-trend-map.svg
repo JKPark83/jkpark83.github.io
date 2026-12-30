@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 400" font-family="'Noto Sans KR','Apple SD Gothic Neo','Malgun Gothic',sans-serif">
+<rect width="760" height="400" fill="#fafaf8"/>
+<defs><marker id="a" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#d07a2a"/></marker></defs>
+<text x="24" y="34" font-size="19" font-weight="700" fill="#1b1b19">에이전트 동향 지도: 개인용 ↔ 기업용 (12/30)</text>
+<text x="24" y="70" font-size="15" font-weight="700" fill="#2f6fb3">👤 개인용</text>
+<text x="414" y="70" font-size="15" font-weight="700" fill="#7a4fb3">🏢 기업용</text>
+<rect x="24" y="84" width="330" height="96" rx="10" fill="#e8f0fa" stroke="#ccc"/>
+<text x="38" y="110" font-size="15" font-weight="700" fill="#1b1b19">MOMO · 채널코퍼레이션 🇰🇷</text>
+<text x="38" y="134" font-size="13" fill="#333">전화·메시지·웹으로 환불·예약 변경 대행</text>
+<text x="38" y="154" font-size="13" fill="#333">사전 등록·초대 → 1월 정식 출시</text>
+<rect x="24" y="196" width="330" height="96" rx="10" fill="#e8f0fa" stroke="#ccc"/>
+<text x="38" y="222" font-size="15" font-weight="700" fill="#1b1b19">제나(GenA) 개인 에이전트 · 제논 🇰🇷</text>
+<text x="38" y="246" font-size="13" fill="#333">웹·앱 화면을 직접 클릭·입력</text>
+<text x="38" y="266" font-size="13" fill="#333">12/30 CBT 시작 → 2월 초 정식 목표</text>
+<rect x="414" y="84" width="322" height="96" rx="10" fill="#f1eafa" stroke="#ccc"/>
+<text x="428" y="110" font-size="15" font-weight="700" fill="#1b1b19">ALF · 채널코퍼레이션 🇰🇷</text>
+<text x="428" y="134" font-size="13" fill="#333">기업 고객상담 에이전트</text>
+<text x="428" y="154" font-size="13" fill="#333">MOMO와 에이전트끼리 직접 대화</text>
+<rect x="414" y="196" width="322" height="96" rx="10" fill="#f1eafa" stroke="#ccc"/>
+<text x="428" y="222" font-size="15" font-weight="700" fill="#1b1b19">캘리포니아 AB 1609 (1/1 시행)</text>
+<text x="428" y="246" font-size="13" fill="#333">상담 챗봇은 AI임을 밝히고</text>
+<text x="428" y="266" font-size="13" fill="#333">요청 시 사람에게 연결해야 함</text>
+<line x1="354" y1="132" x2="414" y2="132" stroke="#d07a2a" stroke-width="3" marker-end="url(#a)"/>
+<line x1="414" y1="142" x2="354" y2="142" stroke="#d07a2a" stroke-width="3" marker-end="url(#a)"/>
+<text x="384" y="122" font-size="11" fill="#d07a2a" text-anchor="middle">A2A</text>
+<rect x="24" y="310" width="712" height="60" rx="10" fill="#fff6e8" stroke="#e5c89a"/>
+<text x="38" y="336" font-size="14" font-weight="700" fill="#1b1b19">공통 흐름</text>
+<text x="38" y="358" font-size="13" fill="#333">소비자 쪽 에이전트가 기업 쪽 상담 창구에 직접 접속 → 반대편에서는 “사람에게 연결” 의무화가 시작됩니다.</text>
+</svg>

@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 442" font-family="'Noto Sans KR','Apple SD Gothic Neo','Malgun Gothic',sans-serif">
+<rect width="760" height="442" fill="#fafaf8"/>
+<text x="24" y="34" font-size="19" font-weight="700" fill="#1b1b19">HN 화제 순위 (12/30 UTC, AI·에이전트 관련)</text>
+<text x="24" y="56" font-size="12" fill="#666">빨강 = Claude/Anthropic 관련 · 파랑 = 규제 · 초록 = 보안</text>
+<text x="24" y="86" font-size="14" fill="#1b1b19">Opus 5.6가 프로젝트를 '조용히 망쳤다'</text>
+<rect x="24" y="94" width="430.0" height="18" rx="4" fill="#b5413b"/>
+<text x="462.0" y="108" font-size="13" fill="#333">1,340점 · 댓글 563</text>
+<text x="24" y="138" font-size="14" fill="#1b1b19">캘리포니아: 사람 상담원 요청권 (AB 1609)</text>
+<rect x="24" y="146" width="147.3" height="18" rx="4" fill="#2f6fb3"/>
+<text x="179.3" y="160" font-size="13" fill="#333">459점 · 댓글 244</text>
+<text x="24" y="190" font-size="14" fill="#1b1b19">NYT: SpaceX가 Claude로 Grok 학습</text>
+<rect x="24" y="198" width="116.8" height="18" rx="4" fill="#b5413b"/>
+<text x="148.8" y="212" font-size="13" fill="#333">364점 · 댓글 274</text>
+<text x="24" y="242" font-size="14" fill="#1b1b19">Claude 5.6이 족보 연구를 막는다?</text>
+<rect x="24" y="250" width="33.7" height="18" rx="4" fill="#b5413b"/>
+<text x="65.7" y="264" font-size="13" fill="#333">105점 · 댓글 84</text>
+<text x="24" y="294" font-size="14" fill="#1b1b19">스페인, AI 자동화 해킹 용의자 체포</text>
+<rect x="24" y="302" width="19.6" height="18" rx="4" fill="#3a8a5c"/>
+<text x="51.6" y="316" font-size="13" fill="#333">61점 · 댓글 29</text>
+<text x="24" y="346" font-size="14" fill="#1b1b19">Taelin: 10만 달러 환불 거절</text>
+<rect x="24" y="354" width="12.5" height="18" rx="4" fill="#b5413b"/>
+<text x="44.5" y="368" font-size="13" fill="#333">39점 · 댓글 3</text>
+<text x="24" y="426" font-size="11" fill="#888">출처: Hacker News Algolia API (2026-12-31 07시 KST 기준)</text></svg>

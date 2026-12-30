@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 470" font-family="'Noto Sans KR','Apple SD Gothic Neo','Malgun Gothic',sans-serif">
+<rect width="760" height="470" fill="#fafaf8"/>
+<text x="24" y="34" font-size="19" font-weight="700" fill="#1b1b19">오늘의 AI 변화 지도 (12/30 UTC)</text>
+<text x="24" y="56" font-size="12" fill="#666">빅3 새 모델·릴리스 없음 (연말 릴리스 공백) · 커뮤니티와 규제·신뢰 이슈가 하루를 채움</text>
+<rect x="24" y="76" width="170" height="300" rx="10" fill="#e8f3ec" stroke="#ccc"/>
+<text x="36" y="102" font-size="15" font-weight="700" fill="#1b1b19">🤖 모델</text>
+<rect x="32" y="114" width="154" height="44" rx="6" fill="#ffffff" stroke="#ddd"/>
+<text x="40" y="132" font-size="12" fill="#1b1b19">Qwen-Image-3.5</text>
+<text x="40" y="149" font-size="11" fill="#666">Arena 편집 공동 3위</text>
+<rect x="32" y="172" width="154" height="44" rx="6" fill="#ffffff" stroke="#ddd"/>
+<text x="40" y="190" font-size="12" fill="#1b1b19">LLaDA3.0-Air-Preview</text>
+<text x="40" y="207" font-size="11" fill="#666">MIT</text>
+<rect x="32" y="230" width="154" height="44" rx="6" fill="#ffffff" stroke="#ddd"/>
+<text x="40" y="248" font-size="12" fill="#1b1b19">Kreflux-Reward-27B</text>
+<text x="40" y="265" font-size="11" fill="#666">Apache-2.0</text>
+<rect x="204" y="76" width="170" height="300" rx="10" fill="#e8f0fa" stroke="#ccc"/>
+<text x="216" y="102" font-size="15" font-weight="700" fill="#1b1b19">🦾 스킬 · 오픈소스</text>
+<rect x="212" y="114" width="154" height="44" rx="6" fill="#ffffff" stroke="#ddd"/>
+<text x="220" y="132" font-size="12" fill="#1b1b19">Wet Pixels</text>
+<text x="220" y="149" font-size="11" fill="#666">스타 1,584</text>
+<rect x="212" y="172" width="154" height="44" rx="6" fill="#ffffff" stroke="#ddd"/>
+<text x="220" y="190" font-size="12" fill="#1b1b19">shrooms.md</text>
+<text x="220" y="207" font-size="11" fill="#666">HN 297점</text>
+<rect x="212" y="230" width="154" height="44" rx="6" fill="#ffffff" stroke="#ddd"/>
+<text x="220" y="248" font-size="12" fill="#1b1b19">game-mechanics-skill</text>
+<text x="220" y="265" font-size="11" fill="#666">336</text>
+<rect x="212" y="288" width="154" height="44" rx="6" fill="#ffffff" stroke="#ddd"/>
+<text x="220" y="306" font-size="12" fill="#1b1b19">Beating Neural Nets</text>
+<text x="220" y="323" font-size="11" fill="#666">HN 307점</text>
+<rect x="384" y="76" width="170" height="300" rx="10" fill="#f1eafa" stroke="#ccc"/>
+<text x="396" y="102" font-size="15" font-weight="700" fill="#1b1b19">🧩 에이전트 동향</text>
+<rect x="392" y="114" width="154" height="44" rx="6" fill="#ffffff" stroke="#ddd"/>
+<text x="400" y="132" font-size="12" fill="#1b1b19">MOMO 🇰🇷</text>
+<text x="400" y="149" font-size="11" fill="#666">개인 ↔ 기업 A2A</text>
+<rect x="392" y="172" width="154" height="44" rx="6" fill="#ffffff" stroke="#ddd"/>
+<text x="400" y="190" font-size="12" fill="#1b1b19">제나 개인 에이전트 🇰🇷</text>
+<text x="400" y="207" font-size="11" fill="#666">12/30 CBT 시작</text>
+<rect x="392" y="230" width="154" height="44" rx="6" fill="#ffffff" stroke="#ddd"/>
+<text x="400" y="248" font-size="12" fill="#1b1b19">캘리포니아 AB 1609</text>
+<text x="400" y="265" font-size="11" fill="#666">1/1 사람 연결 의무</text>
+<rect x="564" y="76" width="170" height="300" rx="10" fill="#fbeaea" stroke="#ccc"/>
+<text x="576" y="102" font-size="15" font-weight="700" fill="#1b1b19">🛡 신뢰 · 보안 · 연구</text>
+<rect x="572" y="114" width="154" height="44" rx="6" fill="#ffffff" stroke="#ddd"/>
+<text x="580" y="132" font-size="12" fill="#1b1b19">Opus 5.6 '조용한 수정'</text>
+<text x="580" y="149" font-size="11" fill="#666">HN 1,340점</text>
+<rect x="572" y="172" width="154" height="44" rx="6" fill="#ffffff" stroke="#ddd"/>
+<text x="580" y="190" font-size="12" fill="#1b1b19">NYT: SpaceX·Claude</text>
+<text x="580" y="207" font-size="11" fill="#666">Grok 학습 보도 · HN 364점</text>
+<rect x="572" y="230" width="154" height="44" rx="6" fill="#ffffff" stroke="#ddd"/>
+<text x="580" y="248" font-size="12" fill="#1b1b19">HyperCLOVA X OMNI 🇰🇷</text>
+<text x="580" y="265" font-size="11" fill="#666">한국 실사이트 88.3%</text>
+<rect x="572" y="288" width="154" height="44" rx="6" fill="#ffffff" stroke="#ddd"/>
+<text x="580" y="306" font-size="12" fill="#1b1b19">SVG 은밀 통신 논문</text>
+<text x="580" y="323" font-size="11" fill="#666">GPT-6 Astra 54.5% 복원</text>
+<rect x="24" y="392" width="710" height="56" rx="10" fill="#fff6e8" stroke="#e5c89a"/>
+<text x="38" y="416" font-size="13" font-weight="700" fill="#1b1b19">키워드: 스킬(SKILL.md) 폭발 · Claude 신뢰 논쟁 지속 · 에이전트 상담의 “사람 연결” 의무</text>
+<text x="38" y="436" font-size="11" fill="#666">출처: HN Algolia API, GitHub 검색 API, Hugging Face API, arXiv, Arena X 게시물 (본문 링크 참조)</text>
+</svg>

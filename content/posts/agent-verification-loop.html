@@ -1,0 +1,538 @@
+---
+title: "에이전트가 느린 건 모델 탓이 아닐 수도 있다 — 검증 루프를 가볍게·빠르게·단단하게 고치는 법"
+date: 2026-12-31T07:30:00+09:00
+draft: false
+tags: ["AI", "에이전트", "agent", "코딩 에이전트", "verification loop", "검증 루프", "테스트", "property-based testing", "속성 기반 테스트", "Hypothesis", "fast-check", "TLA+", "CI", "AI 엔지니어링"]
+categories: ["AI 엔지니어링"]
+summary: "코딩 에이전트는 코드를 고칠 때마다 테스트와 린트를 돌려 자기 작업을 확인합니다. 이 검증 루프가 느리고 시끄러우면 모델이 아무리 좋아도 한 턴에 15~20분이 걸리고, 결과도 믿기 어렵습니다. 12월 29일 Warp가 공개한 'It's time to fix your agent verification loop'는 테스트 340개를 122개로 줄여 CI를 102초에서 17.5초로 당긴 사례와 함께, 검증 루프를 가볍게(lean)·빠르게(fast)·단단하게(robust) 만드는 방법을 정리했습니다. 이 글에서는 그 세 축을 주니어 개발자 눈높이로 풀고, Hypothesis와 fast-check로 속성 기반 테스트를 직접 돌려 에이전트가 놓치기 쉬운 반례를 찾아봅니다."
+ShowToc: false
+cover:
+  image: "agent-verification-loop-cover.svg"
+  alt: "커버 그림. 에이전트가 코드를 고치고 검증하고 결과를 읽는 순환 루프와, 루프를 줄이는 세 가지 방법인 가볍게, 빠르게, 단단하게"
+  caption: "에이전트에게 테스트는 눈이다. 눈이 느리고 흐리면 손이 아무리 빨라도 소용없다"
+  relative: false
+---
+
+<style>
+/* ── 에이전트 검증 루프 포스트 전용 스타일 (avl- 접두사) ── */
+.avl-fig{
+  --avl-teal:#0d9488; --avl-rose:#e11d48; --avl-amber:#d97706; --avl-sky:#0284c7; --avl-violet:#7c3aed; --avl-green:#16a34a;
+  --avl-slate:#64748b; --avl-ink:#1e293b; --avl-box:#f1f5f9; --avl-line:#cbd5e1; --avl-bad:#ffe4e6; --avl-good:#dcfce7; --avl-warn:#fef3c7; --avl-info:#e0f2fe;
+  margin:2rem 0;
+}
+html[data-theme="dark"] .avl-fig{
+  --avl-teal:#2dd4bf; --avl-rose:#fb7185; --avl-amber:#fbbf24; --avl-sky:#38bdf8; --avl-violet:#a78bfa; --avl-green:#4ade80;
+  --avl-slate:#94a3b8; --avl-ink:#e2e8f0; --avl-box:#1e293b; --avl-line:#334155; --avl-bad:#4c0519; --avl-good:#052e16; --avl-warn:#422006; --avl-info:#082f49;
+}
+@media (prefers-color-scheme:dark){
+  html:not([data-theme]) .avl-fig{
+    --avl-teal:#2dd4bf; --avl-rose:#fb7185; --avl-amber:#fbbf24; --avl-sky:#38bdf8; --avl-violet:#a78bfa; --avl-green:#4ade80;
+    --avl-slate:#94a3b8; --avl-ink:#e2e8f0; --avl-box:#1e293b; --avl-line:#334155; --avl-bad:#4c0519; --avl-good:#052e16; --avl-warn:#422006; --avl-info:#082f49;
+  }
+}
+.avl-fig svg{width:100%;height:auto;display:block;margin:0 auto}
+.avl-fig text{font-family:inherit;fill:var(--avl-ink)}
+.avl-fig .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.avl-fig .dim{fill:var(--avl-slate)}
+.avl-fig figcaption{text-align:center;font-size:.86rem;opacity:.62;margin-top:.7rem;line-height:1.5}
+.avl-toc{border:1px solid var(--border);border-radius:12px;padding:1rem 1.4rem;margin:1.6rem 0 2.2rem;background:var(--entry)}
+.avl-toc-title{font-weight:700;font-size:.95rem;margin-bottom:.55rem;opacity:.92}
+.avl-toc ol{margin:0;padding-left:1.25rem}
+.avl-toc li{margin:.22rem 0;font-size:.95rem}
+.avl-toc a{text-decoration:none}
+.avl-table-wrap{overflow-x:auto;margin:1.4rem 0}
+.avl-table{width:100%;border-collapse:collapse;font-size:.92rem}
+.avl-table th,.avl-table td{border:1px solid var(--border);padding:.55rem .7rem;text-align:left;vertical-align:top}
+.avl-table th{background:var(--entry);font-weight:700}
+.avl-note{border-left:4px solid var(--primary);background:var(--entry);border-radius:0 10px 10px 0;padding:.9rem 1.2rem;margin:1.4rem 0;font-size:.95rem;line-height:1.7}
+.avl-warn{border-left:4px solid #d97706;background:var(--entry);border-radius:0 10px 10px 0;padding:.9rem 1.2rem;margin:1.4rem 0;font-size:.95rem;line-height:1.7}
+</style>
+
+<div class="avl-toc">
+  <div class="avl-toc-title">목차</div>
+  <ol>
+    <li><a href="#sec-1">도입 — 병목은 코드 작성이 아니라 검증이다</a></li>
+    <li><a href="#sec-2">배경 — 검증 루프란 무엇이고, 왜 에이전트에게 더 중요한가</a></li>
+    <li><a href="#sec-3">가볍게(lean) — 나쁜 테스트부터 뽑아낸다</a></li>
+    <li><a href="#sec-4">빠르게(fast) — 한 바퀴 시간을 줄인다</a></li>
+    <li><a href="#sec-5">단단하게(robust) — 예시 밖의 버그를 찾는다</a></li>
+    <li><a href="#sec-6">실전 — Hypothesis·fast-check로 에이전트용 검증 루프 만들기</a></li>
+    <li><a href="#sec-7">흔한 실수 · 팁</a></li>
+    <li><a href="#sec-8">마무리 (TL;DR)</a></li>
+    <li><a href="#sec-9">참고 자료</a></li>
+  </ol>
+</div>
+
+<h2 id="sec-1">1. 도입 — 병목은 코드 작성이 아니라 검증이다</h2>
+
+<p>코딩 에이전트에게 작은 수정을 맡겼는데 결과가 나오기까지 20분이 걸린 적이 있나요? 트레이스를 열어 보면 모델이 생각하는 시간은 얼마 안 됩니다. 대부분은 <code>pnpm lint</code>와 테스트가 끝나기를 기다리고, 실패 로그 수백 줄을 읽고, 다시 돌리는 데 씁니다.</p>
+
+<p>12월 29일 Warp 블로그에 올라온 <a href="https://www.warp.dev/blog/fix-your-agent-verification-loop" target="_blank" rel="noopener">It's time to fix your agent verification loop</a>(Ben Holmes)가 이 문제를 정면으로 다뤘습니다. 글의 주장은 단순합니다. 에이전트 덕분에 코드 작성은 거의 자동화됐지만, 팀이 에이전트가 내민 검증 결과를 믿지 못해서 리뷰에서 막힌다는 겁니다. 처방은 세 단어입니다. 테스트를 <strong>가볍게(lean), 빠르게(fast), 단단하게(robust)</strong> 만들라는 것입니다.</p>
+
+<p>숫자도 구체적입니다. Warp는 마케팅 사이트의 테스트를 340개에서 122개로 줄여 CI 시간을 102초에서 17.5초로 당겼습니다. 저장소 전체에 린트 캐시를 켜자 반복 실행이 1분 넘던 것에서 2초 아래로 내려갔습니다. 글은 이렇게 정리합니다. 이런 조치를 합치면 <strong>"15~20분 걸리던 에이전트 한 번의 반복이 몇 분으로 줄어든다."</strong></p>
+
+<p>이 주제는 갑자기 나온 이야기가 아닙니다. Addy Osmani는 10월에 쓴 <a href="https://addyo.substack.com/p/agentic-verification" target="_blank" rel="noopener">Agentic Verification</a>에서 "병목이 코드 작성에서 코드가 맞는지 아는 일로 옮겨 갔다"고 했고, 이렇게 덧붙였습니다. "조금 더 좋은 모델보다 훨씬 더 좋은 피드백 루프를 고르겠다." Warp 글은 이 주장을 실제 저장소 숫자로 뒷받침했다는 점에서 연말에 많이 회자됐습니다.</p>
+
+<p>이 글에서는 Warp가 제시한 세 축을 차례로 풀고, 그중 주니어 개발자가 가장 낯설어할 <strong>속성 기반 테스트(property-based testing)</strong>를 직접 돌려 봅니다. 예제는 모두 이 글을 쓰면서 실제로 실행해 본 코드입니다.</p>
+
+<h2 id="sec-2">2. 배경 — 검증 루프란 무엇이고, 왜 에이전트에게 더 중요한가</h2>
+
+<p><strong>검증 루프(verification loop)</strong>는 "고친다 → 확인한다 → 결과를 읽는다 → 다시 고친다"를 반복하는 사이클입니다. 사람 개발자도 매일 이 루프를 돕니다. 저장하면 에디터가 빨간 줄을 긋고, 터미널에서 테스트가 돌아가는 식입니다.</p>
+
+<p>에이전트에게는 이 루프가 훨씬 더 중요합니다. 이유는 세 가지입니다.</p>
+
+<ul>
+  <li><strong>에이전트는 화면을 보지 않습니다.</strong> 사람은 브라우저를 띄워 눈으로 확인하지만, 에이전트가 세상을 아는 통로는 대부분 테스트·린트·타입 체커의 출력입니다. 테스트는 에이전트의 눈입니다.</li>
+  <li><strong>루프를 훨씬 많이 돕니다.</strong> 사람은 한 기능에 테스트를 몇 번 돌리지만, 에이전트는 턴마다 돌립니다. 1분짜리 검증도 30번 돌면 30분입니다.</li>
+  <li><strong>기존 테스트를 보고 배웁니다.</strong> Warp 글의 지적처럼 에이전트는 코드베이스의 기존 패턴을 따라 합니다. 쓸모없는 테스트가 많은 저장소에서는 에이전트도 쓸모없는 테스트를 더 만듭니다.</li>
+</ul>
+
+<figure class="avl-fig" aria-label="에이전트 검증 루프와 각 단계에서 시간이 새는 곳">
+<svg viewBox="0 0 760 400" role="img" aria-label="에이전트 검증 루프 다이어그램. 1단계 코드 수정, 2단계 린트와 타입 체크, 3단계 테스트 실행, 4단계 출력 읽기가 원형으로 이어진다. 2단계에서는 캐시 없는 린트가, 3단계에서는 중복되거나 구현에 묶인 테스트가, 4단계에서는 수백 줄짜리 로그와 플래키 실패가 시간을 잡아먹는다. 오른쪽에는 세 축의 처방이 적혀 있다: 가볍게는 3단계, 빠르게는 2와 3단계, 단단하게는 루프가 놓치는 버그를 잡는다">
+  <defs><marker id="avl-arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--avl-slate)"/></marker></defs>
+  <text x="20" y="30" font-size="15" font-weight="700">에이전트 한 턴 = 검증 루프 한 바퀴</text>
+
+  <rect x="40" y="60" width="190" height="64" rx="12" fill="var(--avl-good)" stroke="var(--avl-teal)" stroke-width="2"/>
+  <text x="135" y="88" font-size="14" font-weight="700" text-anchor="middle">① 코드 수정</text>
+  <text x="135" y="108" font-size="12" text-anchor="middle" class="dim">모델이 일하는 시간</text>
+
+  <rect x="280" y="60" width="190" height="64" rx="12" fill="var(--avl-info)" stroke="var(--avl-sky)" stroke-width="2"/>
+  <text x="375" y="88" font-size="14" font-weight="700" text-anchor="middle">② 린트 · 타입 체크</text>
+  <text x="375" y="108" font-size="12" text-anchor="middle" fill="var(--avl-rose)">캐시 없는 린트 수십 초</text>
+
+  <rect x="280" y="210" width="190" height="64" rx="12" fill="var(--avl-info)" stroke="var(--avl-sky)" stroke-width="2"/>
+  <text x="375" y="238" font-size="14" font-weight="700" text-anchor="middle">③ 테스트 실행</text>
+  <text x="375" y="258" font-size="12" text-anchor="middle" fill="var(--avl-rose)">중복·구현 결합 테스트</text>
+
+  <rect x="40" y="210" width="190" height="64" rx="12" fill="var(--avl-warn)" stroke="var(--avl-amber)" stroke-width="2"/>
+  <text x="135" y="238" font-size="14" font-weight="700" text-anchor="middle">④ 출력 읽기</text>
+  <text x="135" y="258" font-size="12" text-anchor="middle" fill="var(--avl-rose)">수백 줄 로그·플래키 실패</text>
+
+  <line x1="232" y1="92" x2="276" y2="92" stroke="var(--avl-slate)" stroke-width="2" marker-end="url(#avl-arr)"/>
+  <line x1="375" y1="126" x2="375" y2="206" stroke="var(--avl-slate)" stroke-width="2" marker-end="url(#avl-arr)"/>
+  <line x1="278" y1="242" x2="234" y2="242" stroke="var(--avl-slate)" stroke-width="2" marker-end="url(#avl-arr)"/>
+  <line x1="135" y1="208" x2="135" y2="128" stroke="var(--avl-slate)" stroke-width="2" marker-end="url(#avl-arr)"/>
+  <text x="255" y="172" font-size="12" text-anchor="middle" class="dim">이 루프를 턴마다 수십 번 돈다</text>
+
+  <rect x="510" y="60" width="230" height="64" rx="10" fill="var(--avl-box)" stroke="var(--avl-teal)" stroke-width="2"/>
+  <text x="525" y="86" font-size="13" font-weight="700" fill="var(--avl-teal)">가볍게(lean)</text>
+  <text x="525" y="106" font-size="12">③에서 나쁜 테스트를 뺀다</text>
+
+  <rect x="510" y="140" width="230" height="64" rx="10" fill="var(--avl-box)" stroke="var(--avl-sky)" stroke-width="2"/>
+  <text x="525" y="166" font-size="13" font-weight="700" fill="var(--avl-sky)">빠르게(fast)</text>
+  <text x="525" y="186" font-size="12">②③을 캐시·병렬·빠른 도구로</text>
+
+  <rect x="510" y="220" width="230" height="64" rx="10" fill="var(--avl-box)" stroke="var(--avl-amber)" stroke-width="2"/>
+  <text x="525" y="246" font-size="13" font-weight="700" fill="var(--avl-amber)">단단하게(robust)</text>
+  <text x="525" y="266" font-size="12">루프가 못 보던 버그를 보게</text>
+
+  <rect x="40" y="310" width="700" height="66" rx="10" fill="none" stroke="var(--avl-line)" stroke-dasharray="5 4"/>
+  <text x="60" y="337" font-size="13">출력도 루프의 일부다. 실패 로그가 길수록 에이전트는 컨텍스트를 더 쓰고, 원인을 더 늦게 찾는다.</text>
+  <text x="60" y="360" font-size="13" class="dim">→ 짧고, 결정적이고(매번 같은 결과), 원인이 보이는 출력을 목표로 한다.</text>
+</svg>
+<figcaption>그림 1. 검증 루프에서 시간이 새는 곳과 세 축의 처방. Warp 글의 구조를 바탕으로 다시 그렸다</figcaption>
+</figure>
+
+<p>비유하면 에이전트는 운전을 아주 잘하는 기사인데, 앞 유리가 김이 서려 있고 계기판은 10초 늦게 갱신되는 차를 모는 셈입니다. 기사를 바꾸기 전에 유리부터 닦는 게 순서입니다.</p>
+
+<h2 id="sec-3">3. 가볍게(lean) — 나쁜 테스트부터 뽑아낸다</h2>
+
+<p>"테스트는 많을수록 좋다"는 직관은 에이전트 시대에 깨집니다. 테스트 하나하나가 매 턴의 대기 시간이고, 에이전트가 따라 할 본보기이기 때문입니다.</p>
+
+<p>Warp가 마케팅 사이트를 감사(audit)했더니 가치가 낮은 테스트 파일이 수백 개 나왔고, 에이전트 턴마다 2~3분을 더하고 있었습니다. 디자이너들은 루프가 너무 느려서 빠른 수정에 에이전트를 쓰지 않게 됐습니다. Warp가 꼽은 나쁜 테스트는 세 종류입니다.</p>
+
+<div class="avl-table-wrap">
+<table class="avl-table">
+  <thead><tr><th>유형</th><th>예</th><th>왜 해로운가</th></tr></thead>
+  <tbody>
+    <tr><td><strong>구현에 묶인 테스트</strong></td><td>스냅숏 테스트, CSS를 정규식으로 검사하는 테스트</td><td>문구 하나만 바꿔도 깨집니다. 에이전트는 "테스트를 고치는 일"에 턴을 씁니다.</td></tr>
+    <tr><td><strong>프로덕션과 다른 mock</strong></td><td>외부 예약 위젯을 전역 stub으로 바꾼 가짜 통합 테스트</td><td>통과해도 실제 동작을 보장하지 못합니다. Warp는 이를 Playwright로 다시 써서 더 짧고 정확하게 만들었습니다.</td></tr>
+    <tr><td><strong>합의 없는 대상의 테스트</strong></td><td>내부용 브랜드 플레이그라운드 페이지 테스트</td><td>아무도 지키기로 한 적 없는 동작을 고정합니다.</td></tr>
+  </tbody>
+</table>
+</div>
+
+<p>Warp는 이 정리에 Matt Pocock의 <a href="https://www.aihero.dev/skills-tdd" target="_blank" rel="noopener"><code>/tdd</code> 스킬</a>을 썼고, 아예 에이전트 스킬로 넣어 두었습니다. 이 스킬의 규칙은 주니어에게도 좋은 테스트 체크리스트입니다.</p>
+
+<ul>
+  <li><strong>구현이 아니라 동작을 테스트한다.</strong> 내부 함수 이름을 바꿨다고 테스트가 깨지면 안 됩니다.</li>
+  <li><strong>기대값은 코드 바깥에서 가져온다.</strong> 명세나 손으로 계산한 값을 씁니다. 구현과 같은 방식으로 기대값을 다시 계산하면, 그 테스트는 만들어진 순간부터 무조건 통과합니다(동어반복 테스트).</li>
+  <li><strong>mock은 시스템 경계에서만 쓴다.</strong> 외부 API, 시간, 난수 정도만 바꿔 끼우고 "내 모듈은 절대 mock하지 않는다"는 원칙입니다.</li>
+</ul>
+
+<p>Warp 글은 이 작업을 Lauren Tan의 표현을 빌려 "정원 가꾸기", "잡초 뽑기"라고 부릅니다. 한 번에 끝나는 일이 아니라는 뜻입니다. 에이전트가 테스트를 계속 쓰니, 잡초도 계속 자랍니다.</p>
+
+<h2 id="sec-4">4. 빠르게(fast) — 한 바퀴 시간을 줄인다</h2>
+
+<p>테스트 수를 줄였다면 다음은 남은 검사를 빨리 돌리는 차례입니다. Warp 마케팅 사이트에서는 TypeScript·ESLint·Prettier 설정이 <code>pnpm lint</code> 한 번에 40~50초를 쓰고 있었습니다. Warp가 쓴 방법은 네 가지입니다.</p>
+
+<ol>
+  <li><strong>린트 캐시 켜기.</strong> ESLint는 <code>--cache</code> 옵션으로 바뀐 파일만 다시 검사합니다. 저장소 전체에 캐시를 켜자 반복 실행이 1분 넘던 것에서 2초 아래로 줄었습니다. 가장 싸고 효과가 큰 조치입니다.</li>
+  <li><strong>CI 테스트를 샤딩·병렬화하기.</strong> 테스트를 여러 러너로 나눠 동시에 돌립니다. Warp는 CPU·메모리 비용과 CI 시간 목표 사이에서 적정 병렬도를 에이전트에게 찾게 했습니다.</li>
+  <li><strong>Rust 기반 린터로 규칙 옮기기.</strong> <a href="https://oxc.rs/docs/guide/usage/linter.html" target="_blank" rel="noopener">Oxlint</a>나 <a href="https://biomejs.dev/" target="_blank" rel="noopener">Biome</a>(린트와 포맷을 한 도구로)를 씁니다. 단, 이들은 아직 ESLint 생태계 전체를 덮지 못합니다. React Compiler 규칙, Tailwind, 사내 커스텀 플러그인이 대표적이라 Warp도 ESLint와 섞어 쓰는 하이브리드 구성을 택했습니다.</li>
+  <li><strong>낡은 도구 올리기.</strong> Jest→Vitest, ESLint→Oxlint처럼 더 빠른 대체재로 옮깁니다.</li>
+</ol>
+
+<p>그 결과 가장 큰 코드베이스의 린트 시간이 캐시가 없는 상태 기준 1분 14초에서 50초로 줄었습니다. 남은 시간 중 약 30초는 ESLint의 React Compiler 검사가 차지했다고 합니다. 아래 그림은 Warp 글에 나온 숫자만 모은 것입니다.</p>
+
+<figure class="avl-fig" aria-label="Warp가 보고한 검증 루프 개선 전후 수치">
+<svg viewBox="0 0 760 360" role="img" aria-label="Warp가 보고한 개선 전후 수치. 마케팅 사이트 테스트 수 340개에서 122개, CI 시간 102초에서 17.5초, 가장 큰 코드베이스의 캐시 없는 린트 74초에서 50초, 캐시를 켠 반복 린트 60초 이상에서 2초 미만">
+  <text x="20" y="30" font-size="15" font-weight="700">전(회색) → 후(색) · 각 행은 자기 '전' 값을 100%로 놓고 그렸다</text>
+
+  <text x="20" y="78" font-size="13" font-weight="700">테스트 수</text>
+  <text x="20" y="96" font-size="11" class="dim">마케팅 사이트</text>
+  <rect x="200" y="62" width="460" height="16" rx="4" fill="var(--avl-line)"/>
+  <text x="668" y="75" font-size="12">340개</text>
+  <rect x="200" y="82" width="165" height="16" rx="4" fill="var(--avl-teal)"/>
+  <text x="373" y="95" font-size="12" font-weight="700">122개 (−64%)</text>
+
+  <text x="20" y="148" font-size="13" font-weight="700">CI 시간</text>
+  <text x="20" y="166" font-size="11" class="dim">마케팅 사이트</text>
+  <rect x="200" y="132" width="460" height="16" rx="4" fill="var(--avl-line)"/>
+  <text x="668" y="145" font-size="12">102초</text>
+  <rect x="200" y="152" width="79" height="16" rx="4" fill="var(--avl-teal)"/>
+  <text x="287" y="165" font-size="12" font-weight="700">17.5초 (약 6배 빠름)</text>
+
+  <text x="20" y="218" font-size="13" font-weight="700">린트 (캐시 없음)</text>
+  <text x="20" y="236" font-size="11" class="dim">가장 큰 코드베이스</text>
+  <rect x="200" y="202" width="460" height="16" rx="4" fill="var(--avl-line)"/>
+  <text x="668" y="215" font-size="12">1분 14초</text>
+  <rect x="200" y="222" width="311" height="16" rx="4" fill="var(--avl-sky)"/>
+  <text x="519" y="235" font-size="12" font-weight="700">50초 (−33%)</text>
+
+  <text x="20" y="288" font-size="13" font-weight="700">린트 (반복 실행)</text>
+  <text x="20" y="306" font-size="11" class="dim">캐시를 켠 뒤</text>
+  <rect x="200" y="272" width="460" height="16" rx="4" fill="var(--avl-line)"/>
+  <text x="668" y="285" font-size="12">1분 이상</text>
+  <rect x="200" y="292" width="15" height="16" rx="4" fill="var(--avl-sky)"/>
+  <text x="223" y="305" font-size="12" font-weight="700">2초 미만</text>
+
+  <text x="20" y="345" font-size="11" class="dim">출처: Warp, "It's time to fix your agent verification loop" (2026-12-29). 반복 린트의 '전' 값은 글의 표현("a minute+")대로 60초로 그렸다</text>
+</svg>
+<figcaption>그림 2. Warp가 보고한 검증 루프 개선 수치. 가장 큰 효과는 '테스트 줄이기'와 '캐시 켜기'처럼 가장 단순한 조치에서 나왔다</figcaption>
+</figure>
+
+<div class="avl-note">
+<strong>속도 감각 잡기.</strong> Addy Osmani는 핵심 테스트 루프가 이상적으로 "1초 미만이면 훌륭하다"고 하고, 15분짜리 스위트는 에이전트가 테스트를 덜 자주 돌리고 변경을 몰아서 하게 만들어 실패 원인을 찾기 어렵게 한다고 지적합니다. 그래서 흔히 <strong>턴마다 도는 빠른 검사</strong>와 <strong>머지 전이나 야간에 도는 깊은 검사</strong>를 나눕니다. 뒤에서 이 둘을 Hypothesis 프로필로 나누는 법을 봅니다.
+</div>
+
+<h2 id="sec-5">5. 단단하게(robust) — 예시 밖의 버그를 찾는다</h2>
+
+<p>가볍고 빠른 루프를 만들었다면 마지막 질문이 남습니다. 그 루프는 버그를 잘 잡을까요? Warp는 여기서 중요한 지적을 합니다. 보통 테스트는 <strong>누군가 떠올린 경우만</strong> 잡습니다. <code>add(2, 3) == 5</code>처럼 입력과 기대값을 하나씩 적는 <strong>예시 기반 테스트(example-based test)</strong>는 작성자가 상상하지 못한 입력 앞에서는 아무 말도 하지 않습니다.</p>
+
+<p>에이전트에게는 이 약점이 더 커집니다. 에이전트가 쓴 테스트는 대개 자기 코드가 이미 처리하는 예시를 고르기 때문입니다. 코드와 테스트가 같은 머리에서 나왔으니 같은 곳을 못 봅니다.</p>
+
+<h3>속성 기반 테스트 — 규칙을 적고, 반례는 기계가 찾는다</h3>
+
+<p>속성 기반 테스트는 발상을 뒤집습니다. 입력과 출력을 하나하나 적는 대신 <strong>"어떤 입력이든 항상 성립해야 하는 규칙(속성, property)"</strong>을 적습니다. 그러면 도구가 입력을 수백·수천 개 만들어 그 규칙을 깨려고 시도합니다. Addy Osmani의 표현으로는 "예시 테스트는 무엇이 일어나야 하는지 말하고, 속성은 무엇이 일어나면 안 되는지 말합니다."</p>
+
+<p>처음엔 "그런 규칙을 어떻게 떠올리지?" 싶은데, 실무에서 자주 쓰는 형태는 몇 가지로 정해져 있습니다.</p>
+
+<div class="avl-table-wrap">
+<table class="avl-table">
+  <thead><tr><th>속성 유형</th><th>규칙</th><th>예</th></tr></thead>
+  <tbody>
+    <tr><td><strong>왕복(round-trip)</strong></td><td><code>decode(encode(x)) == x</code></td><td>직렬화/역직렬화, Markdown→HTML→Markdown</td></tr>
+    <tr><td><strong>불변식(invariant)</strong></td><td>결과가 항상 어떤 조건을 만족</td><td>정렬 결과는 길이가 같고 오름차순</td></tr>
+    <tr><td><strong>멱등성(idempotency)</strong></td><td><code>f(f(x)) == f(x)</code></td><td>정규화, 슬러그 생성, 포맷터</td></tr>
+    <tr><td><strong>동치(equivalence) / 차등(differential)</strong></td><td><code>new(x) == old(x)</code></td><td>리팩터링, 성능 최적화, 언어 이전</td></tr>
+  </tbody>
+</table>
+</div>
+
+<p>속성 기반 테스트의 진짜 강점은 <strong>축소(shrinking)</strong>입니다. 도구가 규칙을 깨는 입력을 찾으면, 그 입력을 계속 줄여서 여전히 실패하는 <em>가장 작은</em> 반례를 돌려줍니다. 길이 300짜리 이상한 문자열 대신 <code>[',']</code> 같은 한 글자 반례가 나오니, 에이전트가 바로 원인을 짚을 수 있습니다. 검증 루프 관점에서 보면 "출력 읽기" 단계를 획기적으로 줄여 주는 기능입니다.</p>
+
+<figure class="avl-fig" aria-label="예시 기반 테스트와 속성 기반 테스트 비교">
+<svg viewBox="0 0 760 360" role="img" aria-label="왼쪽은 예시 기반 테스트로, 입력 공간에서 작성자가 고른 점 세 개만 검사하고 그 바깥의 버그 영역은 놓친다. 오른쪽은 속성 기반 테스트로, 생성기가 입력을 수천 개 뿌려 버그 영역에 닿고, 실패한 큰 입력을 축소해 가장 작은 반례를 에이전트에게 돌려준다">
+  <text x="20" y="30" font-size="15" font-weight="700">같은 입력 공간, 다른 탐색 방식</text>
+
+  <rect x="20" y="50" width="340" height="220" rx="14" fill="var(--avl-box)" stroke="var(--avl-line)" stroke-width="2"/>
+  <text x="190" y="76" font-size="14" font-weight="700" text-anchor="middle">예시 기반 테스트</text>
+  <ellipse cx="270" cy="200" rx="60" ry="38" fill="var(--avl-bad)" stroke="var(--avl-rose)" stroke-width="2" stroke-dasharray="5 4"/>
+  <text x="270" y="204" font-size="12" text-anchor="middle" fill="var(--avl-rose)" font-weight="700">버그 영역</text>
+  <circle cx="90" cy="120" r="7" fill="var(--avl-teal)"/>
+  <circle cx="140" cy="160" r="7" fill="var(--avl-teal)"/>
+  <circle cx="110" cy="215" r="7" fill="var(--avl-teal)"/>
+  <text x="60" y="255" font-size="12" class="dim">작성자가 고른 3개만 검사 → 전부 통과</text>
+
+  <rect x="400" y="50" width="340" height="220" rx="14" fill="var(--avl-box)" stroke="var(--avl-line)" stroke-width="2"/>
+  <text x="570" y="76" font-size="14" font-weight="700" text-anchor="middle">속성 기반 테스트</text>
+  <ellipse cx="650" cy="200" rx="60" ry="38" fill="var(--avl-bad)" stroke="var(--avl-rose)" stroke-width="2" stroke-dasharray="5 4"/>
+  <g fill="var(--avl-sky)">
+    <circle cx="430" cy="100" r="4"/><circle cx="470" cy="130" r="4"/><circle cx="520" cy="95" r="4"/><circle cx="560" cy="140" r="4"/>
+    <circle cx="600" cy="105" r="4"/><circle cx="700" cy="120" r="4"/><circle cx="450" cy="180" r="4"/><circle cx="500" cy="215" r="4"/>
+    <circle cx="545" cy="190" r="4"/><circle cx="590" cy="235" r="4"/><circle cx="440" cy="240" r="4"/><circle cx="660" cy="150" r="4"/>
+    <circle cx="715" cy="230" r="4"/><circle cx="620" cy="170" r="4"/><circle cx="470" cy="222" r="4"/>
+  </g>
+  <circle cx="630" cy="190" r="6" fill="var(--avl-rose)"/>
+  <circle cx="675" cy="210" r="6" fill="var(--avl-rose)"/>
+  <text x="430" y="290" font-size="12" class="dim" transform="translate(0,-35)">생성기가 수천 개를 뿌려 버그 영역에 닿음</text>
+
+  <rect x="400" y="285" width="100" height="50" rx="8" fill="var(--avl-bad)" stroke="var(--avl-rose)"/>
+  <text x="450" y="306" font-size="11" text-anchor="middle">실패한 입력</text>
+  <text x="450" y="324" font-size="11" text-anchor="middle" class="mono">['a,b', 'xyz…']</text>
+  <line x1="502" y1="310" x2="548" y2="310" stroke="var(--avl-slate)" stroke-width="2" marker-end="url(#avl-arr)"/>
+  <text x="525" y="300" font-size="10" text-anchor="middle" class="dim">축소</text>
+  <rect x="552" y="285" width="90" height="50" rx="8" fill="var(--avl-warn)" stroke="var(--avl-amber)"/>
+  <text x="597" y="306" font-size="11" text-anchor="middle">최소 반례</text>
+  <text x="597" y="324" font-size="12" text-anchor="middle" class="mono" font-weight="700">[',']</text>
+  <line x1="644" y1="310" x2="680" y2="310" stroke="var(--avl-slate)" stroke-width="2" marker-end="url(#avl-arr)"/>
+  <text x="712" y="306" font-size="11" text-anchor="middle">에이전트가</text>
+  <text x="712" y="322" font-size="11" text-anchor="middle">바로 수정</text>
+
+  <text x="20" y="310" font-size="12">규칙: <tspan class="mono">decode(encode(tags)) == tags</tspan></text>
+  <text x="20" y="330" font-size="12" class="dim">사람은 규칙 하나만 적는다</text>
+</svg>
+<figcaption>그림 3. 예시 기반 테스트는 작성자가 고른 점만 보고, 속성 기반 테스트는 생성기로 입력 공간을 훑은 뒤 실패한 입력을 가장 작은 반례로 줄여 준다</figcaption>
+</figure>
+
+<p>Warp는 이 방법을 Ben Holmes의 Markdown 에디터 Hubble.md에 적용했습니다. 규칙은 "Markdown → HTML → Markdown 왕복에서 데이터가 사라지면 안 된다"였고, JavaScript용 라이브러리 <a href="https://fast-check.dev/" target="_blank" rel="noopener">fast-check</a>로 특수 문자가 섞인 문서 5,000개를 뽑아 돌리자 바로 경계 사례 8개가 나왔습니다. 그중 하나는 문단 맨 앞에 <code>#</code> 하나만 있는 경우였습니다.</p>
+
+<h3>그 위의 단계 — QA 에이전트와 모델 검사</h3>
+
+<p>Warp는 루프를 단단하게 만드는 수단을 두 가지 더 소개합니다.</p>
+
+<ul>
+  <li><strong>QA 에이전트(컴퓨터 사용).</strong> 머지 전에는 mock 환경에서 에이전트가 전체 화면을 클릭해 보고 스크린숏·녹화를 PR에 붙입니다. 머지 후에는 스테이징에서 테스트 계정으로 같은 일을 하고, 막히는 문제를 찾으면 프로덕션에 가기 전에 되돌리기(revert) PR을 엽니다.</li>
+  <li><strong>TLA+ 모델 검사.</strong> 시스템을 상태 기계(state machine)로 적고 "절대 깨지면 안 되는 조건"을 정의하면, 모델 검사기 TLC가 정해진 범위 안의 모든 동작 순서를 탐색합니다. Warp 글의 예는 클라우드 동기화 엔진입니다. "다른 기기의 편집을 조용히 덮어쓰면 안 된다"는 조건으로 클라이언트 3개·편집/동기화 2회 범위를 탐색하자, TLC가 46,826개 상태를 돌며 충돌 파일 없이 편집이 사라지는 경우와 경쟁 상태(race condition)를 찾아냈습니다. 범위를 작게 잡아도 되는 근거는 "동시성 버그 대부분은 2~3개 클라이언트만으로 드러난다"는 <strong>작은 범위 가설(small scope hypothesis)</strong>입니다.</li>
+</ul>
+
+<p>Warp는 "충분히 반복하면 이런 나쁜 상태의 80~90%를 찾아 코드로 고칠 수 있다"고 봅니다. 동시에 한계도 분명히 적었습니다. 검사기는 <strong>사람이 정의한 규칙만큼만</strong> 똑똑하고, TLA+ 모델은 실제 코드와 어긋날(drift) 수 있습니다. 증명 기반 언어(이 블로그의 <a href="/posts/rattle-verified-agent-code/">Rattle 글</a> 참고)는 아직 이전하기 이르다는 것이 Warp의 판단입니다.</p>
+
+<h2 id="sec-6">6. 실전 — Hypothesis·fast-check로 에이전트용 검증 루프 만들기</h2>
+
+<p>이제 직접 해 봅니다. Python의 <a href="https://hypothesis.readthedocs.io/" target="_blank" rel="noopener">Hypothesis</a>를 씁니다. <code>pip install hypothesis pytest</code>로 설치하면 됩니다. 아래 결과는 Hypothesis 6.x, Python 3에서 실제로 돌린 출력입니다.</p>
+
+<h3>6-1. 에이전트가 짠 듯한 코드와, 통과하는 예시 테스트</h3>
+
+<p>블로그 글의 태그 목록을 문자열 한 칸에 저장했다가 되읽는 함수입니다. 흔히 볼 수 있는 구현입니다.</p>
+
+{{< highlight python >}}
+# tags.py
+def encode_tags(tags: list[str]) -> str:
+    """태그 목록을 'a,b,c' 형태 문자열로 저장한다."""
+    return ",".join(tags)
+
+def decode_tags(s: str) -> list[str]:
+    """저장된 문자열을 다시 태그 목록으로 되돌린다."""
+    return s.split(",") if s else []
+{{< /highlight >}}
+
+{{< highlight python >}}
+# test_tags.py
+from hypothesis import given, strategies as st
+from tags import encode_tags, decode_tags
+
+# 예시 기반 테스트: 에이전트가 흔히 쓰는 형태. 통과한다.
+def test_example():
+    assert decode_tags(encode_tags(["ai", "llm"])) == ["ai", "llm"]
+
+# 속성 기반 테스트: "저장했다가 되읽으면 원래대로"(왕복)
+@given(st.lists(st.text()))       # 임의의 문자열 리스트를 생성
+def test_roundtrip(tags):
+    assert decode_tags(encode_tags(tags)) == tags
+{{< /highlight >}}
+
+<p><code>@given</code>은 Hypothesis의 기본 진입점입니다. 인자로 넘긴 <strong>전략(strategy)</strong>, 여기서는 "문자열 리스트"에 맞춰 입력을 만들어 테스트 함수를 여러 번 호출합니다. 기본값은 입력 100개입니다. 실행하면 예시 테스트는 통과하고, 속성 테스트는 곧바로 실패합니다.</p>
+
+{{< highlight text >}}
+E       AssertionError: assert [] == ['']
+E       Failing test case: test_roundtrip(
+E           tags=[''],
+E       )
+FAILED test_tags.py::test_roundtrip - AssertionError: assert [] == ['']
+1 failed, 1 passed in 1.32s
+{{< /highlight >}}
+
+<p>반례는 <code>['']</code>, 빈 태그 하나짜리 리스트입니다. 인코딩하면 빈 문자열이 되고, 디코딩하면 빈 리스트가 되니 태그 하나가 사라집니다. 사람도 에이전트도 예시로는 잘 안 적는 경우입니다.</p>
+
+<h3>6-2. "범위를 좁혀서 도망가기"는 통하지 않는다</h3>
+
+<p>여기서 에이전트가 흔히 하는 대응이 있습니다. "빈 태그는 원래 안 들어온다"며 생성 범위를 좁히는 것입니다.</p>
+
+{{< highlight python >}}
+@given(st.lists(st.text(min_size=1)))   # 빈 문자열은 빼고 생성
+def test_roundtrip_nonempty(tags):
+    assert decode_tags(encode_tags(tags)) == tags
+{{< /highlight >}}
+
+{{< highlight text >}}
+E       Failing test case: test_roundtrip_nonempty(
+E           tags=[','],
+E       )
+{{< /highlight >}}
+
+<p>이번엔 쉼표 하나짜리 태그 <code>[',']</code>가 반례로 나옵니다. 구분자로 쓰는 문자가 값 안에 들어오면 왕복이 깨진다는, 진짜 원인이 드러났습니다. 이스케이프 규칙을 직접 짜는 대신 이미 검증된 형식을 쓰는 게 안전합니다.</p>
+
+{{< highlight python >}}
+# tags_v2.py — 구분자 문제를 JSON에 맡긴다
+import json
+
+def encode_tags(tags: list[str]) -> str:
+    return json.dumps(tags, ensure_ascii=False)
+
+def decode_tags(s: str) -> list[str]:
+    return json.loads(s) if s else []
+{{< /highlight >}}
+
+<p>같은 왕복 속성을 입력 2,000개로 돌려도 통과합니다(이 환경에서 약 1.2초). 같은 버그를 JavaScript에서 fast-check로 찾으면 다음과 같습니다. Warp가 Hubble.md에서 쓴 것과 같은 <code>numRuns: 5_000</code> 설정입니다.</p>
+
+{{< highlight javascript >}}
+// rt.mjs — fast-check 5.x는 default export가 없으니 이렇게 가져온다
+import * as fc from "fast-check";
+
+const encode = (tags) => tags.join(",");
+const decode = (s) => (s ? s.split(",") : []);
+
+fc.assert(
+  fc.property(fc.array(fc.string()), (tags) => {
+    const back = decode(encode(tags));
+    return JSON.stringify(back) === JSON.stringify(tags);
+  }),
+  { numRuns: 5_000 }
+);
+{{< /highlight >}}
+
+{{< highlight text >}}
+Error: Property failed after 5 tests
+{ seed: -403414698, path: "4:2:0:4:7:7:1", endOnFailure: true }
+Counterexample: [[""]]
+Shrunk 6 time(s)
+{{< /highlight >}}
+
+<p>다섯 번 만에 실패를 찾고, 여섯 번 축소해 <code>[[""]]</code>라는 최소 반례를 줬습니다. 출력에 <code>seed</code>가 찍힌 것도 눈여겨보세요. 이 값을 넘기면 같은 실패를 그대로 재현할 수 있습니다.</p>
+
+<h3>6-3. 차등 테스트 — 에이전트의 리팩터링을 옛 구현과 비교하기</h3>
+
+<p>에이전트에게 "이 함수 좀 더 빠르게 바꿔 줘"라고 맡기는 일은 흔합니다. 이때 가장 강력한 검사는 <strong>옛 구현을 정답지(oracle)로 쓰는 것</strong>입니다. Addy Osmani 글의 말대로 차등 테스트는 "새 출력이 옛 출력과 같다"는 규칙 하나짜리 속성 테스트입니다.</p>
+
+{{< highlight python >}}
+# slug.py
+import re
+
+def slugify_old(title: str) -> str:
+    s = re.sub(r"[^a-z0-9]+", "-", title.lower())   # 기존 구현
+    return s.strip("-")
+
+def slugify_new(title: str) -> str:
+    # 에이전트가 "정규식 없이 더 빠르게" 다시 쓴 구현
+    out, prev_dash = [], False
+    for ch in title.lower():
+        if ch.isalnum():
+            out.append(ch); prev_dash = False
+        elif not prev_dash:
+            out.append("-"); prev_dash = True
+    return "".join(out).strip("-")
+{{< /highlight >}}
+
+{{< highlight python >}}
+# test_slug.py
+from hypothesis import given, strategies as st
+from slug import slugify_old, slugify_new
+
+@given(st.text())
+def test_same_as_old(title):            # 차등: 새 구현 == 옛 구현
+    assert slugify_new(title) == slugify_old(title)
+
+@given(st.text())
+def test_idempotent(title):             # 멱등성: 두 번 적용해도 같다
+    once = slugify_old(title)
+    assert slugify_old(once) == once
+{{< /highlight >}}
+
+{{< highlight text >}}
+E       Failing test case: test_same_as_old(
+E           title='²',
+1 failed, 1 passed
+{{< /highlight >}}
+
+<p>멱등성은 통과하지만 차등 테스트가 <code>'²'</code>(위첨자 2)에서 깨집니다. Python의 <code>str.isalnum()</code>은 유니코드 숫자·문자를 모두 참으로 보지만, 옛 정규식은 <code>a-z0-9</code>만 남기기 때문입니다. 같은 차이로 <code>"Café 한글"</code>은 옛 구현에선 <code>"caf"</code>, 새 구현에선 <code>"café-한글"</code>이 됩니다. "더 빠르게"라는 요청이 몰래 동작을 바꾼 겁니다. 어느 쪽이 맞는지는 사람이 정할 문제지만, 적어도 <strong>바뀌었다는 사실</strong>은 루프 안에서 드러납니다.</p>
+
+<div class="avl-warn">
+<strong>반례가 실행마다 달라질 수 있습니다.</strong> 이 글을 쓰면서 같은 테스트를 여러 번 돌렸더니 어떤 때는 <code>'¹'</code>, 어떤 때는 <code>'²'</code>가 나왔습니다. 무작위 생성이라서입니다. 에이전트 루프에서는 이게 혼란을 줍니다. "방금 고친 버그가 다른 버그로 바뀌었나?" 하고 헛걸음을 하기 쉽습니다. 다음 절처럼 턴마다 도는 검사는 결정적으로 만드세요.
+</div>
+
+<h3>6-4. 에이전트용 프로필과 검증 스크립트</h3>
+
+<p>이제 앞의 세 축을 한데 묶습니다. 턴마다 도는 검사는 <strong>적게, 항상 같은 순서로, 짧게</strong> 출력하고, 깊은 탐색은 CI로 미룹니다. Hypothesis의 설정 프로필(settings profile)로 둘을 나눌 수 있습니다.</p>
+
+{{< highlight python >}}
+# conftest.py
+from hypothesis import settings
+
+# 에이전트가 턴마다 돌리는 빠른 프로필: 입력 50개, 매번 같은 순서
+settings.register_profile("agent", max_examples=50, derandomize=True)
+# 머지 전·야간 CI에서 돌리는 깊은 프로필
+settings.register_profile("ci", max_examples=5_000)
+{{< /highlight >}}
+
+{{< highlight bash >}}
+#!/usr/bin/env bash
+# verify.sh — 에이전트용 검증 스크립트: 빠르게, 결정적으로, 짧게
+set -euo pipefail
+python3 -m pytest -q -x --tb=short \
+  --hypothesis-profile=agent "$@" 2>&1 | tail -n 30
+{{< /highlight >}}
+
+<ul>
+  <li><code>derandomize=True</code>로 같은 코드에는 항상 같은 입력이 나옵니다. 실제로 두 번 돌려 둘 다 <code>'²'</code>를 받았습니다.</li>
+  <li><code>-x</code>는 첫 실패에서 멈추고, <code>--tb=short</code>와 <code>tail</code>은 출력을 짧게 자릅니다. 에이전트의 컨텍스트를 로그로 채우지 않기 위해서입니다.</li>
+  <li><code>pipefail</code> 덕분에 <code>tail</code>을 거쳐도 테스트가 실패하면 스크립트도 실패 코드로 끝납니다. 이걸 빼면 실패해도 성공으로 보입니다.</li>
+  <li>CI에서는 <code>--hypothesis-profile=ci</code>로 깊게 돌립니다. 하나 더, Hypothesis는 찾은 실패 예시를 로컬 <code>.hypothesis/</code> 디렉터리의 예시 데이터베이스에 저장해 다음 실행에서 먼저 다시 돌려 봅니다. 한 번 찾은 반례가 고쳐졌는지 확인하는 데 유용합니다.</li>
+</ul>
+
+<p>마지막으로 에이전트에게 이 루프를 쓰라고 알려 줍니다. <code>AGENTS.md</code>나 <code>CLAUDE.md</code> 같은 지침 파일에 몇 줄이면 충분합니다.</p>
+
+{{< highlight markdown >}}
+## 검증
+- 코드를 고친 뒤에는 항상 `./verify.sh`를 실행한다. 전체 스위트는 돌리지 않는다.
+- 속성 테스트(`@given`)가 실패하면 최소 반례부터 읽고 원인을 고친다.
+- 속성 테스트의 생성 범위(`st.*`)를 좁히거나 속성을 약하게 바꿔서 통과시키지 않는다.
+  바꿔야 한다면 이유를 적고 사람에게 확인을 받는다.
+- 새 테스트는 동작을 검사한다. 스냅숏 테스트와 내부 모듈 mock은 추가하지 않는다.
+{{< /highlight >}}
+
+<p>세 번째 규칙이 특히 중요합니다. 6-2에서 본 것처럼 범위를 좁히는 건 가장 쉬운 "통과 방법"이고, 에이전트는 쉬운 길을 잘 찾습니다.</p>
+
+<h2 id="sec-7">7. 흔한 실수 · 팁</h2>
+
+<ul>
+  <li><strong>플래키 테스트를 "가끔 실패하는 테스트" 정도로 방치하기.</strong> Addy Osmani는 "메인 스위트의 플래키 테스트는 테스트가 없는 것보다 나쁘다. 다른 모든 결과에 대한 신뢰를 깨기 때문"이라고 씁니다. 에이전트는 플래키 실패를 진짜 실패로 믿고 멀쩡한 코드를 고칩니다. 빠르게 격리하거나 지우세요.</li>
+  <li><strong>속성을 구현에서 베끼기.</strong> <code>assert f(x) == x.split(",")</code>처럼 구현과 같은 식으로 기대값을 계산하면 동어반복 테스트가 됩니다. 속성은 왕복·불변식·멱등성처럼 <em>구현과 다른 각도</em>에서 적어야 합니다.</li>
+  <li><strong>속성 테스트를 증명으로 착각하기.</strong> 5,000번 통과해도 5,001번째에서 깨질 수 있습니다. Warp의 말대로 검사기는 규칙, 입력 사전, 표본 수만큼만 강합니다. 정말 중요한 백엔드 로직은 TLA+ 같은 모델 검사를 고려하세요.</li>
+  <li><strong>느린 검사를 턴마다 돌리기.</strong> E2E 테스트와 대량 속성 탐색은 값지지만 느립니다. 턴 루프에는 빠른 프로필을, 깊은 검사는 머지 전·야간으로 보내세요. E2E는 핵심 사용자 흐름 몇 개로 작게 유지하는 게 좋습니다.</li>
+  <li><strong>린터 교체를 한 번에 하기.</strong> Oxlint·Biome은 빠르지만 ESLint 플러그인을 다 대체하지 못합니다. 커스텀 규칙이 있다면 Warp처럼 하이브리드로 시작하세요. 그 전에 <code>eslint --cache</code>부터 켜는 게 순서입니다.</li>
+  <li><strong>"성공"을 정하기 전에 일을 맡기기.</strong> 에이전트에게 구현을 맡기기 전에 성공 조건을 먼저 정하세요. E2E 흐름이든, 속성이든, 옛 시스템과의 비교든 상관없습니다. 검사가 먼저 있어야 루프가 돌 수 있습니다.</li>
+</ul>
+
+<div class="avl-note">
+<strong>이 블로그의 관련 글.</strong> 사람 리뷰어가 병목이 되는 문제는 <a href="/posts/parallel-agents-verification-bottleneck/">병렬 에이전트 시대의 검증 병목</a>에서, 기계 검증 게이트를 파이프라인에 넣는 법은 <a href="/posts/verifier-engineering-ai-output/">검증기 엔지니어링 입문</a>에서, 에이전트 평가를 CI 게이트로 만드는 법은 <a href="/posts/eval-driven-ci-gates/">eval 기반 CI 게이트</a>에서 다뤘습니다. 이번 글은 그보다 한 단계 안쪽, <em>에이전트가 턴마다 도는 루프 자체</em>에 초점을 맞췄습니다.
+</div>
+
+<h2 id="sec-8">8. 마무리 (TL;DR)</h2>
+
+<ul>
+  <li>코딩 에이전트의 병목은 코드 작성보다 <strong>검증 루프</strong>인 경우가 많습니다. 테스트·린트 출력은 에이전트가 세상을 보는 눈이고, 턴마다 수십 번 돕니다.</li>
+  <li><strong>가볍게:</strong> 구현에 묶인 테스트, 프로덕션과 다른 mock, 합의 없는 대상의 테스트를 뽑으세요. Warp는 테스트를 340개→122개로 줄여 CI를 102초→17.5초로 당겼습니다.</li>
+  <li><strong>빠르게:</strong> 린트 캐시(반복 실행 1분+→2초 미만), 테스트 샤딩, Rust 기반 린터(하이브리드로)를 쓰세요. 합치면 15~20분짜리 반복이 몇 분이 됩니다.</li>
+  <li><strong>단단하게:</strong> 예시 테스트는 떠올린 경우만 잡습니다. 왕복·불변식·멱등성·차등 속성을 적고 Hypothesis·fast-check에 반례를 찾게 하세요. 축소된 최소 반례(<code>['']</code>, <code>[',']</code>, <code>'²'</code>)는 에이전트가 바로 고칠 수 있는 형태입니다.</li>
+  <li>턴 루프는 <strong>적게·결정적으로·짧게</strong>(<code>derandomize</code>, <code>-x</code>, <code>--tb=short</code>), 깊은 탐색은 CI로. 그리고 에이전트가 속성을 약하게 바꿔 통과시키지 못하게 지침으로 막으세요.</li>
+</ul>
+
+<h2 id="sec-9">9. 참고 자료</h2>
+
+<ul>
+  <li><a href="https://www.warp.dev/blog/fix-your-agent-verification-loop" target="_blank" rel="noopener">Warp — It's time to fix your agent verification loop (Ben Holmes, 2026-12-29)</a></li>
+  <li><a href="https://addyo.substack.com/p/agentic-verification" target="_blank" rel="noopener">Addy Osmani — Agentic Verification (2026-10-14)</a></li>
+  <li><a href="https://www.aihero.dev/skills-tdd" target="_blank" rel="noopener">AI Hero — Matt Pocock의 /tdd 스킬</a></li>
+  <li><a href="https://hypothesis.readthedocs.io/en/latest/quickstart.html" target="_blank" rel="noopener">Hypothesis 공식 문서 — Quickstart</a></li>
+  <li><a href="https://fast-check.dev/" target="_blank" rel="noopener">fast-check 공식 사이트</a></li>
+  <li><a href="https://oxc.rs/docs/guide/usage/linter.html" target="_blank" rel="noopener">Oxlint 문서</a> · <a href="https://biomejs.dev/" target="_blank" rel="noopener">Biome</a></li>
+  <li><a href="https://2026.stateofjs.com/en-US/other-tools" target="_blank" rel="noopener">State of JS 2026 — Other Tools (ESLint·Jest 사용률)</a></li>
+  <li><a href="https://www.tla-ts.com/" target="_blank" rel="noopener">TLA-ts — 앱 코드를 TLA+로 옮기는 도구 (Warp 글에서 인용)</a></li>
+  <li><a href="https://github.com/warpdotdev/open-factory-spec" target="_blank" rel="noopener">Warp Open Factory Spec (QA 에이전트 흐름을 정의한 공개 명세)</a></li>
+  <li>🇰🇷 <a href="/posts/parallel-agents-verification-bottleneck/">병렬 에이전트 시대의 검증 병목 엔지니어링 — 이 블로그의 이전 글</a></li>
+  <li>🇰🇷 <a href="/posts/verifier-engineering-ai-output/">AI 출력 검증기 엔지니어링 입문 — 이 블로그의 이전 글</a></li>
+  <li>🇰🇷 <a href="/posts/eval-driven-ci-gates/">eval 기반 CI 게이트 — 이 블로그의 이전 글</a></li>
+  <li>🇰🇷 <a href="/posts/rattle-verified-agent-code/">Rattle과 검증된 에이전트 코드 — 이 블로그의 이전 글</a></li>
+</ul>

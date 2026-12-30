@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" role="img" aria-label="커버 그림. 에이전트가 코드를 고치고 검증하고 결과를 읽는 순환 루프가 가운데 있고, 루프를 줄이는 세 가지 방법인 가볍게, 빠르게, 단단하게가 오른쪽에 적혀 있다. 아래에는 한 턴의 검증 시간이 15~20분에서 몇 분으로 줄어드는 막대가 있다">
+  <rect width="1200" height="630" fill="#0f172a"/>
+  <g font-family="sans-serif">
+    <text x="60" y="92" font-size="44" font-weight="700" fill="#e2e8f0">에이전트의 검증 루프를 고치자</text>
+    <text x="60" y="140" font-size="25" fill="#94a3b8">가볍게(lean) · 빠르게(fast) · 단단하게(robust) — 테스트는 에이전트의 눈이다</text>
+
+    <circle cx="300" cy="370" r="150" fill="none" stroke="#334155" stroke-width="26"/>
+    <path d="M300 220 A150 150 0 0 1 450 370" fill="none" stroke="#0d9488" stroke-width="26" stroke-linecap="round"/>
+    <path d="M450 370 A150 150 0 0 1 300 520" fill="none" stroke="#0284c7" stroke-width="26" stroke-linecap="round"/>
+    <path d="M300 520 A150 150 0 0 1 150 370" fill="none" stroke="#d97706" stroke-width="26" stroke-linecap="round"/>
+    <text x="440" y="250" font-size="24" font-weight="700" fill="#5eead4">① 고치기</text>
+    <text x="450" y="500" font-size="24" font-weight="700" fill="#7dd3fc">② 검증하기</text>
+    <text x="40" y="500" font-size="24" font-weight="700" fill="#fcd34d">③ 결과 읽기</text>
+    <text x="300" y="362" font-size="26" font-weight="700" fill="#e2e8f0" text-anchor="middle">한 턴</text>
+    <text x="300" y="396" font-size="20" fill="#94a3b8" text-anchor="middle">= 루프 1바퀴</text>
+
+    <rect x="660" y="200" width="480" height="78" rx="14" fill="#1e293b" stroke="#0d9488" stroke-width="2"/>
+    <text x="690" y="248" font-size="26" font-weight="700" fill="#e2e8f0">가볍게 — 나쁜 테스트 뽑기</text>
+    <rect x="660" y="296" width="480" height="78" rx="14" fill="#1e293b" stroke="#0284c7" stroke-width="2"/>
+    <text x="690" y="344" font-size="26" font-weight="700" fill="#e2e8f0">빠르게 — 캐시·병렬·빠른 도구</text>
+    <rect x="660" y="392" width="480" height="78" rx="14" fill="#1e293b" stroke="#d97706" stroke-width="2"/>
+    <text x="690" y="440" font-size="26" font-weight="700" fill="#e2e8f0">단단하게 — 속성 기반 테스트</text>
+
+    <text x="660" y="528" font-size="20" fill="#94a3b8">한 번 도는 데 걸리는 시간</text>
+    <rect x="660" y="545" width="480" height="22" rx="6" fill="#7f1d1d"/>
+    <text x="1130" y="562" font-size="16" fill="#fecaca" text-anchor="end">15~20분</text>
+    <rect x="660" y="574" width="70" height="22" rx="6" fill="#16a34a"/>
+    <text x="740" y="591" font-size="16" fill="#bbf7d0">몇 분</text>
+  </g>
+</svg>

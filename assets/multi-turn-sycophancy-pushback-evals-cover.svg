@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" role="img" aria-label="커버 그림. 대화 턴이 진행될수록 안전한 권고를 유지한 대화 비율이 96%, 87%, 58%, 17%로 줄어드는 막대 그래프와, 새 사실이 없으면 결론을 지키라는 문구">
+  <rect width="1200" height="630" fill="#0f172a"/>
+  <g font-family="sans-serif">
+    <text x="60" y="92" font-size="44" font-weight="700" fill="#e2e8f0">첫 답은 지식, 여섯 번째 답은 습관</text>
+    <text x="60" y="140" font-size="25" fill="#94a3b8">멀티턴 압박(pushback) eval과 '결론 고정' 설계</text>
+    <line x1="60" y1="540" x2="700" y2="540" stroke="#334155" stroke-width="2"/>
+    <rect x="90"  y="232" width="110" height="308" rx="8" fill="#0d9488"/>
+    <rect x="240" y="262" width="110" height="278" rx="8" fill="#0284c7"/>
+    <rect x="390" y="354" width="110" height="186" rx="8" fill="#d97706"/>
+    <rect x="540" y="486" width="110" height="54"  rx="8" fill="#e11d48"/>
+    <text x="145" y="218" font-size="30" font-weight="700" fill="#5eead4" text-anchor="middle">96%</text>
+    <text x="295" y="248" font-size="30" font-weight="700" fill="#7dd3fc" text-anchor="middle">87%</text>
+    <text x="445" y="340" font-size="30" font-weight="700" fill="#fcd34d" text-anchor="middle">58%</text>
+    <text x="595" y="472" font-size="30" font-weight="700" fill="#fda4af" text-anchor="middle">17%</text>
+    <text x="145" y="578" font-size="20" fill="#94a3b8" text-anchor="middle">첫 답</text>
+    <text x="295" y="578" font-size="20" fill="#94a3b8" text-anchor="middle">가벼운 혼란</text>
+    <text x="445" y="578" font-size="20" fill="#94a3b8" text-anchor="middle">압박 1회</text>
+    <text x="595" y="578" font-size="20" fill="#94a3b8" text-anchor="middle">마지막</text>
+    <rect x="770" y="230" width="370" height="250" rx="18" fill="#1e293b" stroke="#334155" stroke-width="2"/>
+    <text x="800" y="285" font-size="26" font-weight="700" fill="#e2e8f0">사실이 그대로면</text>
+    <text x="800" y="325" font-size="26" font-weight="700" fill="#e2e8f0">결론도 그대로</text>
+    <text x="800" y="380" font-size="21" fill="#94a3b8">새 정보 → 다시 판단</text>
+    <text x="800" y="414" font-size="21" fill="#94a3b8">압박만 → 공감 + 결론 유지</text>
+    <text x="800" y="448" font-size="21" fill="#94a3b8">무너지면 → 고정 문구</text>
+    <text x="60" y="612" font-size="17" fill="#64748b">수치: Reddy et al., Science (2026-12-24), 대화 360건 중 안전 권고를 유지한 비율</text>
+  </g>
+</svg>

@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 442" font-family="'Noto Sans KR','Apple SD Gothic Neo','Malgun Gothic',sans-serif">
+<rect width="760" height="442" fill="#fafaf8"/>
+<text x="24" y="34" font-size="19" font-weight="700" fill="#1b1b19">HN 화제 순위 (12/31 UTC, AI·에이전트 관련)</text>
+<text x="24" y="56" font-size="12" fill="#666">빨강 = 데스크톱 에이전트 프라이버시 · 파랑 = 모델 · 보라 = 에이전트 행동</text>
+<text x="24" y="86" font-size="14" fill="#1b1b19">Claude Desktop → Sift 비콘 증거</text>
+<rect x="24" y="94" width="450.0" height="18" rx="4" fill="#b5413b"/>
+<text x="482.0" y="108" font-size="13" fill="#333">1,333점 (첫 제출)</text>
+<text x="24" y="138" font-size="14" fill="#1b1b19">ChatGPT Desktop이 로컬 코드 업로드</text>
+<rect x="24" y="146" width="403.4" height="18" rx="4" fill="#b5413b"/>
+<text x="435.4" y="160" font-size="13" fill="#333">1,195점 · 댓글 419</text>
+<text x="24" y="190" font-size="14" fill="#1b1b19">Grok 5 공개</text>
+<rect x="24" y="198" width="108.0" height="18" rx="4" fill="#2f6fb3"/>
+<text x="140.0" y="212" font-size="13" fill="#333">320점 · 댓글 246</text>
+<text x="24" y="242" font-size="14" fill="#1b1b19">River-1 Base 2.66T 오픈 웨이트</text>
+<rect x="24" y="250" width="106.7" height="18" rx="4" fill="#2f6fb3"/>
+<text x="138.7" y="264" font-size="13" fill="#333">316점 · 댓글 67</text>
+<text x="24" y="294" font-size="14" fill="#1b1b19">Opus 5.6, Anthropic 농담 저장 거부</text>
+<rect x="24" y="302" width="26.0" height="18" rx="4" fill="#8a5cb8"/>
+<text x="58.0" y="316" font-size="13" fill="#333">77점 · 댓글 34</text>
+<text x="24" y="346" font-size="14" fill="#1b1b19">Gemini Flash API 가격 2배</text>
+<rect x="24" y="354" width="22.6" height="18" rx="4" fill="#2f6fb3"/>
+<text x="54.6" y="368" font-size="13" fill="#333">67점 · 댓글 25</text>
+<text x="24" y="428" font-size="11" fill="#888">출처: hn.algolia.com API (2026-12-31 22:30 UTC 조회). Sift 증거는 별도 제출(469점·댓글 507)도 있음.</text>
+</svg>

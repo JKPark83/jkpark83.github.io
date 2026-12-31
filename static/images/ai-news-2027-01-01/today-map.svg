@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 520" font-family="'Noto Sans KR','Apple SD Gothic Neo','Malgun Gothic',sans-serif">
+<rect width="760" height="520" fill="#fafaf8"/>
+<text x="24" y="36" font-size="20" font-weight="700" fill="#1b1b19">오늘의 AI 변화 지도 — 2027-01-01</text>
+<text x="24" y="58" font-size="12" fill="#666">조사 기간: 12/30 22:00 ~ 12/31 22:00 UTC · 빅3 기술 블로그 새 글 없음</text>
+<rect x="24" y="80" width="344" height="200" rx="10" fill="#fff" stroke="#2f6fb3" stroke-width="2"/>
+<rect x="24" y="80" width="344" height="34" rx="10" fill="#2f6fb3"/><rect x="24" y="100" width="344" height="14" fill="#2f6fb3"/>
+<text x="38" y="103" font-size="15" font-weight="700" fill="#fff">🤖 모델</text>
+<circle cx="42" cy="137" r="4" fill="#2f6fb3"/><text x="54" y="142" font-size="13.5" fill="#1b1b19">River-1 Base 2.66T 오픈 웨이트</text>
+<circle cx="42" cy="173" r="4" fill="#2f6fb3"/><text x="54" y="178" font-size="13.5" fill="#1b1b19">Agnes 3.1 Flash·Pro (1M)</text>
+<circle cx="42" cy="209" r="4" fill="#2f6fb3"/><text x="54" y="214" font-size="13.5" fill="#1b1b19">Grok 5 공개 (베타·세부 미검증)</text>
+<circle cx="42" cy="245" r="4" fill="#2f6fb3"/><text x="54" y="250" font-size="13.5" fill="#1b1b19">Gemini Flash API 가격 2배 (1/1)</text>
+<rect x="392" y="80" width="344" height="200" rx="10" fill="#fff" stroke="#3f8f5a" stroke-width="2"/>
+<rect x="392" y="80" width="344" height="34" rx="10" fill="#3f8f5a"/><rect x="392" y="100" width="344" height="14" fill="#3f8f5a"/>
+<text x="406" y="103" font-size="15" font-weight="700" fill="#fff">🦾 코딩 에이전트·도구</text>
+<circle cx="410" cy="137" r="4" fill="#3f8f5a"/><text x="422" y="142" font-size="13.5" fill="#1b1b19">Gemini CLI nightly: Plan→YOLO 차단</text>
+<circle cx="410" cy="173" r="4" fill="#3f8f5a"/><text x="422" y="178" font-size="13.5" fill="#1b1b19">Strands 1.72: ElevenLabs 음성</text>
+<circle cx="410" cy="209" r="4" fill="#3f8f5a"/><text x="422" y="214" font-size="13.5" fill="#1b1b19">unslop-dashboard 스킬 (294★)</text>
+<rect x="24" y="300" width="344" height="200" rx="10" fill="#fff" stroke="#8a5cb8" stroke-width="2"/>
+<rect x="24" y="300" width="344" height="34" rx="10" fill="#8a5cb8"/><rect x="24" y="320" width="344" height="14" fill="#8a5cb8"/>
+<text x="38" y="323" font-size="15" font-weight="700" fill="#fff">🧩 에이전트 동향 🇰🇷</text>
+<circle cx="42" cy="357" r="4" fill="#8a5cb8"/><text x="54" y="362" font-size="13.5" fill="#1b1b19">요기요 × 피클: MCP 주문·결제</text>
+<circle cx="42" cy="393" r="4" fill="#8a5cb8"/><text x="54" y="398" font-size="13.5" fill="#1b1b19">네이버 버드 × 스마트플레이스</text>
+<circle cx="42" cy="429" r="4" fill="#8a5cb8"/><text x="54" y="434" font-size="13.5" fill="#1b1b19">카카오: 되돌릴 수 없는 작업은 사람 승인</text>
+<rect x="392" y="300" width="344" height="200" rx="10" fill="#fff" stroke="#b5413b" stroke-width="2"/>
+<rect x="392" y="300" width="344" height="34" rx="10" fill="#b5413b"/><rect x="392" y="320" width="344" height="14" fill="#b5413b"/>
+<text x="406" y="323" font-size="15" font-weight="700" fill="#fff">🌍 보안·연구</text>
+<circle cx="410" cy="357" r="4" fill="#b5413b"/><text x="422" y="362" font-size="13.5" fill="#1b1b19">Codex 앱: 분석 꺼도 Git diff 전송</text>
+<circle cx="410" cy="393" r="4" fill="#b5413b"/><text x="422" y="398" font-size="13.5" fill="#1b1b19">Claude Desktop → Sift 비콘에 채팅 제목</text>
+<circle cx="410" cy="429" r="4" fill="#b5413b"/><text x="422" y="434" font-size="13.5" fill="#1b1b19">OmniALE: 최고 62.34점</text>
+<circle cx="410" cy="465" r="4" fill="#b5413b"/><text x="422" y="470" font-size="13.5" fill="#1b1b19">SkyCUA: 추론 없이 바로 클릭</text>
+</svg>

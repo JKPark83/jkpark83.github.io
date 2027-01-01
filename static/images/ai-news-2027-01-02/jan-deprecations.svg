@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 400" font-family="'Noto Sans KR','Apple SD Gothic Neo','Malgun Gothic',sans-serif">
+<rect width="760" height="400" fill="#fafaf8"/>
+<text x="24" y="34" font-size="19" font-weight="700" fill="#1b1b19">2027년 1월 API 모델 종료 일정</text>
+<text x="24" y="56" font-size="12" fill="#666">종료일 이후 해당 모델 ID 요청은 실패 · 괄호 = 공식 권장 대체 모델</text>
+<line x1="60" y1="100" x2="720" y2="100" stroke="#555" stroke-width="3"/>
+<circle cx="170" cy="100" r="8" fill="#10a37f"/>
+<text x="170" y="84" font-size="12" text-anchor="middle" fill="#333">1/6</text>
+<text x="24" y="140" font-size="13" font-weight="700" fill="#10a37f">1/6 OpenAI</text>
+<text x="24" y="158" font-size="13" fill="#222">tts-1 · tts-1-hd · gpt-4o-mini-tts <tspan fill="#666">(gpt-realtime-2.1-mini)</tspan></text>
+<circle cx="280" cy="100" r="8" fill="#10a37f"/>
+<text x="280" y="84" font-size="12" text-anchor="middle" fill="#333">1/11</text>
+<text x="24" y="188" font-size="13" font-weight="700" fill="#10a37f">1/11 OpenAI</text>
+<text x="24" y="206" font-size="13" fill="#222">EU 데이터 레지던시 GPT-5.2/5.4 fast·priority <tspan fill="#666">(service_tier default)</tspan></text>
+<circle cx="346" cy="100" r="8" fill="#10a37f"/>
+<text x="346" y="84" font-size="12" text-anchor="middle" fill="#333">1/14</text>
+<text x="24" y="236" font-size="13" font-weight="700" fill="#10a37f">1/14 OpenAI</text>
+<text x="24" y="254" font-size="13" fill="#222">gpt-4o · gpt-4o-mini · gpt-4.1 · gpt-4.1-mini <tspan fill="#666">(gpt-6-luna)</tspan></text>
+<circle cx="478" cy="100" r="8" fill="#10a37f"/>
+<text x="478" y="84" font-size="12" text-anchor="middle" fill="#333">1/20</text>
+<text x="24" y="284" font-size="13" font-weight="700" fill="#10a37f">1/20 OpenAI</text>
+<text x="24" y="302" font-size="13" fill="#222">gpt-realtime · gpt-audio · gpt-realtime-mini <tspan fill="#666">(gpt-realtime-2.1 · gpt-audio-1.5)</tspan></text>
+<circle cx="522" cy="100" r="8" fill="#c96442"/>
+<text x="522" y="84" font-size="12" text-anchor="middle" fill="#333">1/22</text>
+<text x="24" y="332" font-size="13" font-weight="700" fill="#c96442">1/22 Anthropic</text>
+<text x="24" y="350" font-size="13" fill="#222">claude-opus-4-5-20251101 <tspan fill="#666">(claude-opus-5-6 / 5-5)</tspan></text>
+<text x="24" y="386" font-size="11" fill="#888">출처: developers.openai.com/api/docs/deprecations · platform.claude.com 모델 지원 종료 문서</text></svg>

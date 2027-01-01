@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 470" font-family="'Noto Sans KR','Apple SD Gothic Neo','Malgun Gothic',sans-serif">
+<rect width="760" height="470" fill="#fafaf8"/>
+<text x="24" y="34" font-size="19" font-weight="700" fill="#1b1b19">오늘의 AI 변화 지도 (2027-01-02)</text>
+<text x="24" y="56" font-size="12" fill="#666">가운데: Anthropic 신뢰 이슈가 하루를 덮음 · 주변: 모델 · 도구 · 규제 · 연구</text>
+<rect x="230" y="80" width="300" height="150" rx="10" fill="#fff" stroke="#b5413b" stroke-width="2"/>
+<rect x="230" y="80" width="300" height="30" rx="10" fill="#b5413b"/>
+<rect x="230" y="100" width="300" height="10" fill="#b5413b"/>
+<text x="242" y="101" font-size="14" font-weight="700" fill="#fff">Anthropic 신뢰 이슈 (중심)</text>
+<text x="242" y="132" font-size="13" fill="#222">공식 인정: 채팅 제목 → Sift 전송</text>
+<text x="242" y="154" font-size="13" fill="#222">기간: 2024.6 ~ 2026.12 (웹·Desktop)</text>
+<text x="242" y="176" font-size="13" fill="#222">HN: Opus 5.5 라이선스 검사 884점</text>
+<text x="242" y="198" font-size="13" fill="#222">HN: Claude 대안 찾기 531점</text>
+<rect x="24" y="80" width="190" height="150" rx="10" fill="#fff" stroke="#2f6fb3" stroke-width="2"/>
+<rect x="24" y="80" width="190" height="30" rx="10" fill="#2f6fb3"/>
+<rect x="24" y="100" width="190" height="10" fill="#2f6fb3"/>
+<text x="36" y="101" font-size="14" font-weight="700" fill="#fff">모델</text>
+<text x="36" y="132" font-size="13" fill="#222">Arcee Neo-Flash 426B</text>
+<text x="36" y="154" font-size="13" fill="#222">Neo-Lite 206B (512K)</text>
+<text x="36" y="176" font-size="13" fill="#222">TRELLIS.3 (가중치 대기)</text>
+<text x="36" y="198" font-size="13" fill="#222">1월 API 종료 일정</text>
+<rect x="546" y="80" width="190" height="150" rx="10" fill="#fff" stroke="#2f8a5b" stroke-width="2"/>
+<rect x="546" y="80" width="190" height="30" rx="10" fill="#2f8a5b"/>
+<rect x="546" y="100" width="190" height="10" fill="#2f8a5b"/>
+<text x="558" y="101" font-size="14" font-weight="700" fill="#fff">코딩 에이전트·도구</text>
+<text x="558" y="132" font-size="13" fill="#222">Paddock v0.3.2</text>
+<text x="558" y="154" font-size="13" fill="#222">Firecracker for macOS</text>
+<text x="558" y="176" font-size="13" fill="#222">Zenshi v0.1.44</text>
+<text x="558" y="198" font-size="13" fill="#222">OpenHands 1.60.1</text>
+<rect x="24" y="270" width="340" height="150" rx="10" fill="#fff" stroke="#8a6d1f" stroke-width="2"/>
+<rect x="24" y="270" width="340" height="30" rx="10" fill="#8a6d1f"/>
+<rect x="24" y="290" width="340" height="10" fill="#8a6d1f"/>
+<text x="36" y="291" font-size="14" font-weight="700" fill="#fff">규제 (1/1 시행)</text>
+<text x="36" y="322" font-size="13" fill="#222">CA: ADMT 규정 준수 시작</text>
+<text x="36" y="344" font-size="13" fill="#222">CO·CT·OR·RI·WA: 컴패니언 챗봇법</text>
+<text x="36" y="366" font-size="13" fill="#222">NY RAISE Act: 72시간 사고 보고</text>
+<text x="36" y="388" font-size="13" fill="#222">IL SB 315: 프런티어 개발자 공시</text>
+<rect x="396" y="270" width="340" height="150" rx="10" fill="#fff" stroke="#7a4fb0" stroke-width="2"/>
+<rect x="396" y="270" width="340" height="30" rx="10" fill="#7a4fb0"/>
+<rect x="396" y="290" width="340" height="10" fill="#7a4fb0"/>
+<text x="408" y="291" font-size="14" font-weight="700" fill="#fff">연구·보안</text>
+<text x="408" y="322" font-size="13" fill="#222">webProgramBench: 40개 앱 모두 0/40</text>
+<text x="408" y="344" font-size="13" fill="#222">Opus 5.6 추적 구현 25/25 (실험)</text>
+<text x="408" y="366" font-size="13" fill="#222">Plaud 클라우드 침해: 녹음·요약 노출</text>
+<text x="408" y="388" font-size="13" fill="#222">Grok 소비자 약관: 입력 영구 라이선스</text>
+<line x1="214" y1="155" x2="230" y2="155" stroke="#999" stroke-width="2"/><line x1="530" y1="155" x2="546" y2="155" stroke="#999" stroke-width="2"/>
+<line x1="330" y1="230" x2="250" y2="270" stroke="#999" stroke-width="2"/><line x1="430" y1="230" x2="520" y2="270" stroke="#999" stroke-width="2"/>
+<text x="24" y="454" font-size="11" fill="#888">출처: 본문 각 항목 링크 · 직접 작성한 도식</text></svg>

@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 386" font-family="'Noto Sans KR','Apple SD Gothic Neo','Malgun Gothic',sans-serif">
+<rect width="760" height="386" fill="#fafaf8"/>
+<text x="24" y="34" font-size="19" font-weight="700" fill="#1b1b19">webProgramBench: 라이브 웹앱 40개 재구현</text>
+<text x="24" y="56" font-size="12" fill="#666">Cross-Layer 테스트 통과율 (UI·서비스·DB 3계층 동시 검증) · 완전 재구현 성공은 모두 0/40</text>
+<text x="24" y="106" font-size="14" fill="#1b1b19">GPT-6.3 Astra</text>
+<rect x="230" y="92" width="385.6" height="20" rx="4" fill="#2f6fb3"/>
+<text x="623.6" y="107" font-size="13" fill="#333">41.02% · 0/40</text>
+<text x="24" y="154" font-size="14" fill="#1b1b19">DeepSeek V4.1 Flash 1214</text>
+<rect x="230" y="140" width="252.1" height="20" rx="4" fill="#8a8a84"/>
+<text x="490.1" y="155" font-size="13" fill="#333">26.82% · 0/40</text>
+<text x="24" y="202" font-size="14" fill="#1b1b19">Gemini 4 Neon</text>
+<rect x="230" y="188" width="236.5" height="20" rx="4" fill="#8a8a84"/>
+<text x="474.5" y="203" font-size="13" fill="#333">25.16% · 0/40</text>
+<text x="24" y="250" font-size="14" fill="#1b1b19">Claude Opus 5</text>
+<rect x="230" y="236" width="217.0" height="20" rx="4" fill="#8a8a84"/>
+<text x="455.0" y="251" font-size="13" fill="#333">23.08% · 0/40</text>
+<text x="24" y="298" font-size="14" fill="#1b1b19">GPT-6.1 Sol</text>
+<rect x="230" y="284" width="180.8" height="20" rx="4" fill="#8a8a84"/>
+<text x="418.8" y="299" font-size="13" fill="#333">19.23% · 0/40</text>
+<text x="24" y="340" font-size="12" fill="#555">난이도별 평균 통과율: 쉬움 52.79% → 보통 22.40% → 어려움 10.66%</text>
+<text x="24" y="372" font-size="11" fill="#888">출처: arXiv 2612.44359, Table 3·4</text></svg>

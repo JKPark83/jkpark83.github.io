@@ -1,0 +1,508 @@
+---
+title: "요청이 아니라 프로그램을 스케줄하라 — vLLM-Router로 배우는 에이전트 인식 스케줄링"
+date: 2027-01-02T07:30:00+09:00
+draft: false
+tags: ["AI", "LLM", "추론 서빙", "에이전트", "vLLM", "vLLM-Router", "스케줄링", "KV 캐시", "prefix caching", "Progress-TTL", "AI 엔지니어링"]
+categories: ["AI 엔지니어링"]
+summary: "코딩 에이전트는 툴을 부를 때마다 수만 토큰짜리 컨텍스트를 통째로 다시 보냅니다. 그런데 일반 LLM 라우터는 이 요청들을 서로 모르는 남남으로 취급합니다. 12월 28일 vLLM 팀이 공개한 vLLM-Router의 '에이전트 인식 스케줄링'은 같은 에이전트의 턴들을 하나의 프로그램(Program)으로 묶고, 툴 호출 사이에도 KV 캐시 자리를 잠시 지켜 주는 Progress-TTL, 용량을 보고 들여보내는 입장 제어(admission control), 같은 GPU로 돌려보내는 세션 어피니티를 더했습니다. 이 글에서는 에이전트 트래픽이 왜 채팅 트래픽과 다른지부터, 설계의 핵심 네 가지, 벤치마크에서 좋아진 것과 나빠진 것, 직접 켜 볼 때의 설정과 함정까지 정리합니다."
+ShowToc: false
+cover:
+  image: "agent-aware-program-scheduling-cover.svg"
+  alt: "커버 그림. 위쪽에는 요청 하나하나가 흩어져 여러 GPU 레플리카로 가는 모습이, 아래쪽에는 같은 에이전트의 턴들이 하나의 프로그램으로 묶여 툴 호출 사이에도 KV 캐시 자리를 잠시 지키며 같은 레플리카로 돌아오는 모습이 그려져 있다"
+  caption: "라우터가 '이 요청은 어느 에이전트의 몇 번째 턴인가'를 알면 할 수 있는 일이 달라진다"
+  relative: false
+---
+
+<style>
+/* ── 에이전트 인식 스케줄링 포스트 전용 스타일 (aps- 접두사) ── */
+.aps-fig{
+  --aps-teal:#0d9488; --aps-rose:#e11d48; --aps-amber:#d97706; --aps-sky:#0284c7; --aps-violet:#7c3aed;
+  --aps-slate:#64748b; --aps-ink:#1e293b; --aps-box:#f1f5f9; --aps-line:#cbd5e1;
+  margin:2rem 0;
+}
+html[data-theme="dark"] .aps-fig{
+  --aps-teal:#2dd4bf; --aps-rose:#fb7185; --aps-amber:#fbbf24; --aps-sky:#38bdf8; --aps-violet:#a78bfa;
+  --aps-slate:#94a3b8; --aps-ink:#e2e8f0; --aps-box:#1e293b; --aps-line:#334155;
+}
+@media (prefers-color-scheme:dark){
+  html:not([data-theme]) .aps-fig{
+    --aps-teal:#2dd4bf; --aps-rose:#fb7185; --aps-amber:#fbbf24; --aps-sky:#38bdf8; --aps-violet:#a78bfa;
+    --aps-slate:#94a3b8; --aps-ink:#e2e8f0; --aps-box:#1e293b; --aps-line:#334155;
+  }
+}
+.aps-fig svg{width:100%;height:auto;display:block;margin:0 auto}
+.aps-fig text{font-family:inherit;fill:var(--aps-ink)}
+.aps-fig .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.aps-fig .dim{fill:var(--aps-slate)}
+.aps-fig figcaption{text-align:center;font-size:.86rem;opacity:.62;margin-top:.7rem;line-height:1.5}
+.aps-toc{border:1px solid var(--border);border-radius:12px;padding:1rem 1.4rem;margin:1.6rem 0 2.2rem;background:var(--entry)}
+.aps-toc-title{font-weight:700;font-size:.95rem;margin-bottom:.55rem;opacity:.92}
+.aps-toc ol{margin:0;padding-left:1.25rem}
+.aps-toc li{margin:.22rem 0;font-size:.95rem}
+.aps-toc a{text-decoration:none}
+.aps-table-wrap{overflow-x:auto;margin:1.4rem 0}
+.aps-table{width:100%;border-collapse:collapse;font-size:.92rem}
+.aps-table th,.aps-table td{border:1px solid var(--border);padding:.55rem .7rem;text-align:left;vertical-align:top}
+.aps-table th{background:var(--entry);font-weight:700}
+.aps-note{border-left:4px solid var(--primary);background:var(--entry);border-radius:0 10px 10px 0;padding:.9rem 1.2rem;margin:1.4rem 0;font-size:.95rem;line-height:1.7}
+.aps-warn{border-left:4px solid #d97706;background:var(--entry);border-radius:0 10px 10px 0;padding:.9rem 1.2rem;margin:1.4rem 0;font-size:.95rem;line-height:1.7}
+</style>
+
+<div class="aps-toc">
+  <div class="aps-toc-title">목차</div>
+  <ol>
+    <li><a href="#sec-1">도입 — 라우터는 왜 에이전트를 몰라야 했나</a></li>
+    <li><a href="#sec-2">배경 — KV 캐시, prefix caching, 라우터의 역할</a></li>
+    <li><a href="#sec-3">에이전트 트래픽은 무엇이 다른가 — 숫자로 보기</a></li>
+    <li><a href="#sec-4">핵심 아이디어: 요청 → 프로그램</a></li>
+    <li><a href="#sec-5">Progress-TTL — 툴 호출 동안 자리를 얼마나 지킬까</a></li>
+    <li><a href="#sec-6">벤치마크 — 좋아진 것과 나빠진 것</a></li>
+    <li><a href="#sec-7">실전 — 켜 보기와 TTL 직접 계산해 보기</a></li>
+    <li><a href="#sec-8">흔한 실수 · 팁</a></li>
+    <li><a href="#sec-9">마무리 (TL;DR)</a></li>
+    <li><a href="#sec-10">참고 자료</a></li>
+  </ol>
+</div>
+
+<h2 id="sec-1">1. 도입 — 라우터는 왜 에이전트를 몰라야 했나</h2>
+
+<p>코딩 에이전트 한 세션을 LLM 서버 입장에서 보면 이상한 손님입니다. 파일을 하나 읽을 때마다, grep을 한 번 돌릴 때마다 지금까지의 대화 전체를 다시 보냅니다. 40번째 턴이면 직전 턴과 거의 똑같은 수만 토큰이 또 도착합니다. 그리고 툴이 도는 몇 초 동안은 아무것도 보내지 않다가 갑자기 다시 나타납니다.</p>
+
+<p>그런데 여러 GPU 앞에 서서 요청을 나눠 주는 <strong>라우터(router)</strong>는 지금까지 이 사실을 몰랐습니다. 요청 하나가 오면 "지금 가장 한가한 GPU"나 "해시가 가리키는 GPU"로 보내고 끝입니다. 같은 에이전트의 다음 턴이 몇 초 뒤에 올 거라는 사실도, 그 턴이 이전 턴의 KV 캐시를 거의 그대로 재사용할 수 있다는 사실도 스케줄링에 반영되지 않았습니다.</p>
+
+<p>12월 28일 vLLM 팀이 <a href="https://vllm.ai/blog/2026-12-28-vllm-router-agent-aware-scheduling" target="_blank" rel="noopener">From Requests to Programs: Agent-Aware Scheduling in vLLM-Router</a>를 공개하면서 이 문제를 정면으로 다뤘습니다. 핵심 구현은 <a href="https://github.com/vllm-project/router/pull/797" target="_blank" rel="noopener">PR #797</a>로 <code>main</code>에 합쳐졌고, 다음 날 여러 AI 엔지니어링 주간 정리(<a href="https://github.com/bsnisar/blog/issues/16" target="_blank" rel="noopener">예: 12/29 트렌드 스캔</a>)가 "프로그램 인식 스케줄링"을 그날의 주요 항목으로 꼽았습니다. NVIDIA Dynamo의 <a href="https://docs.nvidia.com/dynamo/dev/agents/agent-hints" target="_blank" rel="noopener"><code>nvext.agent_hints</code></a>, 연초에 나온 <a href="https://arxiv.org/abs/2602.13692" target="_blank" rel="noopener">ThunderAgent 논문</a>까지 포함하면, 서빙 계층이 "요청"이 아니라 "에이전트 작업"을 단위로 보기 시작했다는 흐름이 분명해졌습니다.</p>
+
+<p>이 글에서는 왜 그런 전환이 필요한지, vLLM-Router가 무엇을 바꿨는지, 그리고 직접 에이전트 모델을 서빙한다면 어떻게 켜고 무엇을 측정해야 하는지까지 차근차근 살펴봅니다.</p>
+
+<h2 id="sec-2">2. 배경 — KV 캐시, prefix caching, 라우터의 역할</h2>
+
+<p>따라오는 데 필요한 용어 네 가지만 정리하겠습니다.</p>
+
+<p><strong>KV 캐시(KV cache).</strong> 트랜스포머는 다음 토큰을 만들 때 앞선 모든 토큰의 key·value 벡터를 봅니다. 이걸 매번 다시 계산하지 않으려고 GPU 메모리에 쌓아 둔 것이 KV 캐시입니다. 컨텍스트가 길수록 차지하는 메모리도 커집니다.</p>
+
+<p><strong>prefill과 decode.</strong> 입력 프롬프트 전체를 한 번에 처리해 KV 캐시를 만드는 단계가 prefill, 그 뒤로 토큰을 하나씩 생성하는 단계가 decode입니다. 첫 토큰이 나오기까지 걸리는 시간(TTFT, time to first token)은 주로 prefill이, 토큰 사이 간격(TPOT, time per output token)은 decode가 좌우합니다.</p>
+
+<p><strong>prefix caching.</strong> 새 요청의 앞부분이 이전 요청과 같으면 그 부분의 KV 캐시를 재사용하는 기법입니다. 에이전트처럼 매 턴 같은 대화를 다시 보내는 워크로드에서는 prefill 대부분을 건너뛸 수 있습니다. 단, <strong>그 캐시가 남아 있는 GPU로 요청이 가야</strong> 합니다. KV 캐시는 만든 GPU에만 있기 때문입니다.</p>
+
+<p><strong>라우터.</strong> vLLM 엔진을 여러 개(레플리카, 또는 데이터 병렬 rank) 띄우면 그 앞에서 어느 엔진으로 보낼지 정하는 계층이 필요합니다. <a href="https://github.com/vllm-project/router" target="_blank" rel="noopener">vLLM-Router</a>가 이 역할을 합니다. 기존 정책으로는 라운드 로빈, 세션 ID 기반 consistent hashing, 캐시 적중을 고려하는 <code>cache_aware</code>·<code>kv_aware</code> 등이 있습니다.</p>
+
+<div class="aps-note">
+<strong>비유로 정리하면.</strong> GPU는 식당 테이블이고 KV 캐시는 테이블 위에 펼쳐 둔 손님의 서류 더미입니다. 에이전트 손님은 "잠깐 전화 좀 하고 올게요(툴 호출)" 하고 자리를 비웠다가 돌아옵니다. 요청 단위 라우터는 손님이 일어나는 순간 서류를 치우고 테이블을 다음 손님에게 줍니다. 돌아온 손님은 다른 테이블에서 서류를 처음부터 다시 펼쳐야 합니다(prefill 재계산). 반대로 모든 손님에게 자리를 무한정 맡아 주면 식당이 꽉 막힙니다. 에이전트 인식 스케줄링은 "이 손님은 보통 몇 초 만에 돌아오는가"를 보고 자리를 얼마나 맡아 줄지 정하는 지배인입니다.
+</div>
+
+<h2 id="sec-3">3. 에이전트 트래픽은 무엇이 다른가 — 숫자로 보기</h2>
+
+<p>vLLM 팀은 SemiAnalysis가 공개한 실제 코딩 에이전트 트레이스(<a href="https://huggingface.co/datasets/semianalysisai/cc-traces-weka-062126-256k" target="_blank" rel="noopener">AgentX 256k</a>)를 분석해 네 가지 특징을 꼽았습니다.</p>
+
+<div class="aps-table-wrap">
+<table class="aps-table">
+  <thead><tr><th>특징</th><th>관측값 (vLLM 블로그)</th><th>스케줄링에 주는 의미</th></tr></thead>
+  <tbody>
+    <tr><td>긴 prefix 반복</td><td>한 세션의 40번째 턴 입력 중 <strong>98.6%</strong>가 직전 턴의 prefix와 같음</td><td>같은 GPU로만 가면 prefill을 거의 건너뛸 수 있음. 라우터에서 매번 다시 토큰화하는 것도 CPU 병목이 됨</td></tr>
+    <tr><td>간헐적 수요</td><td>턴 사이 간격 28,051개 중 <strong>79.3%</strong>가 10초 이하. 1분 넘는 간격은 개수로 12.3%지만 전체 대기 시간의 <strong>89.2%</strong></td><td>대부분은 금방 돌아오지만, 가끔 오래 안 오는 손님이 시간을 거의 다 잡아먹음 → "얼마나 기다려 줄지"가 핵심 결정</td></tr>
+    <tr><td>배치 선택의 상충</td><td>가장 한가한 레플리카 ≠ 가장 빨리 첫 토큰을 내는 레플리카</td><td>부하만 보면 재계산 비용을, 캐시만 보면 과부하를 놓침</td></tr>
+    <tr><td>KV 지역성</td><td>시뮬레이션에서 세션당 레플리카 1개로 고정하면 입력 토큰의 3.1%만 로컬 prefix 밖, 4개를 돌아가며 쓰면 <strong>11.2%</strong></td><td>세션을 옮길수록 재계산이 늘어남</td></tr>
+  </tbody>
+</table>
+</div>
+
+<p>여기서 두 번째 줄이 가장 중요합니다. 툴 호출 간격은 "대부분 짧고, 일부는 아주 긴" 꼬리가 두꺼운 분포입니다. 모든 세션에 자리를 똑같이 맡아 주면 긴 꼬리 손님 때문에 낭비가 크고, 아예 안 맡아 주면 금방 돌아오는 80% 손님이 매번 손해를 봅니다. 이 딜레마를 푸는 게 뒤에서 볼 Progress-TTL입니다.</p>
+
+<h2 id="sec-4">4. 핵심 아이디어: 요청 → 프로그램</h2>
+
+<p>vLLM-Router의 해법은 이름 그대로 "요청 대신 프로그램(Program)"을 스케줄링 단위로 삼는 것입니다. 프로그램은 한 에이전트가 여러 턴에 걸쳐 보내는 요청 묶음입니다. 구성 요소는 크게 네 가지입니다.</p>
+
+<figure class="aps-fig" role="img" aria-label="두 줄 비교 그림. 위 줄은 요청 단위 라우팅으로, 한 에이전트의 턴 1부터 4가 각각 GPU 0, 2, 1, 0으로 흩어져 턴마다 KV 캐시를 다시 계산한다. 아래 줄은 프로그램 단위 스케줄링으로, 같은 program_id를 가진 턴들이 입장 제어를 거쳐 GPU 1에 고정되고 툴 호출 사이 짧은 간격에는 TTL 동안 자리가 유지되며, 긴 간격 뒤에는 pause 후 다시 GPU 1을 먼저 시도한다">
+<svg viewBox="0 0 820 430" xmlns="http://www.w3.org/2000/svg">
+  <text x="20" y="30" font-size="16" font-weight="700" style="fill:var(--aps-rose)">요청 단위 라우팅 — 턴마다 따로 배치</text>
+  <g font-size="13">
+    <rect x="20" y="48" width="90" height="34" rx="6" style="fill:var(--aps-rose)" opacity="0.85"/>
+    <text x="65" y="70" text-anchor="middle" style="fill:#fff">턴 1</text>
+    <rect x="200" y="48" width="90" height="34" rx="6" style="fill:var(--aps-rose)" opacity="0.85"/>
+    <text x="245" y="70" text-anchor="middle" style="fill:#fff">턴 2</text>
+    <rect x="380" y="48" width="90" height="34" rx="6" style="fill:var(--aps-rose)" opacity="0.85"/>
+    <text x="425" y="70" text-anchor="middle" style="fill:#fff">턴 3</text>
+    <rect x="560" y="48" width="90" height="34" rx="6" style="fill:var(--aps-rose)" opacity="0.85"/>
+    <text x="605" y="70" text-anchor="middle" style="fill:#fff">턴 4</text>
+    <text x="155" y="70" text-anchor="middle" class="dim">툴</text>
+    <text x="335" y="70" text-anchor="middle" class="dim">툴</text>
+    <text x="515" y="70" text-anchor="middle" class="dim">툴 (길게)</text>
+    <text x="65" y="104" text-anchor="middle" class="mono">→ GPU 0</text>
+    <text x="245" y="104" text-anchor="middle" class="mono">→ GPU 2</text>
+    <text x="425" y="104" text-anchor="middle" class="mono">→ GPU 1</text>
+    <text x="605" y="104" text-anchor="middle" class="mono">→ GPU 0</text>
+    <text x="245" y="126" text-anchor="middle" style="fill:var(--aps-rose)">prefill 재계산</text>
+    <text x="425" y="126" text-anchor="middle" style="fill:var(--aps-rose)">prefill 재계산</text>
+    <text x="605" y="126" text-anchor="middle" style="fill:var(--aps-rose)">캐시가 이미 밀려남</text>
+  </g>
+
+  <line x1="20" y1="150" x2="800" y2="150" style="stroke:var(--aps-line)" stroke-dasharray="5 5"/>
+
+  <text x="20" y="182" font-size="16" font-weight="700" style="fill:var(--aps-teal)">프로그램 단위 스케줄링 — program_id로 묶어 관리</text>
+  <g font-size="13">
+    <rect x="20" y="200" width="160" height="34" rx="6" style="fill:var(--aps-box);stroke:var(--aps-violet)" stroke-width="2"/>
+    <text x="100" y="222" text-anchor="middle">① 입장 제어 (용량 확인)</text>
+
+    <rect x="200" y="200" width="90" height="34" rx="6" style="fill:var(--aps-teal)" opacity="0.9"/>
+    <text x="245" y="222" text-anchor="middle" style="fill:#fff">턴 1</text>
+    <rect x="300" y="206" width="70" height="22" rx="4" fill="none" style="stroke:var(--aps-amber)" stroke-width="2" stroke-dasharray="4 3"/>
+    <text x="335" y="221" text-anchor="middle" font-size="11" style="fill:var(--aps-amber)">TTL 유지</text>
+    <rect x="380" y="200" width="90" height="34" rx="6" style="fill:var(--aps-teal)" opacity="0.9"/>
+    <text x="425" y="222" text-anchor="middle" style="fill:#fff">턴 2·3</text>
+    <rect x="480" y="206" width="70" height="22" rx="4" style="fill:var(--aps-box);stroke:var(--aps-slate)"/>
+    <text x="515" y="221" text-anchor="middle" font-size="11" class="dim">pause</text>
+    <rect x="560" y="200" width="90" height="34" rx="6" style="fill:var(--aps-teal)" opacity="0.9"/>
+    <text x="605" y="222" text-anchor="middle" style="fill:#fff">턴 4 (resume)</text>
+    <rect x="670" y="200" width="130" height="34" rx="6" style="fill:var(--aps-box);stroke:var(--aps-violet)" stroke-width="2"/>
+    <text x="735" y="222" text-anchor="middle">종료 신호 → 정리</text>
+
+    <path d="M245 240 L395 300" style="stroke:var(--aps-teal)" stroke-width="2" fill="none"/>
+    <path d="M425 240 L410 300" style="stroke:var(--aps-teal)" stroke-width="2" fill="none"/>
+    <path d="M605 240 L430 300" style="stroke:var(--aps-teal)" stroke-width="2" fill="none" stroke-dasharray="6 4"/>
+    <rect x="330" y="300" width="160" height="40" rx="8" style="fill:var(--aps-box);stroke:var(--aps-teal)" stroke-width="2"/>
+    <text x="410" y="325" text-anchor="middle" class="mono">GPU 1 (바인딩)</text>
+    <text x="620" y="290" font-size="12" class="dim">② 어피니티: 원래 GPU를 먼저 시도</text>
+    <text x="620" y="308" font-size="12" class="dim">(떠났으면 다른 곳으로)</text>
+    <text x="20" y="290" font-size="12" class="dim">③ KV 인식 배치: 캐시 적중 + 남은</text>
+    <text x="20" y="308" font-size="12" class="dim">prefill 작업량으로 점수 계산</text>
+  </g>
+  <text x="410" y="385" font-size="13" text-anchor="middle" class="dim">짧은 툴 간격 = TTL 동안 입장 자격 유지(continue) · 긴 간격 = 자격 반납(pause) 후 재입장(resume)</text>
+  <text x="410" y="408" font-size="13" text-anchor="middle" class="dim">바인딩은 KV를 메모리에 '고정'하지 않는다 — 실제 eviction은 여전히 엔진이 결정</text>
+</svg>
+<figcaption>그림 1. 같은 에이전트의 네 턴을 요청 단위로 흩어 보내면 턴마다 prefill을 다시 합니다. 프로그램 단위로 묶으면 입장 제어 → 어피니티 → TTL 기반 continue/pause/resume 흐름으로 관리됩니다. (vLLM 블로그 설명을 바탕으로 재구성)</figcaption>
+</figure>
+
+<h3>① Program ID — 라우터가 "누구의 몇 번째 턴"인지 알게 하기</h3>
+
+<p>가장 기본은 식별자입니다. 클라이언트가 요청 본문의 <code>vllm_xargs.agentic_context.program_id</code>에 값을 넣으면 라우터가 같은 ID의 요청들을 한 프로그램으로 묶습니다. HTTP 헤더가 아니라 <strong>JSON 본문</strong>이라는 점에 주의하세요. 메인 에이전트와 서브에이전트는 서로 다른 Program ID를 쓰고, <code>parent_program_id</code>·<code>root_program_id</code>로 트리 관계를 표현할 수 있습니다.</p>
+
+<h3>② 입장 제어(admission control) — 자리가 있을 때만 들여보내기</h3>
+
+<p>새 프로그램이 오면 스케줄러가 입력 길이와 예상 출력 길이로 필요한 KV 용량을 추정하고, 자리가 없는 rank는 후보에서 뺍니다. 최근 턴들을 보고 "앞으로 몇 턴 더, 턴마다 몇 토큰씩 늘어날지"도 추정해 여유분(growth headroom)을 따집니다. 자리가 없으면 요청을 엔진에 밀어 넣지 않고 라우터 쪽 대기열에 붙잡아 둡니다. 엔진 안에서 KV가 꽉 차 서로의 캐시를 밀어내는(thrashing) 상황을 막으려는 장치입니다. 굶주림(starvation)을 막기 위해 너무 오래 기다린 요청은 우선순위를 올려 줍니다.</p>
+
+<h3>③ KV 인식 배치와 세션 어피니티</h3>
+
+<p>워커(엔진)는 KV 블록을 저장·축출할 때마다 ZeroMQ로 이벤트를 보내고, 라우터는 이걸로 rank별 prefix 색인을 거의 실시간으로 유지합니다. 새 턴이 오면 "캐시에 없는 토큰 수 + 그 rank에 밀려 있는 prefill 작업량"에 예상 동시 요청 수를 곱한 점수가 가장 낮은 곳을 고릅니다. 한번 배치된 프로그램은 그 rank에 <strong>바인딩</strong>되어, 다음 턴도 먼저 그곳을 시도합니다.</p>
+
+<h3>④ 토큰화 캐시 — 의외의 병목 제거</h3>
+
+<p>gRPC 워커를 쓰면 라우터가 채팅 템플릿 렌더링과 토큰화를 직접 하고 토큰 ID를 엔진에 넘깁니다. 98%가 같은 수만 토큰을 매 턴 다시 토큰화하는 건 낭비이므로, 완전히 같은 입력은 L0 캐시에서, 앞부분이 같은 입력은 L1 캐시에서 재사용하고 새로 붙은 부분만 인코딩합니다. 목(mock) 워커 실험에서 라우터 전처리 중앙값이 58–70ms에서 3.2–3.5ms로 줄었다고 합니다.</p>
+
+<h2 id="sec-5">5. Progress-TTL — 툴 호출 동안 자리를 얼마나 지킬까</h2>
+
+<p>이제 핵심 질문입니다. 에이전트가 툴을 부르러 나간 동안 그 프로그램의 자리(논리적 KV 용량)를 얼마나 맡아 둘까요? 너무 짧으면 금방 돌아온 에이전트가 자리를 잃고, 너무 길면 안 돌아오는 에이전트 때문에 다른 프로그램이 못 들어옵니다.</p>
+
+<p>vLLM-Router의 <strong>Progress-TTL</strong>은 이 값을 고정하지 않고 데이터로 정합니다. 블로그 설명을 풀어 쓰면 이렇습니다.</p>
+
+<ol>
+  <li>턴이 끝날 때마다 그 rank에서 최근 관측한 턴 사이 간격들에 <strong>로그정규분포(log-normal)</strong>를 맞춥니다. 꼬리가 긴 양수 분포를 흉내 내기 좋은 분포입니다.</li>
+  <li>후보 TTL 값마다 "만료 전에 다음 턴이 올 확률 × 재계산 시간"에서 "평균 유지 시간"을 뺀 <strong>기대 순이익</strong>을 계산합니다.</li>
+  <li>순이익이 가장 큰 TTL을 고르되, 상한은 <code>max_acting_ttl_seconds</code>(기본 10초)입니다. 관측 이력이 부족하면 TTL을 0으로 두고 바로 pause합니다.</li>
+</ol>
+
+<figure class="aps-fig" role="img" aria-label="프로그램 상태 흐름도. 새 프로그램이 입장 대기열에서 용량 확인을 통과하면 active 상태가 되어 턴을 처리한다. 턴이 끝나면 로그정규분포로 고른 TTL 동안 retain 상태로 자리를 유지한다. TTL 안에 다음 턴이 오면 continue로 active로 돌아가고, TTL이 만료되면 pause되어 논리적 용량을 반납한다. pause된 프로그램의 다음 턴이 오면 resume으로 다시 입장을 신청하며 이전 rank를 먼저 시도한다. 종료 신호가 오면 complete로 상태를 정리하고, 종료 신호 없이 오래 pause되면 회수된다">
+<svg viewBox="0 0 820 360" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <marker id="aps-ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" style="fill:var(--aps-slate)"/>
+    </marker>
+  </defs>
+  <g font-size="14">
+    <rect x="20" y="140" width="130" height="56" rx="10" style="fill:var(--aps-box);stroke:var(--aps-violet)" stroke-width="2"/>
+    <text x="85" y="164" text-anchor="middle" font-weight="700">입장 대기</text>
+    <text x="85" y="184" text-anchor="middle" font-size="12" class="dim">용량·여유분 확인</text>
+
+    <rect x="220" y="140" width="130" height="56" rx="10" style="fill:var(--aps-box);stroke:var(--aps-teal)" stroke-width="2"/>
+    <text x="285" y="164" text-anchor="middle" font-weight="700" style="fill:var(--aps-teal)">active</text>
+    <text x="285" y="184" text-anchor="middle" font-size="12" class="dim">턴 처리 중</text>
+
+    <rect x="430" y="140" width="150" height="56" rx="10" style="fill:var(--aps-box);stroke:var(--aps-amber)" stroke-width="2"/>
+    <text x="505" y="164" text-anchor="middle" font-weight="700" style="fill:var(--aps-amber)">retain (TTL)</text>
+    <text x="505" y="184" text-anchor="middle" font-size="12" class="dim">툴 도는 동안 자리 유지</text>
+
+    <rect x="660" y="140" width="140" height="56" rx="10" style="fill:var(--aps-box);stroke:var(--aps-slate)" stroke-width="2"/>
+    <text x="730" y="164" text-anchor="middle" font-weight="700">pause</text>
+    <text x="730" y="184" text-anchor="middle" font-size="12" class="dim">논리 용량 반납</text>
+
+    <rect x="430" y="280" width="150" height="50" rx="10" style="fill:var(--aps-box);stroke:var(--aps-rose)" stroke-width="2"/>
+    <text x="505" y="302" text-anchor="middle" font-weight="700" style="fill:var(--aps-rose)">complete</text>
+    <text x="505" y="320" text-anchor="middle" font-size="12" class="dim">종료 신호 → 상태 정리</text>
+
+    <path d="M150 168 L216 168" style="stroke:var(--aps-slate)" stroke-width="2" marker-end="url(#aps-ar)"/>
+    <text x="183" y="158" text-anchor="middle" font-size="12">admit</text>
+
+    <path d="M350 168 L426 168" style="stroke:var(--aps-slate)" stroke-width="2" marker-end="url(#aps-ar)"/>
+    <text x="388" y="158" text-anchor="middle" font-size="12">턴 종료</text>
+
+    <path d="M505 136 C505 80 285 80 285 136" style="stroke:var(--aps-teal)" stroke-width="2" fill="none" marker-end="url(#aps-ar)"/>
+    <text x="395" y="78" text-anchor="middle" font-size="12" style="fill:var(--aps-teal)">continue — TTL 안에 다음 턴 도착</text>
+
+    <path d="M580 168 L656 168" style="stroke:var(--aps-slate)" stroke-width="2" marker-end="url(#aps-ar)"/>
+    <text x="618" y="158" text-anchor="middle" font-size="12">만료</text>
+
+    <path d="M730 200 C730 250 85 250 85 200" style="stroke:var(--aps-violet)" stroke-width="2" fill="none" marker-end="url(#aps-ar)" stroke-dasharray="6 4"/>
+    <text x="190" y="270" text-anchor="middle" font-size="12" style="fill:var(--aps-violet)">resume — 다시 입장 신청, 이전 rank 먼저 시도</text>
+
+    <path d="M330 200 L440 280" style="stroke:var(--aps-rose)" stroke-width="2" fill="none" marker-end="url(#aps-ar)"/>
+  </g>
+  <g font-size="12">
+    <text x="20" y="28" font-weight="700" font-size="15">TTL은 어떻게 정하나</text>
+    <text x="20" y="50" class="mono dim">TTL* = argmax_T [ P(다음 턴 ≤ T) × 재계산 시간 − 평균 유지 시간 ],  T ≤ 10s</text>
+  </g>
+</svg>
+<figcaption>그림 2. 프로그램의 생명주기. TTL 안에 돌아오면 입장 자격을 그대로 이어 가고(continue), 만료되면 반납했다가(pause) 다시 신청합니다(resume). 종료 신호 없이 오래 pause된 기록은 회수됩니다. (vLLM 블로그와 program-scheduling 문서 기준)</figcaption>
+</figure>
+
+<p>여기서 꼭 짚어야 할 경계가 있습니다. Progress-TTL이 지키는 건 <strong>라우터 장부의 논리적 용량</strong>입니다. 실제 GPU 메모리의 KV 블록을 언제 지울지(eviction)는 여전히 vLLM 엔진이 정합니다. 문서는 "Progress-TTL은 입장을 통제해 KV를 <em>간접적으로</em> 보호한다"고 명시합니다. 즉 TTL 동안 다른 프로그램이 새로 들어와 메모리를 밀어내지 못하게 막을 뿐, 블록을 메모리에 못 박아 두는 건 아닙니다.</p>
+
+<h2 id="sec-6">6. 벤치마크 — 좋아진 것과 나빠진 것</h2>
+
+<p>vLLM 팀은 AgentX 전체 트레이스(393개 세션, 모델 요청 98,827개)를 원래 턴 순서대로 재생했습니다. 모델은 DeepSeek-V4.1-Flash, 엔진은 vLLM 0.32.0, 하드웨어는 H20-3e 서버 2대(각 GPU 8장)와 Ascend 910C입니다. 비교 대상은 이전 릴리스인 vLLM-Router 0.1.15(consistent hashing), NVIDIA Dynamo v1.7.0, SMG v1.15.0입니다.</p>
+
+<figure class="aps-fig" role="img" aria-label="막대 비교 차트. H20-3e 코로케이티드, 동시 128 세션 조건에서 vLLM-Router 0.1.15 대비 실험 빌드의 평균 TTFT는 21.23초에서 15.65초로 26% 줄었고, 평균 종단 시간은 70.68초에서 69.47초로 1.7% 줄었으며, 처리량은 초당 1,851.55에서 1,854.10 토큰으로 사실상 같았고, 평균 TPOT는 57.86밀리초에서 65.31밀리초로 늘어 나빠졌다">
+<svg viewBox="0 0 820 390" xmlns="http://www.w3.org/2000/svg">
+  <text x="20" y="28" font-size="15" font-weight="700">H20-3e · 코로케이티드 · 동시 128 세션 (AgentX Full 재생)</text>
+  <g font-size="12">
+    <rect x="470" y="14" width="14" height="14" style="fill:var(--aps-slate)"/>
+    <text x="490" y="26">vLLM-Router 0.1.15</text>
+    <rect x="630" y="14" width="14" height="14" style="fill:var(--aps-teal)"/>
+    <text x="650" y="26">프로그램 스케줄링</text>
+  </g>
+  <g font-size="13">
+    <!-- TTFT -->
+    <text x="20" y="72" font-weight="700">평균 TTFT ↓</text>
+    <rect x="190" y="56" width="300" height="18" rx="3" style="fill:var(--aps-slate)"/>
+    <text x="498" y="70">21.23 s</text>
+    <rect x="190" y="78" width="221" height="18" rx="3" style="fill:var(--aps-teal)"/>
+    <text x="419" y="92" style="fill:var(--aps-teal)" font-weight="700">15.65 s (−26.3%)</text>
+
+    <!-- E2E -->
+    <text x="20" y="142" font-weight="700">평균 종단 시간 ↓</text>
+    <rect x="190" y="126" width="300" height="18" rx="3" style="fill:var(--aps-slate)"/>
+    <text x="498" y="140">70.68 s</text>
+    <rect x="190" y="148" width="295" height="18" rx="3" style="fill:var(--aps-teal)"/>
+    <text x="493" y="162" style="fill:var(--aps-teal)" font-weight="700">69.47 s (−1.7%)</text>
+
+    <!-- Throughput -->
+    <text x="20" y="212" font-weight="700">처리량 ↑</text>
+    <rect x="190" y="196" width="300" height="18" rx="3" style="fill:var(--aps-slate)"/>
+    <text x="498" y="210">1,851.55 tok/s</text>
+    <rect x="190" y="218" width="300" height="18" rx="3" style="fill:var(--aps-teal)"/>
+    <text x="498" y="232" style="fill:var(--aps-teal)" font-weight="700">1,854.10 tok/s (+0.1%)</text>
+
+    <!-- TPOT -->
+    <text x="20" y="282" font-weight="700">평균 TPOT ↓</text>
+    <rect x="190" y="266" width="266" height="18" rx="3" style="fill:var(--aps-slate)"/>
+    <text x="464" y="280">57.86 ms</text>
+    <rect x="190" y="288" width="300" height="18" rx="3" style="fill:var(--aps-rose)"/>
+    <text x="498" y="302" style="fill:var(--aps-rose)" font-weight="700">65.31 ms (나빠짐, 4개 시스템 중 최고)</text>
+  </g>
+  <text x="20" y="334" font-size="12" class="dim">막대 길이는 지표별로 큰 값을 기준으로 맞춘 상대 길이입니다. 각 점은 1회 재생 결과입니다.</text>
+  <text x="20" y="352" font-size="12" class="dim">두 시스템은 프로토콜·토큰화 캐시·정책이 함께 달라 단일 기능의 효과로 분리할 수 없습니다.</text>
+  <text x="20" y="372" font-size="12" class="dim">출처: vLLM Blog, "From Requests to Programs" (2026-12-28)</text>
+</svg>
+<figcaption>그림 3. 헤드라인 조건의 결과. 첫 토큰은 확실히 빨라졌지만, 전체 작업 시간과 처리량은 거의 그대로이고 decode 간격(TPOT)은 오히려 늘었습니다.</figcaption>
+</figure>
+
+<p>이 그림이 이 글에서 가장 중요한 교훈입니다. <strong>TTFT가 26% 줄었는데 종단 시간은 1.7%밖에 안 줄었습니다.</strong> 엔진 대기열 시간은 19.58초에서 8.52초로 줄었지만 그 대신 라우터 입장 대기 5.63초가 새로 생겼고, 한 번에 들여보내는 프로그램이 달라지면서 decode가 느려졌습니다. 두 구성 모두 prefix 적중률은 약 95%로 비슷했습니다. 적중률을 올려서가 아니라 <strong>대기를 어디서 하느냐</strong>를 바꿔 얻은 효과에 가깝습니다.</p>
+
+<p>조건이 바뀌면 그림도 달라집니다.</p>
+
+<div class="aps-table-wrap">
+<table class="aps-table">
+  <thead><tr><th>조건</th><th>결과 (0.1.15 대비)</th></tr></thead>
+  <tbody>
+    <tr><td>H20-3e 코로케이티드, 동시 64</td><td>처리량 1,788.05 tok/s (+5.51%) — 0.1.15 대비 가장 큰 향상</td></tr>
+    <tr><td>Ascend 910C 코로케이티드, 동시 64</td><td>처리량 994.85 vs 792.93 tok/s (+25.47%), 평균 종단 시간 38.31 vs 52.09초 (−26.45%)</td></tr>
+    <tr><td>H20-3e PD 분리, 동시 128</td><td>평균 종단 시간 56.20초 (−8.86%), prefill 대기열 불균형 68.1% 감소. 단 동시 8–64에서는 TPOT 7.8–9.6% 증가, P99 종단 시간은 세 비교군보다 높음</td></tr>
+    <tr><td>낮은 동시성 (H20-3e 동시 8·32·64)</td><td>평균 TTFT는 SMG가 가장 낮음 — 혼잡하지 않으면 입장 제어의 이점이 작음</td></tr>
+  </tbody>
+</table>
+</div>
+
+<p>저자들도 한계를 분명히 적었습니다. 동시성 수준마다 재생은 1회뿐이고, 비교 시스템들은 프로토콜·토큰화 캐시·정책이 한꺼번에 달라 어떤 기능이 효과를 냈는지 분리할 수 없습니다. "우리 서비스에 켜면 25% 빨라진다"로 읽으면 안 되고, "혼잡한 에이전트 워크로드에서 대기를 똑똑하게 배치하면 꽤 의미 있는 차이가 날 수 있다"로 읽는 게 맞습니다.</p>
+
+<h2 id="sec-7">7. 실전 — 켜 보기와 TTL 직접 계산해 보기</h2>
+
+<h3>7-1. 라우터 켜기</h3>
+
+<p><a href="https://github.com/vllm-project/router/blob/main/docs/program_scheduling/program-scheduling.md" target="_blank" rel="noopener">program-scheduling 문서</a> 기준으로 기본값 그대로 켜는 가장 단순한 형태는 이렇습니다.</p>
+
+{{< highlight bash >}}
+# 기본값으로 프로그램 스케줄링 켜기 (플래그가 없으면 기능 자체가 꺼짐)
+vllm-router \
+  --worker-urls http://worker-0:8000 http://worker-1:8000 \
+  --enable-program-scheduling
+
+# 상태 확인: rank 수와 관측값이 '신선한지(fresh)' 먼저 봅니다
+curl -fsS http://127.0.0.1:3001/scheduling/diagnostics | python -m json.tool
+{{< /highlight >}}
+
+<p>운영 환경에서는 <code>--program-scheduling-config-json</code>으로 설정을 넘깁니다. 문서가 권장하는 핵심 값 몇 개만 추리면 다음과 같습니다.</p>
+
+{{< highlight json >}}
+{
+  "global_queue": true,
+  "token_capacity_per_dp_rank": 131072,
+  "capacity_first_binding": true,
+  "binding_strategy": "kv_aware",
+  "max_acting_ttl_seconds": 10.0,
+  "metrics_base_urls": {
+    "grpc://worker-0:9000": "http://worker-0:8000"
+  }
+}
+{{< /highlight >}}
+
+<ul>
+  <li><code>global_queue</code>: 기본값은 <code>false</code>지만 문서는 <code>true</code>를 권장합니다. pause된 프로그램이 원래 rank를 먼저 시도하되, 용량 조건을 만족하면 다른 rank로도 갈 수 있습니다.</li>
+  <li><code>token_capacity_per_dp_rank</code>: <strong>데이터 병렬 rank 하나</strong>의 논리 KV 토큰 용량입니다. 비워 두면(<code>null</code>) 토큰 기반 입장 제어 대신 프로그램 개수 제한(<code>max_active_programs_per_target</code>, 기본 64)만 씁니다.</li>
+  <li><code>capacity_first_binding</code>과 <code>binding_strategy: "kv_aware"</code>는 반드시 함께 켜야 하고, gRPC 워커가 필요합니다.</li>
+  <li><code>metrics_base_urls</code>: gRPC 타깃은 이 매핑이 없으면 용량 관측값이 계속 "없음"으로 남습니다.</li>
+</ul>
+
+<h3>7-2. 에이전트 쪽에서 Program ID 보내기</h3>
+
+<p>기본 설정에서는 <strong>요청 본문에 <code>vllm_xargs.agentic_context</code>가 있는 요청만</strong> 프로그램 스케줄링을 탑니다. OpenAI 호환 클라이언트라면 <code>extra_body</code>로 넣으면 됩니다.</p>
+
+{{< highlight python >}}
+from openai import OpenAI
+
+client = OpenAI(base_url="http://router:3001/v1", api_key="EMPTY")
+
+def call_model(messages, task_id: str, agent_id: str, step: int, parent: str | None = None):
+    ctx = {
+        "program_id": f"{task_id}:{agent_id}",   # 같은 에이전트의 모든 턴에서 '안정적으로' 같은 값
+        "task_id": task_id,
+        "agent_id": agent_id,
+        "step_id": step,
+        "expected_output_length": 2048,          # 없으면 기본 여유분(decode_buffer_tokens=100)만 잡음
+    }
+    if parent:                                   # 서브에이전트는 별도 program_id + 부모 연결
+        ctx["parent_program_id"] = parent
+        ctx["agent_role"] = "subagent"
+    return client.chat.completions.create(
+        model="deepseek-v4.1-flash",
+        messages=messages,
+        extra_body={"vllm_xargs": {"agentic_context": ctx}},  # 헤더가 아니라 본문!
+    )
+{{< /highlight >}}
+
+<p>Claude Code(<code>x-claude-code-session-id</code> 등)나 Codex·OpenCode(<code>session-id</code>·<code>thread-id</code>)처럼 이미 세션 헤더를 보내는 하네스라면, 라우터 설정에서 <code>program_scheduling_enable_key</code>를 <code>auto</code>로 바꿔 헤더도 인식하게 할 수 있습니다. 기본값이 엄격한 이유는 프로그램 스케줄링이 요청을 붙잡아 두고 입장 순서를 바꾸기 때문에, 명시적으로 참여한 요청에만 적용하려는 것입니다.</p>
+
+<h3>7-3. Progress-TTL을 장난감으로 재현해 보기</h3>
+
+<p>"분포를 맞추고 기대 순이익이 최대인 TTL을 고른다"는 말이 감이 잘 안 오면 직접 돌려 보는 게 제일 빠릅니다. 아래는 블로그 설명을 <strong>단순화한 장난감 구현</strong>입니다. 실제 라우터는 prefill·decode 비용 모델, 배치 이득, 용량 여유분까지 함께 따지므로 값이 다릅니다. 표준 라이브러리만 씁니다.</p>
+
+{{< highlight python >}}
+import math, random
+
+def lognorm_cdf(x, mu, sigma):
+    if x <= 0:
+        return 0.0
+    return 0.5 * (1 + math.erf((math.log(x) - mu) / (sigma * math.sqrt(2))))
+
+def fit_lognormal(gaps):
+    logs = [math.log(g) for g in gaps]
+    mu = sum(logs) / len(logs)
+    sigma = math.sqrt(sum((v - mu) ** 2 for v in logs) / len(logs))
+    return mu, sigma
+
+def expected_hold(T, mu, sigma, n=20000, seed=0):
+    # E[min(gap, T)] : 다음 턴이 오든 안 오든, 자리를 실제로 붙잡고 있는 평균 시간
+    rng = random.Random(seed)
+    return sum(min(rng.lognormvariate(mu, sigma), T) for _ in range(n)) / n
+
+def choose_ttl(gaps, recompute_s, hold_weight, max_ttl=10.0, step=0.5):
+    mu, sigma = fit_lognormal(gaps)
+    best_t, best_net = 0.0, 0.0          # TTL 0 = 바로 pause (기준점)
+    t = step
+    while t <= max_ttl + 1e-9:
+        gain = lognorm_cdf(t, mu, sigma) * recompute_s   # 제때 돌아오면 아끼는 재계산 시간
+        cost = hold_weight * expected_hold(t, mu, sigma)   # 그동안 남이 못 쓰는 자리의 비용
+        if gain - cost > best_net:
+            best_t, best_net = t, gain - cost
+        t += step
+    return best_t, round(best_net, 2)
+
+# 짧은 툴 호출(파일 읽기·grep) 위주의 세션
+short_gaps = [0.8, 1.2, 2.5, 0.6, 3.1, 1.9, 4.2, 1.1, 2.2, 7.5]
+# 테스트 실행·빌드처럼 긴 툴 호출이 섞인 세션
+long_gaps = [35, 48, 2.0, 90, 41, 120, 3.5, 66, 75, 52]
+
+for name, gaps in [("short", short_gaps), ("long", long_gaps)]:
+    for recompute in (0.5, 2.0, 6.0):
+        ttl, net = choose_ttl(gaps, recompute_s=recompute, hold_weight=0.5)
+        print(f"{name:5s} recompute={recompute:.1f}s -> TTL={ttl:.1f}s (net={net})")
+{{< /highlight >}}
+
+<p>실행 결과는 다음과 같습니다.</p>
+
+{{< highlight text >}}
+short recompute=0.5s -> TTL=0.0s (net=0.0)
+short recompute=2.0s -> TTL=10.0s (net=0.74)
+short recompute=6.0s -> TTL=10.0s (net=4.69)
+long  recompute=0.5s -> TTL=0.0s (net=0.0)
+long  recompute=2.0s -> TTL=0.0s (net=0.0)
+long  recompute=6.0s -> TTL=0.0s (net=0.0)
+{{< /highlight >}}
+
+<p>읽는 법은 간단합니다.</p>
+
+<ul>
+  <li><strong>툴이 짧고 컨텍스트가 길면</strong>(재계산 2초 이상) 상한인 10초까지 자리를 지키는 게 이득입니다. 대부분 그 안에 돌아오니까요.</li>
+  <li><strong>컨텍스트가 짧아 재계산이 싸면</strong>(0.5초) 툴이 짧아도 그냥 놓아 주는 게 낫습니다. 다시 계산해도 얼마 안 걸립니다.</li>
+  <li><strong>툴이 길면</strong>(테스트·빌드 위주) 재계산이 비싸도 TTL은 0입니다. 10초 안에 돌아올 확률이 너무 낮기 때문입니다. vLLM 문서도 "긴 툴 호출이 지배적인 워크로드는 자연스럽게 짧거나 0인 TTL을 만들고, 이때는 성능이 나빠지지 않는지만 확인하면 된다"고 설명합니다.</li>
+</ul>
+
+<h2 id="sec-8">8. 흔한 실수 · 팁</h2>
+
+<p><strong>① Program ID를 안 보내 놓고 "효과가 없다"고 결론 내기.</strong> 기본 설정은 본문의 <code>vllm_xargs.agentic_context</code>만 인식합니다. 이 필드가 없는 요청은 조용히 기존 요청 단위 정책(<code>--policy</code>)으로 갑니다. 켜 놓고 아무것도 안 바뀌었다면 먼저 <code>/scheduling/diagnostics</code>에 프로그램이 잡히는지 보세요.</p>
+
+<p><strong>② program_id를 턴마다 바꾸기.</strong> 요청 ID나 타임스탬프를 섞어 만들면 매 턴이 새 프로그램이 되어 어피니티도 TTL도 의미가 없습니다. 한 에이전트의 작업 동안 <strong>안정적인 값</strong>이어야 하고, 서브에이전트는 별도 ID를 줘야 메인 에이전트와 자리를 다투지 않습니다.</p>
+
+<p><strong>③ 캐시 적중률만 보고 성공이라고 판단하기.</strong> 문서는 "캐시 적중률 상승은 중간 지표일 뿐 종단 개선의 증거가 아니다"라고 못 박습니다. 앞의 벤치마크처럼 TTFT는 좋아져도 TPOT가 나빠질 수 있습니다. 작업 완료 시간(JCT), 처리량, 대기 시간 분포를 같이 보고, 적중률은 <code>vllm:prompt_tokens_cached_total / vllm:prompt_tokens_total</code>로 재세요. <code>prefix_cache_hits_total</code>은 조회 횟수 기준이라 토큰 기준 재사용률과 다릅니다.</p>
+
+<p><strong>④ 다른 환경의 비용 계수를 복사하기.</strong> TTL과 입장 결정은 <code>prefill_cost_model</code>·<code>decode_throughput_model</code> 계수에 기대는데, 이 값은 모델·가속기·병렬 구성·엔진 버전마다 다릅니다. 기본값 그대로 쓰면 라우터가 보정(calibration) 경고를 냅니다. 배포한 환경에서 직접 측정하세요.</p>
+
+<p><strong>⑤ <code>token_capacity_per_dp_rank</code>에 노드 전체 용량 넣기.</strong> 이름 그대로 DP rank <em>하나</em>의 용량입니다. 워커 URL 하나 뒤에 rank가 여러 개라면 <code>--intra-node-data-parallel-size</code>도 맞춰야 합니다.</p>
+
+<p><strong>⑥ 혼잡하지 않은 환경에서 켜기.</strong> 기준선에서 이미 캐시 재사용률이 거의 100%라면 이 기능이 해결할 문제가 없습니다. 문서는 비교 실험을 위해 기준선 적중률이 80% 안팎이 되도록 동시성을 올리거나 KV 용량을 줄여 압박을 만들라고 권합니다. 낮은 동시성 벤치마크에서 SMG가 TTFT가 더 좋았던 것도 같은 맥락입니다.</p>
+
+<p><strong>⑦ 한 번에 여러 손잡이 돌리기.</strong> TTL 상한, 워터마크, 입장 임계값을 동시에 바꾸면 무엇이 효과를 냈는지 모릅니다. 같은 트레이스를 재생하며 하나씩 바꾸세요. 어피니티 효과만 따로 보고 싶다면 <code>binding_only: true</code>로 입장 제어와 TTL을 끈 채 바인딩만 남겨 A/B를 할 수 있습니다.</p>
+
+<div class="aps-warn">
+<strong>관리형 API를 쓰는 팀이라면.</strong> 이 글의 내용은 모델을 <em>직접 서빙</em>할 때의 이야기입니다. Claude·GPT 같은 API를 쓴다면 같은 문제를 제공사가 대신 풀고, 여러분이 만질 수 있는 손잡이는 프롬프트 캐시 TTL과 요청 형태 정도입니다. 그 관점은 이 블로그의 <a href="/posts/prompt-cache-ttl-pause-economics/">프롬프트 캐시 TTL과 '멈춤의 비용'</a> 글을 참고하세요.
+</div>
+
+<h2 id="sec-9">9. 마무리 (TL;DR)</h2>
+
+<ul>
+  <li>에이전트 트래픽은 <strong>긴 prefix 반복</strong>(40번째 턴 입력의 98.6%가 직전과 동일)과 <strong>꼬리가 긴 툴 대기</strong>(간격의 79.3%는 10초 이하, 1분 초과 간격이 대기 시간의 89.2%)가 특징입니다.</li>
+  <li>요청 단위 라우터는 이걸 모르기 때문에 턴마다 prefill을 다시 하거나, 엔진 안에서 서로의 KV를 밀어냅니다.</li>
+  <li>vLLM-Router는 <code>vllm_xargs.agentic_context.program_id</code>로 턴들을 <strong>프로그램</strong>으로 묶고, <strong>입장 제어 · KV 인식 배치 · 세션 어피니티 · Progress-TTL</strong>을 얹었습니다.</li>
+  <li>Progress-TTL은 툴 간격에 로그정규분포를 맞춰 "제때 돌아올 확률 × 재계산 비용 − 유지 비용"이 최대인 TTL(상한 기본 10초)을 고릅니다. 단, KV를 메모리에 고정하지는 않고 <strong>입장을 통제해 간접적으로</strong> 보호합니다.</li>
+  <li>벤치마크(H20-3e, 동시 128)에서 평균 TTFT는 26% 줄었지만 종단 시간은 1.7%, 처리량은 0.1% 차이였고 TPOT는 나빠졌습니다. Ascend 동시 64에서는 처리량 +25%. <strong>조건에 따라 효과가 크게 다릅니다.</strong></li>
+  <li>직접 켜 본다면 <strong>Program ID 안정적으로 보내기 → 진단 엔드포인트 확인 → 비용 계수 보정 → 같은 트레이스로 JCT까지 비교</strong> 순서로 진행하세요.</li>
+</ul>
+
+<h2 id="sec-10">10. 참고 자료</h2>
+
+<ul>
+  <li><a href="https://vllm.ai/blog/2026-12-28-vllm-router-agent-aware-scheduling" target="_blank" rel="noopener">vLLM Blog — From Requests to Programs: Agent-Aware Scheduling in vLLM-Router (2026-12-28, 설계·벤치마크·한계)</a></li>
+  <li><a href="https://github.com/vllm-project/router" target="_blank" rel="noopener">GitHub — vllm-project/router</a></li>
+  <li><a href="https://github.com/vllm-project/router/blob/main/docs/program_scheduling/program-scheduling.md" target="_blank" rel="noopener">vLLM-Router 문서 — Program scheduling (설정 레퍼런스, agentic_context 스키마, 튜닝 가이드, 엔진 KV 제어 경계)</a></li>
+  <li><a href="https://github.com/vllm-project/router/blob/main/docs/program_scheduling/pd-program-scheduling.md" target="_blank" rel="noopener">vLLM-Router 문서 — PD 분리 환경의 프로그램 스케줄링</a></li>
+  <li><a href="https://github.com/vllm-project/router/blob/main/docs/load_balancing/kv_aware.md" target="_blank" rel="noopener">vLLM-Router 문서 — KV-aware load balancing</a></li>
+  <li><a href="https://github.com/vllm-project/router/pull/797" target="_blank" rel="noopener">vllm-project/router PR #797 — KV-aware program scheduling</a></li>
+  <li><a href="https://github.com/vllm-project/router/releases/tag/v0.1.16" target="_blank" rel="noopener">vLLM-Router v0.1.16 릴리스 (프로그램 스케줄링 도입)</a></li>
+  <li><a href="https://huggingface.co/datasets/semianalysisai/cc-traces-weka-062126-256k" target="_blank" rel="noopener">Hugging Face — AgentX 256k 코딩 에이전트 트레이스 (SemiAnalysis)</a></li>
+  <li><a href="https://github.com/SemiAnalysisAI/agentx-harness" target="_blank" rel="noopener">GitHub — SemiAnalysisAI/agentx-harness (트레이스 재생 하네스)</a></li>
+  <li><a href="https://arxiv.org/abs/2602.13692" target="_blank" rel="noopener">ThunderAgent: A Simple, Fast and Program-Aware Agentic Inference System (arXiv 2602.13692)</a></li>
+  <li><a href="https://arxiv.org/abs/2511.02230" target="_blank" rel="noopener">Continuum: Efficient and Robust Multi-Turn LLM Agent Scheduling with KV Cache Time-to-Live (arXiv 2511.02230)</a></li>
+  <li><a href="https://docs.nvidia.com/dynamo/dev/agents/agent-hints" target="_blank" rel="noopener">NVIDIA Dynamo 문서 — Agent hints (nvext.agent_hints: priority, osl, speculative_prefill)</a></li>
+  <li><a href="https://github.com/bsnisar/blog/issues/16" target="_blank" rel="noopener">AI Engineering Trends — 2026-12-29 PM 스캔 (vLLM-Router 항목 포함)</a></li>
+  <li>🇰🇷 <a href="/posts/llm-serving-engine-internals/">왜 vLLM은 20배 빠를까 — continuous batching·PagedAttention·RadixAttention — 이 블로그의 이전 글</a></li>
+  <li>🇰🇷 <a href="/posts/prefill-decode-disaggregation/">prefill/decode 분리 서빙 — 이 블로그의 이전 글</a></li>
+  <li>🇰🇷 <a href="/posts/kv-cache-offloading-tiered-serving/">KV 캐시 오프로딩 — 이 블로그의 이전 글</a></li>
+  <li>🇰🇷 <a href="/posts/prompt-cache-ttl-pause-economics/">프롬프트 캐시 TTL과 '멈춤의 비용' 엔지니어링 — 이 블로그의 이전 글</a></li>
+</ul>
